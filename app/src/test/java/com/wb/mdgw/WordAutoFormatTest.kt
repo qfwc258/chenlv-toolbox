@@ -63,6 +63,22 @@ class WordAutoFormatTest {
     }
 
     @Test
+    fun `落款识别覆盖各类诉讼角色`() {
+        val roles = listOf(
+            "答辩人：李四", "辩护人：王五律师", "质证人：赵六", "举证责任人：赵六",
+            "自诉人：孙七", "被申请人：某某公司", "申请执行人：周八", "被执行人：周八",
+            "被害人：钱九", "附带民事诉讼原告人：钱九", "反诉人：吴十",
+            "委托代理人：郑十一", "鉴定人：冯十二", "签字：陈十三", "某某律师事务所"
+        )
+        for (role in roles) {
+            val r = WordAutoFormat.detect(listOf("正文内容。", role, "2026年8月8日"))
+            assertEquals("角色[$role] 未被识别为落款", "rr $role", r.lines[1])
+            assertEquals("rr 2026年8月8日", r.lines[2])
+            assertEquals(2, r.signCount)
+        }
+    }
+
+    @Test
     fun `关闭自动识别时原样返回`() {
         val lines = listOf("民事起诉状", "尊敬的审判员：", "正文。", "2026年8月8日")
         val r = WordAutoFormat.detect(lines, enabled = false)
