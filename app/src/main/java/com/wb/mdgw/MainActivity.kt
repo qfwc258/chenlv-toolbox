@@ -124,7 +124,7 @@ fun MdGwTheme(darkTheme: Boolean = false, content: @Composable () -> Unit) {
 private enum class Route {
     HOME, WORD, PDF, WECHAT, PPTX, SETTINGS, SCREENSHOT, LAW_SEARCH, DOC_GEN,
     EVIDENCE_CATALOG, DOCUMENTS, FTP, INJURY, ELEMENT_DOC,
-    LITIGATION_FEE, LPR_INTEREST, LABOR_COMP, NOTE, PERIOD
+    LITIGATION_FEE, LPR_INTEREST, LABOR_COMP, NOTE, PERIOD, AI_CHAT
 }
 
 /** 宫格功能项 */
@@ -144,6 +144,7 @@ private val HOME_FEATURES = listOf(
     Feature(Route.EVIDENCE_CATALOG, "证据目录", Icons.Default.Article),
     Feature(Route.SCREENSHOT, "截图排版", Icons.Default.Camera),
     Feature(Route.LAW_SEARCH, "法律查询", Icons.Default.Gavel),
+    Feature(Route.AI_CHAT, "AI 法律助手", Icons.Default.SmartToy),
     Feature(Route.INJURY, "工伤与人损", Icons.Default.Calculate),
     Feature(Route.LITIGATION_FEE, "诉讼费与律师费", Icons.Default.Calculate),
     Feature(Route.LPR_INTEREST, "LPR利息", Icons.Default.Calculate),
@@ -255,6 +256,9 @@ fun AppScreen(initialUri: Uri? = null) {
                 }
                 AnimatedVisibility(route == Route.LAW_SEARCH, enter = fadeIn(), exit = fadeOut()) {
                     LawSearchNewScreen(onBack = { route = Route.HOME })
+                }
+                AnimatedVisibility(route == Route.AI_CHAT, enter = fadeIn(), exit = fadeOut()) {
+                    com.wb.mdgw.ai.AiChatScreen(onBack = { route = Route.HOME })
                 }
                 AnimatedVisibility(route == Route.INJURY, enter = fadeIn(), exit = fadeOut()) {
                     SimpleScreenFrame("工伤与人损", onBack = { route = Route.HOME }) {
