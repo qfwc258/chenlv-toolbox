@@ -144,7 +144,9 @@ object MdToGongwen {
         /** 是否添加页码：Word 写入页脚、PDF 底部居中阿拉伯数字 */
         val pageNumber: Boolean = spec.pageNumber,
         /** 落款块第一行距右边界的汉字数（4 = 4 个汉字宽），0 表示贴右边距；各行左对齐并与第一行左齐 */
-        val signRightChars: Int = 4
+        val signRightChars: Int = 4,
+        /** 自动识别纯文本中的标题 / 抬头 / 落款并套用格式；手动 #/ll/rr 标记优先 */
+        val autoDetectFormat: Boolean = true
     )
 
     /**
@@ -246,19 +248,6 @@ object MdToGongwen {
      */
     private val TAB_LINE_RE = Regex("""^tab(\.|\-|@(\d+(?:\.\d+)?)cm)?\s+(.*)$""")
 
-    /** 智能引号：把成对的直引号转成中文弯引号 */
-    private fun applySmartQuotes(line: String): String {
-        val sb = StringBuilder(line.length)
-        var open = true
-        for (c in line) {
-            if (c == '"') {
-                sb.append(if (open) '\u201C' else '\u201D')
-                open = !open
-            } else sb.append(c)
-        }
-        return sb.toString()
-    }
-
     /** 去除 Markdown 语法噪声：图片、链接、行内代码、删除线 */
     private fun stripNoise(s: String): String {
         var t = s
@@ -280,22 +269,34 @@ object MdToGongwen {
         val spacing = options.lineSpacingPt
         val spec = options.spec
 
-        // ---------- 预处理：清洗行 ----------
-        val cleanLines = mutableListOf<String>()
+        // ---------- 预处理：清洗行 + 智能引号 + 自动识别排版标记 ----------
+        val cleaned = mutableListOf<String>()
         var inCodeFence = false
+        var openDouble = true
+        var openSingle = true
         for (rawLine in markdown.replace("\r\n", "\n").replace('\r', '\n').split("\n")) {
             var line = rawLine.trimStart().trimEnd('\n')
 
             // 跳过代码围栏，围栏内容按普通正文输出
             if (line.trimStart().startsWith("```")) {
                 inCodeFence = !inCodeFence
+                cleaned += ""
                 continue
             }
-            if (options.smartQuotes && !inCodeFence) line = applySmartQuotes(line)
-            if (!inCodeFence) line = stripNoise(line)
-            if (line.isBlank()) continue
-            cleanLines += line
+            if (!inCodeFence) {
+                line = stripNoise(line)
+                if (options.smartQuotes) {
+                    val qr = WordAutoFormat.smartQuotes(line, openDouble, openSingle)
+                    line = qr.text
+                    openDouble = qr.openDouble
+                    openSingle = qr.openSingle
+                }
+            }
+            cleaned += line
         }
+        // 自动识别标题 / 抬头 / 落款（手动 #/ll/rr 标记优先，绝不覆盖）
+        val detected = WordAutoFormat.detect(cleaned, options.autoDetectFormat)
+        val cleanLines = detected.lines.filter { it.isNotBlank() }.toMutableList()
 
         val page = spec.page
         val doc = DocxWriter(
