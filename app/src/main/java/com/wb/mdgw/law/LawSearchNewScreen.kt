@@ -59,8 +59,8 @@ import com.wb.mdgw.UI_RADIUS_MD
 import com.wb.mdgw.BrandTokens
 
 /**
- * 法律查询（按参照源码重新设计）：离线法规库 + 条号智能搜索 + 收藏引注 + 实务核对清单。
- * 三个 Tab：法规检索 / 核对清单 / 使用说明。
+ * 法律查询：离线法规库 + 全国法规（353 部 / 23995 条）+ 引用核验（防幻觉）+ 实务核对清单。
+ * 四个 Tab：法规检索 / 引用核验 / 核对清单 / 说明。
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -69,6 +69,9 @@ fun LawSearchNewScreen(onBack: () -> Unit) {
     val entries = remember { LawCorpusStore.entries(context) }
     val checklists = remember { LawCorpusStore.checklists(context) }
     val dataAsOf = remember { LawCorpusStore.dataAsOf(context) }
+    val nationalCorpus = remember { NationalLawStore.load(context) }
+    val nationalEntries = remember { NationalLawStore.entries(context) }
+    val nationalAsOf = remember { NationalLawStore.dataAsOf(context) }
 
     var tab by remember { mutableIntStateOf(0) }
     var query by remember { mutableStateOf("") }
@@ -76,9 +79,16 @@ fun LawSearchNewScreen(onBack: () -> Unit) {
     var starred by remember { mutableStateOf(LawCorpusStore.getStarred(context)) }
     var expandedKey by remember { mutableStateOf<String?>(null) }
     var copiedKey by remember { mutableStateOf<String?>(null) }
+    // 法规检索数据源：false=精炼库（民法典+司法解释，带实务提示），true=全国法规库
+    var useNational by remember { mutableStateOf(false) }
 
     val result = remember(query, scope, starred) {
         StatuteEngine.search(entries, query, scope, starred, limit = 80)
+    }
+    val nationalResult = remember(query, useNational) {
+        if (useNational && nationalCorpus != null && query.isNotBlank())
+            NationalLawEngine.search(nationalEntries, query, limit = 80)
+        else emptyList()
     }
 
     fun copyText(text: String) {
@@ -101,9 +111,10 @@ fun LawSearchNewScreen(onBack: () -> Unit) {
                     colors = TopAppBarDefaults.topAppBarColors(containerColor = BrandTokens.BrandPaper)
                 )
                 PrimaryTabRow(selectedTabIndex = tab) {
-            Tab(selected = tab == 0, onClick = { tab = 0 }, text = { Text("法规检索") })
-            Tab(selected = tab == 1, onClick = { tab = 1 }, text = { Text("核对清单") })
-                    Tab(selected = tab == 2, onClick = { tab = 2 }, text = { Text("说明") })
+                    Tab(selected = tab == 0, onClick = { tab = 0 }, text = { Text("法规检索") })
+                    Tab(selected = tab == 1, onClick = { tab = 1 }, text = { Text("引用核验") })
+                    Tab(selected = tab == 2, onClick = { tab = 2 }, text = { Text("核对清单") })
+                    Tab(selected = tab == 3, onClick = { tab = 3 }, text = { Text("说明") })
                 }
             }
         }
@@ -122,27 +133,47 @@ fun LawSearchNewScreen(onBack: () -> Unit) {
                     shape = UI_RADIUS_MD
                 )
 
-                // 分类筛选 chips
+                // 数据源切换：精炼库 / 全国法规库
                 Row(
                     Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 12.dp),
                     horizontalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
-                    StatuteEngine.Scope.entries.forEach { s ->
-                        FilterChip(
-                            selected = scope == s,
-                            onClick = { scope = s },
-                            label = {
-                                Text(
-                                    when (s) {
-                                        StatuteEngine.Scope.ALL -> "全部 ${entries.size}"
-                                        StatuteEngine.Scope.CIVIL -> "民法典 1260"
-                                        StatuteEngine.Scope.STARRED -> "⭐ 常看法条 ${starred.size}"
-                                        else -> s.label
-                                    },
-                                    fontSize = 11.sp
-                                )
-                            }
-                        )
+                    FilterChip(
+                        selected = !useNational,
+                        onClick = { useNational = false },
+                        label = { Text("精选 ${entries.size}（含实务提示）", fontSize = 11.sp) }
+                    )
+                    FilterChip(
+                        selected = useNational,
+                        onClick = { useNational = true },
+                        enabled = nationalCorpus != null,
+                        label = { Text("全国法规 ${nationalCorpus?.articleCount ?: 0}", fontSize = 11.sp) }
+                    )
+                }
+
+                // 分类筛选 chips（仅精选库）
+                if (!useNational) {
+                    Row(
+                        Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 12.dp),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        StatuteEngine.Scope.entries.forEach { s ->
+                            FilterChip(
+                                selected = scope == s,
+                                onClick = { scope = s },
+                                label = {
+                                    Text(
+                                        when (s) {
+                                            StatuteEngine.Scope.ALL -> "全部 ${entries.size}"
+                                            StatuteEngine.Scope.CIVIL -> "民法典 1260"
+                                            StatuteEngine.Scope.STARRED -> "⭐ 常看法条 ${starred.size}"
+                                            else -> s.label
+                                        },
+                                        fontSize = 11.sp
+                                    )
+                                }
+                            )
+                        }
                     }
                 }
 
@@ -177,7 +208,10 @@ fun LawSearchNewScreen(onBack: () -> Unit) {
 
                 // 统计
                 Text(
-                    "共 ${result.hits.size} 条${if (result.hits.size >= 80) "（仅显示前 80）" else ""} · 语料核验截至 $dataAsOf",
+                    if (useNational)
+                        "共 ${nationalResult.size} 条${if (nationalResult.size >= 80) "（仅显示前 80）" else ""} · 全国法规库截至 $nationalAsOf"
+                    else
+                        "共 ${result.hits.size} 条${if (result.hits.size >= 80) "（仅显示前 80）" else ""} · 语料核验截至 $dataAsOf",
                     fontSize = 11.sp, color = MaterialTheme.colorScheme.outline,
                     modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp)
                 )
@@ -186,26 +220,38 @@ fun LawSearchNewScreen(onBack: () -> Unit) {
                     Modifier.fillMaxSize().padding(horizontal = 12.dp),
                     verticalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    items(result.hits, key = { it.key }) { entry ->
-                        StatuteCard(
-                            entry = entry,
-                            expanded = expandedKey == entry.key,
-                            starred = entry.key in starred,
-                            copied = copiedKey == entry.key,
-                            onToggleExpand = { expandedKey = if (expandedKey == entry.key) null else entry.key },
-                            onToggleStar = { starred = LawCorpusStore.toggleStarred(context, entry.key) },
-                            onCopy = { withMeta ->
-                                copyText(StatuteEngine.citation(entry, withMeta, dataAsOf))
-                                copiedKey = entry.key
-                            }
-                        )
+                    if (useNational) {
+                        items(nationalResult, key = { it.entry.key }) { hit ->
+                            NationalStatuteCard(
+                                entry = hit.entry,
+                                expanded = expandedKey == hit.entry.key,
+                                onToggleExpand = { expandedKey = if (expandedKey == hit.entry.key) null else hit.entry.key },
+                                onCopy = { copyText("《${hit.entry.lawName}》${hit.entry.articleLabel}：\n${hit.entry.text}") }
+                            )
+                        }
+                    } else {
+                        items(result.hits, key = { it.key }) { entry ->
+                            StatuteCard(
+                                entry = entry,
+                                expanded = expandedKey == entry.key,
+                                starred = entry.key in starred,
+                                copied = copiedKey == entry.key,
+                                onToggleExpand = { expandedKey = if (expandedKey == entry.key) null else entry.key },
+                                onToggleStar = { starred = LawCorpusStore.toggleStarred(context, entry.key) },
+                                onCopy = { withMeta ->
+                                    copyText(StatuteEngine.citation(entry, withMeta, dataAsOf))
+                                    copiedKey = entry.key
+                                }
+                            )
+                        }
                     }
                     item { Spacer(Modifier.height(16.dp)) }
                 }
             }
 
-            1 -> ChecklistsTab(checklists)
-            2 -> AboutTab(entries.size, dataAsOf)
+            1 -> CitationVerifyTab(nationalCorpus, nationalAsOf)
+            2 -> ChecklistsTab(checklists)
+            3 -> AboutTab(entries.size, dataAsOf, nationalCorpus?.articleCount ?: 0, nationalAsOf)
         }
         }
     }
@@ -350,13 +396,148 @@ private fun ChecklistsTab(checklists: List<PracticeChecklist>) {
     }
 }
 
+/** 全国法规卡片（与精选库卡片同语言，但不带实务提示/收藏） */
 @Composable
-private fun AboutTab(entries: Int, dataAsOf: String) {
+private fun NationalStatuteCard(
+    entry: NationalEntry,
+    expanded: Boolean,
+    onToggleExpand: () -> Unit,
+    onCopy: () -> Unit
+) {
+    Column(
+        Modifier.fillMaxWidth()
+            .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.4f), RoundedCornerShape(8.dp))
+            .clickable(onClick = onToggleExpand)
+            .padding(10.dp)
+    ) {
+        Text(
+            "《${entry.shortName}》${entry.articleLabel}",
+            fontSize = 13.sp, fontWeight = FontWeight.Bold,
+            color = MaterialTheme.colorScheme.primary
+        )
+        if (entry.chapter.isNotBlank()) {
+            Text(entry.chapter, fontSize = 10.sp, color = MaterialTheme.colorScheme.outline,
+                maxLines = 1, overflow = TextOverflow.Ellipsis)
+        }
+        Row(modifier = Modifier.padding(top = 2.dp)) {
+            Text(entry.department, fontSize = 10.sp, color = MaterialTheme.colorScheme.outline)
+            Spacer(Modifier.width(8.dp))
+            Text(entry.status, fontSize = 10.sp, color = MaterialTheme.colorScheme.tertiary)
+        }
+        Text(
+            entry.text, fontSize = 12.sp,
+            maxLines = if (expanded) Int.MAX_VALUE else 3,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.padding(top = 4.dp)
+        )
+        if (expanded) {
+            Text("复制引文", fontSize = 11.sp, color = MaterialTheme.colorScheme.primary,
+                modifier = Modifier.clickable(onClick = onCopy)
+                    .background(MaterialTheme.colorScheme.primaryContainer, RoundedCornerShape(6.dp))
+                    .padding(horizontal = 8.dp, vertical = 4.dp)
+                    .padding(top = 2.dp))
+        }
+    }
+}
+
+/** 引用核验：把一段文字里的《法》第N条逐条核验，列出不存在/编造的引用 */
+@Composable
+private fun CitationVerifyTab(corpus: NationalLawCorpus?, dataAsOf: String) {
+    var text by remember { mutableStateOf("") }
+    var report by remember { mutableStateOf<CitationReport?>(null) }
+    var expanded by remember { mutableStateOf<String?>(null) }
+
+    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(12.dp)) {
+        Text("引用核验 · 防幻觉", fontSize = 16.sp, fontWeight = FontWeight.Bold)
+        Text(
+            "粘贴法律分析或文书草稿，自动抽取其中《法律》第 N 条并逐条核验是否存在、是否已废止。",
+            fontSize = 11.sp, color = MaterialTheme.colorScheme.outline, modifier = Modifier.padding(top = 4.dp)
+        )
+        OutlinedTextField(
+            value = text,
+            onValueChange = { text = it },
+            modifier = Modifier.fillMaxWidth().padding(top = 10.dp).heightIn(min = 130.dp),
+            placeholder = { Text("例：依据《民法典》第1254条与《刑法》第264条……", fontSize = 12.sp) },
+            shape = UI_RADIUS_MD
+        )
+        Row(modifier = Modifier.padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text(
+                "开始核验",
+                fontSize = 12.sp, color = MaterialTheme.colorScheme.onPrimary,
+                modifier = Modifier.clickable {
+                    report = if (corpus == null || text.isBlank()) null
+                    else NationalLawEngine.checkText(corpus, text)
+                    expanded = null
+                }.background(MaterialTheme.colorScheme.primary, RoundedCornerShape(6.dp))
+                    .padding(horizontal = 16.dp, vertical = 7.dp)
+            )
+            if (text.isNotBlank()) {
+                Text("清空", fontSize = 12.sp, color = MaterialTheme.colorScheme.outline,
+                    modifier = Modifier.clickable { text = ""; report = null }
+                        .background(MaterialTheme.colorScheme.surfaceVariant, RoundedCornerShape(6.dp))
+                        .padding(horizontal = 12.dp, vertical = 7.dp))
+            }
+        }
+
+        report?.let { r ->
+            Spacer(Modifier.height(12.dp))
+            Text(
+                "共 ${r.total} 条引用 · ✅ 有效 ${r.valid} · ⚠ 无效 ${r.invalid}",
+                fontSize = 13.sp, fontWeight = FontWeight.Bold,
+                color = if (r.invalid > 0) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary
+            )
+            if (r.invalid > 0) {
+                Text(
+                    "编造/不存在的引用：${r.invalidCitations.joinToString("、")}",
+                    fontSize = 11.sp, color = MaterialTheme.colorScheme.error,
+                    modifier = Modifier.fillMaxWidth()
+                        .background(MaterialTheme.colorScheme.errorContainer, RoundedCornerShape(6.dp))
+                        .padding(8.dp).padding(top = 6.dp)
+                )
+            }
+            r.details.forEach { d ->
+                val key = d.citation
+                Column(
+                    Modifier.fillMaxWidth().padding(top = 8.dp)
+                        .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.4f), RoundedCornerShape(8.dp))
+                        .clickable { expanded = if (expanded == key) null else key }
+                        .padding(10.dp)
+                ) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text(
+                            if (d.verified) "✅" else "⚠", fontSize = 14.sp,
+                            modifier = Modifier.padding(end = 6.dp)
+                        )
+                        Text(d.citation, fontSize = 13.sp, fontWeight = FontWeight.Bold,
+                            color = if (d.verified) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.error,
+                            modifier = Modifier.weight(1f))
+                    }
+                    Text(d.message, fontSize = 11.sp, color = MaterialTheme.colorScheme.outline,
+                        modifier = Modifier.padding(top = 3.dp))
+                    if (expanded == key && d.articleText.isNotBlank()) {
+                        Text("【${d.chapter}】", fontSize = 10.sp, color = MaterialTheme.colorScheme.outline,
+                            modifier = Modifier.padding(top = 6.dp))
+                        Text(d.articleText, fontSize = 11.sp, modifier = Modifier.padding(top = 3.dp))
+                    }
+                }
+            }
+        }
+        Spacer(Modifier.height(24.dp))
+        Text("语料库截至 $dataAsOf · 以国家法律法规数据库 flk.npc.gov.cn 现行有效文本为准",
+            fontSize = 10.sp, color = MaterialTheme.colorScheme.outline)
+    }
+}
+
+@Composable
+private fun AboutTab(entries: Int, dataAsOf: String, nationalCount: Int, nationalAsOf: String) {
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp)) {
         Text("法律查询 · 离线法规库", fontSize = 18.sp, fontWeight = FontWeight.Bold)
         Spacer(Modifier.height(12.dp))
         listOf(
             "离线收录 $entries 条法规：民法典 1260 条 + 40 份民商事核心司法解释。",
+            "全国法规库收录 $nationalCount 条现行条文（353 部法律，截至 $nationalAsOf），来自 china-law-mcp（MIT）：github.com/thu-lawyer/china-law-mcp。",
+            "引用核验：粘贴任意文本，自动抽取《法》第N条逐条核验，列出编造或不存在的引用——防止 AI 幻觉。",
+            "支持简称：民法典、刑法、消保法、劳动合同法、个保法等 300+ 别名。",
             "支持自然检索式：585、第五百八十五条、民法典第585条、民法典 第1165条 第2款。",
             "严格禁止未收录法规的母法静默替代（如查「刑法第264条」不会返回民法典条文）。",
             "⭐ 常看法条收藏本地保存，默认收藏 585/561/577/1195。",
