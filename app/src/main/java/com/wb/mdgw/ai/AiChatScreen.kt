@@ -6,7 +6,6 @@ import android.content.Context
 import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.animation.animateColorAsState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectTapGestures
@@ -16,14 +15,17 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.automirrored.filled.Send
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
+import androidx.compose.material3.LocalTextStyle
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -32,17 +34,20 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.wb.mdgw.BrandTokens
-import com.wb.mdgw.UI_RADIUS_MD
 import com.wb.mdgw.calc.SegmentedButton2
+import com.wb.mdgw.law.LawSearchNewScreen
 import kotlinx.coroutines.launch
 import java.util.UUID
 
 /**
- * AI 法律对话：6 个法律专家 + 多服务商 + 流式问答 + 防幻觉护栏。
+ * AI 法律对话（豆包风格简约 UI）：6 个法律专家 + 多服务商 + 流式问答 + 防幻觉护栏。
+ * 顶部两个 Tab：对话 / 法律查询（法律查询已合并进本模块）。
  * 移植参照源码 qwertyzhu/cn-lawyer-ai-toolbox 的 AiHubTab 核心交互。
  */
 @OptIn(ExperimentalMaterial3Api::class)
@@ -50,6 +55,8 @@ import java.util.UUID
 fun AiChatScreen(onBack: () -> Unit) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
+
+    var tab by remember { mutableIntStateOf(0) } // 0=对话 1=法律查询
 
     var provider by remember { mutableStateOf(AiSettingsStore.provider(context)) }
     var specialistId by remember { mutableStateOf(AiSettingsStore.specialistId(context)) }
@@ -65,6 +72,8 @@ fun AiChatScreen(onBack: () -> Unit) {
     var showConfig by remember { mutableStateOf(false) }
     var showDisclaimer by remember { mutableStateOf(!AiSettingsStore.disclaimerSeen(context)) }
     var expandedReasoning by remember { mutableStateOf<Int?>(null) }
+    var showSpecialistPicker by remember { mutableStateOf(false) }
+    var showScenarioPicker by remember { mutableStateOf(false) }
 
     val specialist = AiPresets.specialist(specialistId)
     val client = remember { AiClient() }
@@ -93,7 +102,6 @@ fun AiChatScreen(onBack: () -> Unit) {
         }
     }
 
-    // 自动滚动到底部
     LaunchedEffect(turns.size, streamContent.length, streamReasoning.length) {
         if (turns.isNotEmpty() || streaming) {
             runCatching { listState.animateScrollToItem(listState.layoutInfo.totalItemsCount - 1) }
@@ -106,7 +114,7 @@ fun AiChatScreen(onBack: () -> Unit) {
         val text = input.trim()
         if ((text.isEmpty() && pendingImages.isEmpty()) || streaming) return
         if (provider.apiKey.isBlank()) {
-            errorMsg = "请先在「配置」中填入 API Key（密钥只保存在本机）"
+            errorMsg = "请先在「设置」中填入 API Key（密钥只保存在本机）"
             showConfig = true
             return
         }
@@ -165,215 +173,269 @@ fun AiChatScreen(onBack: () -> Unit) {
     }
 
     Scaffold(
+        containerColor = Color(0xFFFFFFFF),
         topBar = {
-            TopAppBar(
-                title = {
-                    Column {
+            Column {
+                TopAppBar(
+                    title = {
                         Text("AI 法律助手", style = BrandTokens.BrandTopBarTitleStyle.copy(fontSize = 18.sp))
-                        Text("${specialist.code} ${specialist.shortTitle} · ${provider.name}",
-                            fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    }
-                },
-                navigationIcon = {
-                    IconButton(onClick = onBack) {
-                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "返回")
-                    }
-                },
-                actions = {
-                    IconButton(onClick = {
-                        if (turns.isNotEmpty()) {
-                            AiSettingsStore.clearHistory(context)
-                            turns = emptyList()
-                            Toast.makeText(context, "对话已清空", Toast.LENGTH_SHORT).show()
+                    },
+                    navigationIcon = {
+                        IconButton(onClick = onBack) {
+                            Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "返回")
                         }
-                    }) { Icon(Icons.Default.DeleteSweep, contentDescription = "清空对话") }
-                    IconButton(onClick = { showConfig = true }) { Icon(Icons.Default.Settings, contentDescription = "配置") }
-                },
-                colors = TopAppBarDefaults.topAppBarColors(containerColor = BrandTokens.BrandPaper)
-            )
+                    },
+                    actions = {
+                        if (tab == 0 && turns.isNotEmpty()) {
+                            IconButton(onClick = {
+                                AiSettingsStore.clearHistory(context)
+                                turns = emptyList()
+                                Toast.makeText(context, "已新建对话", Toast.LENGTH_SHORT).show()
+                            }) { Icon(Icons.Default.Add, contentDescription = "新建对话") }
+                        }
+                        IconButton(onClick = { showConfig = true }) { Icon(Icons.Default.Settings, contentDescription = "设置") }
+                    },
+                    colors = TopAppBarDefaults.topAppBarColors(
+                        containerColor = Color(0xFFFFFFFF),
+                        titleContentColor = BrandTokens.BrandInk
+                    )
+                )
+                PrimaryTabRow(selectedTabIndex = tab, containerColor = Color(0xFFFFFFFF)) {
+                    Tab(selected = tab == 0, onClick = { tab = 0 }, text = { Text("对话") })
+                    Tab(selected = tab == 1, onClick = { tab = 1 }, text = { Text("法律查询") })
+                }
+            }
         }
     ) { pad ->
-        Column(Modifier.fillMaxSize().padding(pad).background(MaterialTheme.colorScheme.background)) {
-            // 免责声明条
-            Card(
-                colors = CardDefaults.cardColors(containerColor = Color(0xFFFDF6E8)),
-                modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp),
-                shape = UI_RADIUS_MD
-            ) {
-                Row(Modifier.padding(horizontal = 12.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Text("⚠", fontSize = 14.sp)
-                    Spacer(Modifier.width(6.dp))
-                    Text("AI 生成内容须经承办律师核对法条原文", fontSize = 11.sp,
-                        color = Color(0xFF8A6D3B), modifier = Modifier.weight(1f))
-                    Text("说明", fontSize = 11.sp, color = BrandTokens.BrandRed,
-                        modifier = Modifier.clickable { showDisclaimer = true })
-                }
-            }
-
-            // 专家 chips
-            Row(
-                Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 12.dp, vertical = 4.dp),
-                horizontalArrangement = Arrangement.spacedBy(6.dp)
-            ) {
-                AiPresets.SPECIALISTS.forEach { s ->
-                    FilterChip(
-                        selected = s.id == specialistId,
-                        onClick = {
-                            specialistId = s.id
-                            AiSettingsStore.saveSpecialistId(context, s.id)
-                            slot = s.recommendedSlot
-                            AiSettingsStore.saveSlot(context, s.recommendedSlot)
-                            scenario = ""
-                            AiSettingsStore.saveScenario(context, "")
-                        },
-                        label = { Text(s.shortTitle, fontSize = 11.sp) }
-                    )
-                }
-            }
-
-            // 场景预设 + 模型槽位
-            Row(
-                Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 2.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                var showScenario by remember { mutableStateOf(false) }
-                TextButton(onClick = { showScenario = true }, contentPadding = PaddingValues(horizontal = 4.dp)) {
-                    Text(if (scenario.isBlank()) "场景：通用" else "场景：${scenario.take(12)}…", fontSize = 11.sp)
-                }
-                Spacer(Modifier.weight(1f))
-                SegmentedButton2(
-                    left = "快速", right = "深度思考", leftSelected = slot == ModelSlot.FAST,
-                    onSelect = { isFast ->
-                        slot = if (isFast) ModelSlot.FAST else ModelSlot.REASONING
-                        AiSettingsStore.saveSlot(context, slot)
-                    }
-                )
-                if (showScenario) {
-                    AlertDialog(
-                        onDismissRequest = { showScenario = false },
-                        title = { Text("选择审查场景", fontSize = 16.sp) },
-                        text = {
-                            Column(Modifier.verticalScroll(rememberScrollState())) {
-                                specialist.presetOptions.forEach { opt ->
-                                    Text(opt.group, fontSize = 11.sp, fontWeight = FontWeight.Bold,
-                                        color = BrandTokens.BrandBronze, modifier = Modifier.padding(top = 8.dp))
-                                    Text(opt.label, fontSize = 13.sp,
-                                        modifier = Modifier.fillMaxWidth().clickable {
-                                            scenario = opt.value
-                                            AiSettingsStore.saveScenario(context, opt.value)
-                                            showScenario = false
-                                        }.padding(vertical = 8.dp))
-                                    HorizontalDivider()
-                                }
-                                if (specialist.presetOptions.isEmpty()) Text("该专家暂无预设场景", fontSize = 12.sp)
+        when (tab) {
+            0 -> {
+                Column(Modifier.fillMaxSize().padding(pad).background(Color(0xFFFFFFFF))) {
+                    // 轻量工具栏：专家 / 场景 / 模型槽位
+                    Row(
+                        Modifier.fillMaxWidth().horizontalScroll(rememberScrollState())
+                            .padding(horizontal = 12.dp, vertical = 6.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        ToolChip(
+                            text = specialist.shortTitle,
+                            selected = true,
+                            onClick = { showSpecialistPicker = true }
+                        )
+                        ToolChip(
+                            text = if (scenario.isBlank()) "场景：通用" else "场景：${scenario.take(10)}…",
+                            selected = false,
+                            onClick = { showScenarioPicker = true }
+                        )
+                        SegmentedButton2(
+                            left = "快速", right = "深度思考", leftSelected = slot == ModelSlot.FAST,
+                            onSelect = { isFast ->
+                                slot = if (isFast) ModelSlot.FAST else ModelSlot.REASONING
+                                AiSettingsStore.saveSlot(context, slot)
                             }
-                        },
-                        confirmButton = { TextButton(onClick = {
-                            scenario = ""; AiSettingsStore.saveScenario(context, ""); showScenario = false
-                        }) { Text("恢复通用") } }
-                    )
-                }
-            }
-
-            if (errorMsg != null) {
-                Card(
-                    colors = CardDefaults.cardColors(containerColor = Color(0xFFFDECEA)),
-                    modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 2.dp),
-                    shape = UI_RADIUS_MD
-                ) {
-                    Row(Modifier.padding(10.dp), verticalAlignment = Alignment.CenterVertically) {
-                        Text(errorMsg!!, fontSize = 12.sp, color = Color(0xFFB03A2E), modifier = Modifier.weight(1f))
-                        IconButton(onClick = { errorMsg = null }) { Icon(Icons.Default.Close, contentDescription = "关闭") }
+                        )
                     }
-                }
-            }
 
-            // 对话列表
-            LazyColumn(
-                modifier = Modifier.fillMaxSize().weight(1f).padding(horizontal = 12.dp),
-                state = listState,
-                verticalArrangement = Arrangement.spacedBy(10.dp)
-            ) {
-                if (turns.isEmpty() && !streaming) {
-                    item {
-                        Column(Modifier.fillMaxWidth().padding(vertical = 40.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                            Icon(Icons.Default.Gavel, contentDescription = null, tint = BrandTokens.BrandBronze, modifier = Modifier.size(40.dp))
-                            Spacer(Modifier.height(12.dp))
-                            Text(specialist.title, fontSize = 16.sp, fontWeight = FontWeight.Bold,
-                                color = BrandTokens.BrandInk, textAlign = TextAlign.Center)
-                            Spacer(Modifier.height(8.dp))
-                            Text(specialist.desc, fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                textAlign = TextAlign.Center)
-                            Spacer(Modifier.height(16.dp))
-                            Text(specialist.badge, fontSize = 11.sp, color = BrandTokens.BrandRed)
+                    if (errorMsg != null) {
+                        Card(
+                            colors = CardDefaults.cardColors(containerColor = Color(0xFFFDECEA)),
+                            modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 2.dp),
+                            shape = RoundedCornerShape(10.dp)
+                        ) {
+                            Row(Modifier.padding(10.dp), verticalAlignment = Alignment.CenterVertically) {
+                                Text(errorMsg!!, fontSize = 12.sp, color = Color(0xFFB03A2E), modifier = Modifier.weight(1f))
+                                IconButton(onClick = { errorMsg = null }) { Icon(Icons.Default.Close, contentDescription = "关闭") }
+                            }
                         }
                     }
-                }
 
-                itemsIndexed(turns) { idx, turn ->
-                    ChatBubble(
-                        turn = turn,
-                        expandedReasoning = expandedReasoning == idx,
-                        onToggleReasoning = { expandedReasoning = if (expandedReasoning == idx) null else idx },
-                        onCopy = { copyText(turn.content) }
-                    )
-                }
+                    // 对话列表（豆包风格：AI 无气泡纯文本，用户浅灰气泡）
+                    LazyColumn(
+                        modifier = Modifier.fillMaxSize().weight(1f).padding(horizontal = 16.dp),
+                        state = listState,
+                        verticalArrangement = Arrangement.spacedBy(16.dp)
+                    ) {
+                        if (turns.isEmpty() && !streaming) {
+                            item {
+                                WelcomeBlock(
+                                    specialist = specialist,
+                                    onPick = { q -> input = q },
+                                    onPickSpecialist = { showSpecialistPicker = true }
+                                )
+                            }
+                        }
 
-                if (streaming) {
-                    item {
-                        StreamingBubble(
-                            content = streamContent,
-                            reasoning = streamReasoning,
-                            expanded = expandedReasoning == -1,
-                            onToggleReasoning = { expandedReasoning = if (expandedReasoning == -1) null else -1 }
+                        itemsIndexed(turns) { idx, turn ->
+                            ChatMessage(
+                                turn = turn,
+                                expandedReasoning = expandedReasoning == idx,
+                                onToggleReasoning = { expandedReasoning = if (expandedReasoning == idx) null else idx },
+                                onCopy = { copyText(turn.content) }
+                            )
+                        }
+
+                        if (streaming) {
+                            item {
+                                StreamingMessage(
+                                    content = streamContent,
+                                    reasoning = streamReasoning,
+                                    expanded = expandedReasoning == -1,
+                                    onToggleReasoning = { expandedReasoning = if (expandedReasoning == -1) null else -1 }
+                                )
+                            }
+                        }
+                        item { Spacer(Modifier.height(8.dp)) }
+                    }
+
+                    // 输入区（豆包风格：浅灰圆角框，无外露按钮）
+                    Column(Modifier.fillMaxWidth().background(Color(0xFFFFFFFF))) {
+                        if (pendingImages.isNotEmpty()) {
+                            Row(
+                                Modifier.fillMaxWidth().horizontalScroll(rememberScrollState())
+                                    .padding(horizontal = 12.dp, vertical = 4.dp),
+                                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                pendingImages.forEach { img ->
+                                    InputChip(
+                                        selected = true,
+                                        onClick = { pendingImages = pendingImages - img },
+                                        label = { Text("${img.name} ${img.sizeKb}KB", fontSize = 10.sp) },
+                                        trailingIcon = {
+                                            Icon(Icons.Default.Close, contentDescription = "移除", modifier = Modifier.size(14.dp))
+                                        }
+                                    )
+                                }
+                            }
+                        }
+                        Row(
+                            Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp),
+                            verticalAlignment = Alignment.Bottom
+                        ) {
+                            Surface(
+                                shape = RoundedCornerShape(22.dp),
+                                color = Color(0xFFF4F4F5),
+                                modifier = Modifier.weight(1f)
+                            ) {
+                                Row(verticalAlignment = Alignment.Bottom) {
+                                    IconButton(onClick = { imagePicker.launch("image/*") }, enabled = !streaming) {
+                                        Icon(Icons.Default.AddPhotoAlternate, contentDescription = "添加截图",
+                                            tint = BrandTokens.BrandInk)
+                                    }
+                                    TextField(
+                                        value = input,
+                                        onValueChange = { input = it },
+                                        modifier = Modifier.weight(1f).padding(bottom = 4.dp),
+                                        placeholder = { Text("给 AI 法律助手发消息…", fontSize = 13.sp, color = Color(0xFF9A9A9A)) },
+                                        maxLines = 5,
+                                        enabled = !streaming,
+                                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Text),
+                                        colors = TextFieldDefaults.colors(
+                                            focusedContainerColor = Color.Transparent,
+                                            unfocusedContainerColor = Color.Transparent,
+                                            disabledContainerColor = Color.Transparent,
+                                            focusedIndicatorColor = Color.Transparent,
+                                            unfocusedIndicatorColor = Color.Transparent,
+                                            disabledIndicatorColor = Color.Transparent,
+                                            cursorColor = BrandTokens.BrandRed
+                                        ),
+                                        textStyle = LocalTextStyle.current.copy(fontSize = 14.sp, color = BrandTokens.BrandInk)
+                                    )
+                                }
+                            }
+                            Spacer(Modifier.width(8.dp))
+                            if (streaming) {
+                                FilledTonalIconButton(
+                                    onClick = { client.cancel(); errorMsg = "已停止生成" },
+                                    shape = CircleShape,
+                                    modifier = Modifier.size(44.dp)
+                                ) { Icon(Icons.Default.Stop, contentDescription = "停止") }
+                            } else {
+                                FilledIconButton(
+                                    onClick = { send() },
+                                    enabled = input.isNotBlank() || pendingImages.isNotEmpty(),
+                                    shape = CircleShape,
+                                    modifier = Modifier.size(44.dp),
+                                    colors = IconButtonDefaults.filledIconButtonColors(
+                                        containerColor = BrandTokens.BrandRed,
+                                        disabledContainerColor = Color(0xFFE8E4DE)
+                                    )
+                                ) { Icon(Icons.AutoMirrored.Filled.Send, contentDescription = "发送") }
+                            }
+                        }
+                        Text(
+                            "AI 生成内容仅供参考，法条须经承办律师核对原文",
+                            fontSize = 10.sp, color = Color(0xFFB0B0B0),
+                            modifier = Modifier.fillMaxWidth().padding(bottom = 6.dp),
+                            textAlign = TextAlign.Center
                         )
                     }
                 }
-                item { Spacer(Modifier.height(8.dp)) }
             }
-
-            // 输入区
-            Column(Modifier.fillMaxWidth().background(BrandTokens.BrandPaper).padding(8.dp)) {
-                if (pendingImages.isNotEmpty()) {
-                    Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        pendingImages.forEach { img ->
-                            InputChip(
-                                selected = true,
-                                onClick = { pendingImages = pendingImages - img },
-                                label = { Text("${img.name} ${img.sizeKb}KB", fontSize = 10.sp) },
-                                trailingIcon = { Icon(Icons.Default.Close, contentDescription = "移除", modifier = Modifier.size(14.dp)) }
-                            )
-                        }
-                    }
-                }
-                Row(verticalAlignment = Alignment.Bottom) {
-                    IconButton(onClick = { imagePicker.launch("image/*") }, enabled = !streaming) {
-                        Icon(Icons.Default.Image, contentDescription = "添加截图")
-                    }
-                    OutlinedTextField(
-                        value = input,
-                        onValueChange = { input = it },
-                        modifier = Modifier.weight(1f),
-                        placeholder = { Text(specialist.placeholder.take(40), fontSize = 12.sp) },
-                        maxLines = 5,
-                        enabled = !streaming,
-                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Text),
-                        shape = UI_RADIUS_MD
-                    )
-                    if (streaming) {
-                        FilledTonalIconButton(onClick = { client.cancel(); errorMsg = "已停止生成" }) {
-                            Icon(Icons.Default.Stop, contentDescription = "停止")
-                        }
-                    } else {
-                        FilledIconButton(onClick = { send() }, enabled = input.isNotBlank() || pendingImages.isNotEmpty()) {
-                            Icon(Icons.AutoMirrored.Filled.Send, contentDescription = "发送")
-                        }
-                    }
-                }
-                Text("⚠ $AI_LEGAL_DISCLAIMER", fontSize = 10.sp,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(top = 4.dp))
-            }
+            1 -> LawSearchNewScreen(onBack = {}, embedded = true)
         }
+    }
+
+    // 专家选择
+    if (showSpecialistPicker) {
+        AlertDialog(
+            onDismissRequest = { showSpecialistPicker = false },
+            title = { Text("选择法律专家", fontSize = 17.sp) },
+            text = {
+                Column(Modifier.verticalScroll(rememberScrollState())) {
+                    AiPresets.SPECIALISTS.forEach { s ->
+                        Row(
+                            Modifier.fillMaxWidth().clickable {
+                                specialistId = s.id
+                                AiSettingsStore.saveSpecialistId(context, s.id)
+                                slot = s.recommendedSlot
+                                AiSettingsStore.saveSlot(context, s.recommendedSlot)
+                                scenario = ""
+                                AiSettingsStore.saveScenario(context, "")
+                                showSpecialistPicker = false
+                            }.padding(vertical = 10.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Column(Modifier.weight(1f)) {
+                                Text("${s.code} · ${s.shortTitle}", fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
+                                Text(s.desc, fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            }
+                            if (s.id == specialistId) Icon(Icons.Default.Check, contentDescription = null, tint = BrandTokens.BrandRed)
+                        }
+                        HorizontalDivider()
+                    }
+                }
+            },
+            confirmButton = { TextButton(onClick = { showSpecialistPicker = false }) { Text("关闭") } }
+        )
+    }
+
+    // 场景预设
+    if (showScenarioPicker) {
+        AlertDialog(
+            onDismissRequest = { showScenarioPicker = false },
+            title = { Text("${specialist.shortTitle} · 场景预设", fontSize = 17.sp) },
+            text = {
+                Column(Modifier.verticalScroll(rememberScrollState())) {
+                    specialist.presetOptions.forEach { opt ->
+                        Text(opt.group, fontSize = 11.sp, fontWeight = FontWeight.Bold,
+                            color = BrandTokens.BrandBronze, modifier = Modifier.padding(top = 8.dp))
+                        Text(opt.label, fontSize = 13.sp,
+                            modifier = Modifier.fillMaxWidth().clickable {
+                                scenario = opt.value
+                                AiSettingsStore.saveScenario(context, opt.value)
+                                showScenarioPicker = false
+                            }.padding(vertical = 8.dp))
+                        HorizontalDivider()
+                    }
+                    if (specialist.presetOptions.isEmpty()) Text("该专家暂无预设场景", fontSize = 12.sp)
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    scenario = ""; AiSettingsStore.saveScenario(context, ""); showScenarioPicker = false
+                }) { Text("恢复通用") }
+            }
+        )
     }
 
     if (showConfig) {
@@ -403,7 +465,7 @@ fun AiChatScreen(onBack: () -> Unit) {
                     Spacer(Modifier.height(8.dp))
                     Text("2. API Key 仅保存在本机 SharedPreferences，不上传、不随 APK 分发。请自行向服务商申请并充值。", fontSize = 13.sp)
                     Spacer(Modifier.height(8.dp))
-                    Text("3. 本模块仅提供执业辅助，不替代承办律师的专业判断。涉及法条援引请点开「法律查询」核对原文。", fontSize = 13.sp)
+                    Text("3. 法律查询已合并进本模块，顶部切换即可核对法条原文；本模块仅提供执业辅助，不替代承办律师的专业判断。", fontSize = 13.sp)
                     Spacer(Modifier.height(8.dp))
                     Text("4. 对话历史保存在本机，最多保留最近 60 轮。请勿输入未脱敏的当事人敏感信息。", fontSize = 13.sp)
                 }
@@ -422,69 +484,146 @@ private fun buildSystemPrompt(specialist: AiSpecialist, scenario: String): Strin
 }
 
 @Composable
-private fun ChatBubble(
-    turn: ChatTurn,
-    expandedReasoning: Boolean,
-    onToggleReasoning: () -> Unit,
-    onCopy: () -> Unit
-) {
-    val isUser = turn.isUser()
-    val bubbleColor by animateColorAsState(
-        if (isUser) Color(0xFFF1ECE0) else BrandTokens.BrandPaper
-    )
-    Column(Modifier.fillMaxWidth(), horizontalAlignment = if (isUser) Alignment.End else Alignment.Start) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Text(if (isUser) "我" else "AI · ${turn.usedModel.take(18)}", fontSize = 10.sp,
-                color = MaterialTheme.colorScheme.onSurfaceVariant)
-            if (!isUser) {
-                IconButton(onClick = onCopy, modifier = Modifier.size(24.dp)) {
-                    Icon(Icons.Default.ContentCopy, contentDescription = "复制", modifier = Modifier.size(13.dp))
-                }
+private fun ToolChip(text: String, selected: Boolean, onClick: () -> Unit) {
+    Surface(
+        shape = RoundedCornerShape(16.dp),
+        color = if (selected) BrandTokens.BrandParchment else Color(0xFFF4F4F5),
+        modifier = Modifier.clickable(onClick = onClick)
+    ) {
+        Row(Modifier.padding(horizontal = 12.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+            Text(text, fontSize = 12.sp, color = if (selected) BrandTokens.BrandInk else Color(0xFF666666))
+            Icon(Icons.Default.KeyboardArrowDown, contentDescription = null, modifier = Modifier.size(14.dp),
+                tint = if (selected) BrandTokens.BrandInk else Color(0xFF999999))
+        }
+    }
+}
+
+@Composable
+private fun WelcomeBlock(specialist: AiSpecialist, onPick: (String) -> Unit, onPickSpecialist: () -> Unit) {
+    Column(
+        Modifier.fillMaxWidth().padding(vertical = 48.dp),
+        horizontalAlignment = Alignment.CenterHorizontally
+    ) {
+        Surface(shape = CircleShape, color = BrandTokens.BrandParchment, modifier = Modifier.size(56.dp)) {
+            Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                Icon(Icons.Default.Gavel, contentDescription = null, tint = BrandTokens.BrandBronze, modifier = Modifier.size(28.dp))
             }
         }
-        Surface(color = bubbleColor, shape = UI_RADIUS_MD,
-            modifier = Modifier.fillMaxWidth(0.9f)) {
-            Column(Modifier.padding(12.dp)) {
-                if (turn.reasoning.isNotBlank()) {
-                    Row(modifier = Modifier.clickable(onClick = onToggleReasoning), verticalAlignment = Alignment.CenterVertically) {
-                        Text("💭 思考过程", fontSize = 11.sp, fontWeight = FontWeight.SemiBold, color = BrandTokens.BrandBronze)
-                        Icon(if (expandedReasoning) Icons.Default.ExpandLess else Icons.Default.ExpandMore,
-                            contentDescription = null, modifier = Modifier.size(16.dp))
-                    }
-                    if (expandedReasoning) {
-                        Text(turn.reasoning, fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier.padding(top = 6.dp))
-                    }
+        Spacer(Modifier.height(14.dp))
+        Text("AI 法律助手", fontSize = 20.sp, fontWeight = FontWeight.Bold, color = BrandTokens.BrandInk)
+        Spacer(Modifier.height(6.dp))
+        Text("当前专家：${specialist.shortTitle}", fontSize = 13.sp, color = BrandTokens.BrandBronze,
+            modifier = Modifier.clickable(onClick = onPickSpecialist))
+        Spacer(Modifier.height(6.dp))
+        Text(specialist.desc, fontSize = 12.sp, color = Color(0xFF8A8A8A), textAlign = TextAlign.Center,
+            modifier = Modifier.padding(horizontal = 24.dp))
+        Spacer(Modifier.height(24.dp))
+        listOf(
+            "帮我审查这份合同的违约风险",
+            "起草一份民间借贷起诉状",
+            "工伤认定需要哪些证据"
+        ).forEach { q ->
+            Surface(shape = RoundedCornerShape(18.dp), color = Color(0xFFF7F7F8),
+                modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp).clickable { onPick(q) }) {
+                Row(Modifier.padding(horizontal = 16.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Text(q, fontSize = 13.sp, color = BrandTokens.BrandInk, modifier = Modifier.weight(1f))
+                    Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, contentDescription = null,
+                        modifier = Modifier.size(16.dp), tint = Color(0xFFB0B0B0))
                 }
-                Text(turn.content, fontSize = 14.sp, color = BrandTokens.BrandInk,
-                    lineHeight = 22.sp)
             }
         }
     }
 }
 
 @Composable
-private fun StreamingBubble(content: String, reasoning: String, expanded: Boolean, onToggleReasoning: () -> Unit) {
-    Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.Start) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Text("AI · 生成中…", fontSize = 10.sp, color = BrandTokens.BrandRed)
-            Spacer(Modifier.width(6.dp))
-            CircularProgressIndicator(modifier = Modifier.size(12.dp), strokeWidth = 2.dp)
+private fun ChatMessage(
+    turn: ChatTurn,
+    expandedReasoning: Boolean,
+    onToggleReasoning: () -> Unit,
+    onCopy: () -> Unit
+) {
+    val isUser = turn.isUser()
+    if (isUser) {
+        Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.End) {
+            Surface(shape = RoundedCornerShape(16.dp, 16.dp, 4.dp, 16.dp), color = Color(0xFFEDE9E1)) {
+                Text(turn.content, fontSize = 14.sp, color = BrandTokens.BrandInk,
+                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp), lineHeight = 21.sp)
+            }
         }
-        Surface(color = BrandTokens.BrandPaper, shape = UI_RADIUS_MD, modifier = Modifier.fillMaxWidth(0.9f)) {
-            Column(Modifier.padding(12.dp)) {
-                if (reasoning.isNotBlank()) {
-                    Row(modifier = Modifier.clickable(onClick = onToggleReasoning), verticalAlignment = Alignment.CenterVertically) {
-                        Text("💭 思考过程（${reasoning.length} 字）", fontSize = 11.sp, color = BrandTokens.BrandBronze)
-                        Icon(if (expanded) Icons.Default.ExpandLess else Icons.Default.ExpandMore,
-                            contentDescription = null, modifier = Modifier.size(16.dp))
-                    }
-                    if (expanded) Text(reasoning, fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+    } else {
+        Row(Modifier.fillMaxWidth()) {
+            Surface(shape = CircleShape, color = BrandTokens.BrandParchment, modifier = Modifier.size(30.dp)) {
+                Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                    Icon(Icons.Default.AutoAwesome, contentDescription = null, tint = BrandTokens.BrandBronze,
+                        modifier = Modifier.size(17.dp))
                 }
-                if (content.isNotBlank()) {
-                    Text(content, fontSize = 14.sp, color = BrandTokens.BrandInk, lineHeight = 22.sp)
-                } else if (reasoning.isBlank()) {
-                    Text("正在连接模型…", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+            Spacer(Modifier.width(10.dp))
+            Column(Modifier.weight(1f)) {
+                if (turn.reasoning.isNotBlank()) {
+                    Row(modifier = Modifier.clickable(onClick = onToggleReasoning), verticalAlignment = Alignment.CenterVertically) {
+                        Text("💭 深度思考（${turn.reasoning.length} 字）", fontSize = 11.sp,
+                            color = BrandTokens.BrandBronze)
+                        Icon(if (expandedReasoning) Icons.Default.ExpandLess else Icons.Default.ExpandMore,
+                            contentDescription = null, modifier = Modifier.size(16.dp), tint = BrandTokens.BrandBronze)
+                    }
+                    if (expandedReasoning) {
+                        Surface(shape = RoundedCornerShape(8.dp), color = Color(0xFFF7F7F8),
+                            modifier = Modifier.fillMaxWidth().padding(top = 6.dp)) {
+                            Text(turn.reasoning, fontSize = 12.sp, color = Color(0xFF777777),
+                                modifier = Modifier.padding(10.dp), lineHeight = 18.sp)
+                        }
+                    }
+                    Spacer(Modifier.height(6.dp))
+                }
+                Text(turn.content, fontSize = 14.sp, color = BrandTokens.BrandInk, lineHeight = 22.sp)
+                Spacer(Modifier.height(6.dp))
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    IconButton(onClick = onCopy, modifier = Modifier.size(22.dp)) {
+                        Icon(Icons.Default.ContentCopy, contentDescription = "复制", modifier = Modifier.size(14.dp),
+                            tint = Color(0xFFAAAAAA))
+                    }
+                    if (turn.usedModel.isNotBlank()) {
+                        Text(turn.usedModel.take(24), fontSize = 10.sp, color = Color(0xFFBBBBBB))
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun StreamingMessage(content: String, reasoning: String, expanded: Boolean, onToggleReasoning: () -> Unit) {
+    Row(Modifier.fillMaxWidth()) {
+        Surface(shape = CircleShape, color = BrandTokens.BrandParchment, modifier = Modifier.size(30.dp)) {
+            Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                Icon(Icons.Default.AutoAwesome, contentDescription = null, tint = BrandTokens.BrandBronze,
+                    modifier = Modifier.size(17.dp))
+            }
+        }
+        Spacer(Modifier.width(10.dp))
+        Column(Modifier.weight(1f)) {
+            if (reasoning.isNotBlank()) {
+                Row(modifier = Modifier.clickable(onClick = onToggleReasoning), verticalAlignment = Alignment.CenterVertically) {
+                    Text("💭 思考中（${reasoning.length} 字）", fontSize = 11.sp, color = BrandTokens.BrandBronze)
+                    Icon(if (expanded) Icons.Default.ExpandLess else Icons.Default.ExpandMore,
+                        contentDescription = null, modifier = Modifier.size(16.dp), tint = BrandTokens.BrandBronze)
+                }
+                if (expanded) {
+                    Surface(shape = RoundedCornerShape(8.dp), color = Color(0xFFF7F7F8),
+                        modifier = Modifier.fillMaxWidth().padding(top = 6.dp)) {
+                        Text(reasoning, fontSize = 12.sp, color = Color(0xFF777777), modifier = Modifier.padding(10.dp))
+                    }
+                }
+                Spacer(Modifier.height(6.dp))
+            }
+            if (content.isNotBlank()) {
+                Text(content, fontSize = 14.sp, color = BrandTokens.BrandInk, lineHeight = 22.sp)
+            } else if (reasoning.isBlank()) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    CircularProgressIndicator(modifier = Modifier.size(14.dp), strokeWidth = 2.dp, color = BrandTokens.BrandRed)
+                    Spacer(Modifier.width(8.dp))
+                    Text("正在连接模型…", fontSize = 12.sp, color = Color(0xFF9A9A9A))
                 }
             }
         }
@@ -507,6 +646,19 @@ private fun ConfigSheet(
     var showModels by remember { mutableStateOf(false) }
     var models by remember { mutableStateOf<List<String>>(emptyList()) }
     var modelLoading by remember { mutableStateOf(false) }
+    // API Key：普通文本键盘（不用安全键盘），可复制粘贴；仅做视觉遮蔽
+    var showKey by remember { mutableStateOf(false) }
+
+    fun pasteKey(): String {
+        val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+        return cm.primaryClip?.getItemAt(0)?.text?.toString()?.trim() ?: ""
+    }
+
+    fun copyKey() {
+        val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+        cm.setPrimaryClip(ClipData.newPlainText("API Key", draft.apiKey))
+        Toast.makeText(context, "API Key 已复制", Toast.LENGTH_SHORT).show()
+    }
 
     ModalBottomSheet(onDismissRequest = onDismiss) {
         Column(
@@ -514,10 +666,9 @@ private fun ConfigSheet(
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
             Text("AI 服务配置", fontSize = 18.sp, fontWeight = FontWeight.Bold)
-            Text("API Key 仅存本机，请自行向服务商申请。", fontSize = 11.sp,
+            Text("API Key 仅存本机，请自行向服务商申请；可直接粘贴 Token。", fontSize = 11.sp,
                 color = MaterialTheme.colorScheme.onSurfaceVariant)
 
-            // 服务商预设
             Text("服务商预设", fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = BrandTokens.BrandBronze)
             Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 AiPresets.PROVIDERS.forEach { p ->
@@ -536,10 +687,28 @@ private fun ConfigSheet(
                 label = { Text("Base URL") }, modifier = Modifier.fillMaxWidth(), singleLine = true
             )
             OutlinedTextField(
-                value = draft.apiKey, onValueChange = { draft = draft.copy(apiKey = it) },
-                label = { Text("API Key") }, modifier = Modifier.fillMaxWidth(), singleLine = true,
-                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password)
+                value = draft.apiKey,
+                onValueChange = { draft = draft.copy(apiKey = it.trim()) },
+                label = { Text("API Key / Token") },
+                modifier = Modifier.fillMaxWidth(), singleLine = true,
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Text),
+                visualTransformation = if (showKey) VisualTransformation.None else PasswordVisualTransformation(),
+                trailingIcon = {
+                    Row {
+                        IconButton(onClick = {
+                            val v = pasteKey()
+                            if (v.isNotBlank()) { draft = draft.copy(apiKey = v); Toast.makeText(context, "已粘贴", Toast.LENGTH_SHORT).show() }
+                            else Toast.makeText(context, "剪贴板为空", Toast.LENGTH_SHORT).show()
+                        }) { Text("贴", fontSize = 12.sp, color = BrandTokens.BrandRed) }
+                        IconButton(onClick = { copyKey() }) { Icon(Icons.Default.ContentCopy, contentDescription = "复制") }
+                        IconButton(onClick = { showKey = !showKey }) {
+                            Icon(if (showKey) Icons.Default.VisibilityOff else Icons.Default.Visibility, contentDescription = "显示或隐藏")
+                        }
+                    }
+                }
             )
+            Text("提示：若输入法弹出的安全键盘无法粘贴，请点上方粘贴按钮直接读取剪贴板。", fontSize = 10.sp,
+                color = MaterialTheme.colorScheme.onSurfaceVariant)
             OutlinedTextField(
                 value = draft.fastModel, onValueChange = { draft = draft.copy(fastModel = it) },
                 label = { Text("快速模型") }, modifier = Modifier.fillMaxWidth(), singleLine = true

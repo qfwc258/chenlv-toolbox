@@ -50,6 +50,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -64,7 +65,7 @@ import com.wb.mdgw.BrandTokens
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun LawSearchNewScreen(onBack: () -> Unit) {
+fun LawSearchNewScreen(onBack: () -> Unit, embedded: Boolean = false) {
     val context = LocalContext.current
     val entries = remember { LawCorpusStore.entries(context) }
     val checklists = remember { LawCorpusStore.checklists(context) }
@@ -98,19 +99,21 @@ fun LawSearchNewScreen(onBack: () -> Unit) {
     }
 
     Scaffold(
-        containerColor = BrandTokens.BrandPaper,
+        containerColor = if (embedded) Color(0xFFFFFFFF) else BrandTokens.BrandPaper,
         topBar = {
             Column {
-                TopAppBar(
-                    title = { Text("法律查询", style = BrandTokens.BrandTopBarTitleStyle.copy(fontSize = 18.sp)) },
-                    navigationIcon = {
-                        IconButton(onClick = onBack) {
-                            Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "返回")
-                        }
-                    },
-                    colors = TopAppBarDefaults.topAppBarColors(containerColor = BrandTokens.BrandPaper)
-                )
-                PrimaryTabRow(selectedTabIndex = tab) {
+                if (!embedded) {
+                    TopAppBar(
+                        title = { Text("法律查询", style = BrandTokens.BrandTopBarTitleStyle.copy(fontSize = 18.sp)) },
+                        navigationIcon = {
+                            IconButton(onClick = onBack) {
+                                Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "返回")
+                            }
+                        },
+                        colors = TopAppBarDefaults.topAppBarColors(containerColor = BrandTokens.BrandPaper)
+                    )
+                }
+                PrimaryTabRow(selectedTabIndex = tab, containerColor = if (embedded) Color(0xFFFFFFFF) else BrandTokens.BrandPaper) {
                     Tab(selected = tab == 0, onClick = { tab = 0 }, text = { Text("法规检索") })
                     Tab(selected = tab == 1, onClick = { tab = 1 }, text = { Text("引用核验") })
                     Tab(selected = tab == 2, onClick = { tab = 2 }, text = { Text("核对清单") })
