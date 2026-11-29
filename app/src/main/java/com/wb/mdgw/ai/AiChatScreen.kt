@@ -37,6 +37,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.wb.mdgw.BrandTokens
 import com.wb.mdgw.UI_RADIUS_MD
+import com.wb.mdgw.calc.SegmentedButton2
 import kotlinx.coroutines.launch
 import java.util.UUID
 
@@ -241,10 +242,9 @@ fun AiChatScreen(onBack: () -> Unit) {
                 }
                 Spacer(Modifier.weight(1f))
                 SegmentedButton2(
-                    options = listOf("快速", "深度思考"),
-                    selectedIndex = if (slot == ModelSlot.FAST) 0 else 1,
-                    onSelect = {
-                        slot = if (it == 0) ModelSlot.FAST else ModelSlot.REASONING
+                    left = "快速", right = "深度思考", leftSelected = slot == ModelSlot.FAST,
+                    onSelect = { isFast ->
+                        slot = if (isFast) ModelSlot.FAST else ModelSlot.REASONING
                         AiSettingsStore.saveSlot(context, slot)
                     }
                 )

@@ -22,6 +22,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Article
+import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.Calculate
 import androidx.compose.material.icons.filled.Camera
 import androidx.compose.material.icons.filled.ChatBubble
@@ -144,7 +145,7 @@ private val HOME_FEATURES = listOf(
     Feature(Route.EVIDENCE_CATALOG, "证据目录", Icons.Default.Article),
     Feature(Route.SCREENSHOT, "截图排版", Icons.Default.Camera),
     Feature(Route.LAW_SEARCH, "法律查询", Icons.Default.Gavel),
-    Feature(Route.AI_CHAT, "AI 法律助手", Icons.Default.SmartToy),
+    Feature(Route.AI_CHAT, "AI 法律助手", Icons.Default.AutoAwesome),
     Feature(Route.INJURY, "工伤与人损", Icons.Default.Calculate),
     Feature(Route.LITIGATION_FEE, "诉讼费与律师费", Icons.Default.Calculate),
     Feature(Route.LPR_INTEREST, "LPR利息", Icons.Default.Calculate),
