@@ -30,6 +30,25 @@ class AiOutputEngineTest {
     }
 
     @Test
+    fun `水平分割线渲染为 hr 标签`() {
+        val md = "第一段\n\n---\n\n第二段"
+        val html = AiOutputEngine.markdownToHtml(md)
+        assertTrue(html.contains("<hr/>"))
+        // 星号/下划线三种写法都识别
+        assertTrue(AiOutputEngine.markdownToHtml("上\n\n***\n\n下").contains("<hr/>"))
+        assertTrue(AiOutputEngine.markdownToHtml("上\n\n___\n\n下").contains("<hr/>"))
+    }
+
+    @Test
+    fun `核验提示渲染为弱化标签而非方括号原文`() {
+        val md = "依据《工伤保险条例》第14条。[请点开工具箱'法律查询'核对条文原文]"
+        val html = AiOutputEngine.markdownToHtml(md)
+        assertTrue(html.contains("verify-tip"))
+        assertFalse(html.contains("[请点开工具箱"))
+        assertTrue(html.contains("请核对条文原文"))
+    }
+
+    @Test
     fun `HTML 转义用户输入防止注入`() {
         val html = AiOutputEngine.markdownToHtml("<script>alert(1)</script> & 甲")
         assertFalse(html.contains("<script>"))

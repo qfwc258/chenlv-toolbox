@@ -74,6 +74,10 @@ object AiOutputEngine {
                 continue
             }
             when {
+                isHorizontalRule(line) -> {
+                    if (inList) { body.append("</ul>"); inList = false }
+                    body.append("<hr/>")
+                }
                 line.isBlank() -> {
                     if (inList) { body.append("</ul>"); inList = false }
                 }
@@ -117,9 +121,21 @@ object AiOutputEngine {
     private fun isTableLine(line: String): Boolean =
         line.contains("|") && line.trim().let { it.startsWith("|") || it.endsWith("|") }
 
-    /** 行内格式：**加粗** / *斜体* / `代码` / [文字](url) */
+    /** Markdown 水平分割线：--- / *** / ___ （3 个及以上同类字符，允许中间空格） */
+    private fun isHorizontalRule(line: String): Boolean {
+        val t = line.trim()
+        if (t.length < 3) return false
+        return t.all { it == '-' } || t.all { it == '*' } || t.all { it == '_' }
+    }
+
+    /** 行内格式：**加粗** / *斜体* / `代码` / [文字](url)
+     *  另将核验提示 [请点开工具箱'法律查询'核对条文原文] 渲染为弱化标签，避免方括号原文突兀。 */
     private fun inline(text: String): String {
         var s = esc(text)
+        // 核验提示优先处理，转成小字标签（转义后的单引号为 &#39;）
+        s = Regex("\\[请点开工具箱[^\\]]*核对条文原文\\]").replace(s) {
+            "<span class=\"verify-tip\">⚖️ 请核对条文原文</span>"
+        }
         s = Regex("`([^`]+)`").replace(s) { "<code>${it.groupValues[1]}</code>" }
         s = Regex("\\*\\*([^*]+)\\*\\*").replace(s) { "<strong>${it.groupValues[1]}</strong>" }
         s = Regex("(?<!\\*)\\*([^*]+)\\*(?!\\*)").replace(s) { "<em>${it.groupValues[1]}</em>" }
@@ -147,13 +163,15 @@ object AiOutputEngine {
 
     private const val HTML_HEAD = """
 <style>
-body{margin:0;padding:16px;font-family:-apple-system,BlinkMacSystemFont,"Noto Sans CJK SC",sans-serif;color:#2A2622;font-size:15px;line-height:1.75;word-break:break-word}
-h1,h2,h3,h4{color:#2A2622;margin:18px 0 8px;line-height:1.4}
-h1{font-size:22px}h2{font-size:19px}h3{font-size:17px}h4{font-size:15px}
-p{margin:8px 0}
-ul{margin:8px 0;padding-left:24px}
-li{margin:4px 0}
-blockquote{margin:10px 0;padding:8px 12px;border-left:3px solid #B03A2E;background:#FDF6E8;color:#6B5B45}
+body{margin:0;padding:12px 16px;font-family:-apple-system,BlinkMacSystemFont,"Noto Sans CJK SC",sans-serif;color:#2A2622;font-size:15px;line-height:1.62;word-break:break-word}
+h1,h2,h3,h4{color:#2A2622;margin:0 0 6px;padding-top:12px;line-height:1.35}
+h1{font-size:20px}h2{font-size:17px}h3{font-size:16px}h4{font-size:15px}
+p{margin:6px 0}
+ul{margin:6px 0;padding-left:22px}
+li{margin:3px 0}
+hr{border:0;border-top:1px solid #E6E0D6;margin:12px 0}
+.verify-tip{display:inline-block;font-size:11px;color:#9A6B3F;background:#FBF3E6;border:1px solid #EADCC4;border-radius:8px;padding:1px 6px;margin:0 2px;line-height:1.4;white-space:nowrap}
+blockquote{margin:8px 0;padding:8px 12px;border-left:3px solid #B03A2E;background:#FDF6E8;color:#6B5B45}
 pre{background:#F4F4F5;border-radius:8px;padding:12px;overflow-x:auto;font-size:13px;line-height:1.5}
 code{font-family:monospace;background:#F4F4F5;padding:1px 4px;border-radius:4px}
 pre code{background:transparent;padding:0}

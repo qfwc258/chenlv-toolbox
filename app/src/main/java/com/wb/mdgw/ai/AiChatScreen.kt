@@ -13,6 +13,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
@@ -56,7 +57,7 @@ import java.util.UUID
  * 顶部两个 Tab：对话 / 法律查询（法律查询已合并进本模块）。
  * 移植参照源码 qwertyzhu/cn-lawyer-ai-toolbox 的 AiHubTab 核心交互。
  */
-@OptIn(ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
 fun AiChatScreen(onBack: () -> Unit) {
     val context = LocalContext.current
@@ -273,12 +274,12 @@ fun AiChatScreen(onBack: () -> Unit) {
         when (tab) {
             0 -> {
                 Column(Modifier.fillMaxSize().padding(pad).background(Color(0xFFFFFFFF))) {
-                    // 轻量工具栏：专家 / 场景 / 模型槽位
-                    Row(
-                        Modifier.fillMaxWidth().horizontalScroll(rememberScrollState())
-                            .padding(horizontal = 12.dp, vertical = 6.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    // 轻量工具栏：专家 / 场景 / 模型槽位 / 输出格式
+                    // 用 FlowRow 自动换行，小屏不再横向截断（原来 horizontalScroll 会把"格式"挤出屏幕）
+                    FlowRow(
+                        Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 6.dp),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        verticalArrangement = Arrangement.spacedBy(4.dp)
                     ) {
                         ToolChip(
                             text = specialist.shortTitle,
@@ -286,19 +287,19 @@ fun AiChatScreen(onBack: () -> Unit) {
                             onClick = { showSpecialistPicker = true }
                         )
                         ToolChip(
-                            text = if (scenario.isBlank()) "场景：通用" else "场景：${scenario.take(10)}…",
+                            text = if (scenario.isBlank()) "场景" else "场景·${scenario.take(6)}",
                             selected = false,
                             onClick = { showScenarioPicker = true }
                         )
                         SegmentedButton2(
-                            left = "快速", right = "深度思考", leftSelected = slot == ModelSlot.FAST,
+                            left = "快速", right = "深度", leftSelected = slot == ModelSlot.FAST,
                             onSelect = { isFast ->
                                 slot = if (isFast) ModelSlot.FAST else ModelSlot.REASONING
                                 AiSettingsStore.saveSlot(context, slot)
                             }
                         )
                         ToolChip(
-                            text = "格式：${outputFormat.label}",
+                            text = outputFormat.label,
                             selected = false,
                             onClick = {
                                 outputFormat = when (outputFormat) {
