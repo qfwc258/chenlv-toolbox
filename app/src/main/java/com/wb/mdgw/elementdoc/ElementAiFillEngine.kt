@@ -35,7 +35,10 @@ object ElementAiFillEngine {
             "这些字段若用户未提供就留空字符串；" +
             "4) 只补全「诉讼请求」「事实与理由」「证据说明」等表述性要素，措辞严谨、客观；" +
             "5) 法律依据不确定时写「（待核对）」，不得写具体条号；" +
-            "6) 用户已填内容的字段保持原样，不要改写。"
+            "6) 用户已填内容的字段保持原样，不要改写；" +
+            "7) 极重要：每个字段的 hint 是官方原表原文骨架，你必须原样保留其中的分行、同行多个要素、" +
+            "空格占位和 □/☑ 勾选框，只在空白处填入内容、把你选中的 □ 改成 ☑；" +
+            "绝不把原表同一行的多个要素拆成多行，也不得增删 □ 勾选框。"
 
     /**
      * 「粘贴法律文书 → 拆解要素」专用系统提示词。
@@ -54,7 +57,14 @@ object ElementAiFillEngine {
             "从「事实与理由」提炼争点——但凡推断或原文未直接写出的内容，值末尾必须加「（待核对）」；" +
             "5) 原文完全没有涉及的事实留空字符串，不得编造；" +
             "6) 每个字段只取原文对应内容，不要把多个无关事实拼进同一字段；" +
-            "7) 法律依据不确定时写「（待核对）」，不得写具体条号。"
+            "7) 法律依据不确定时写「（待核对）」，不得写具体条号；" +
+            "8)【最重要·逐行通扫】每个字段的 officialTemplate 是官方原表该行原文骨架。" +
+            "values 里每个值必须是【保留该行全部官方前缀文字、换行、同行多个要素、空格占位和 □/☑ 勾选框的" +
+            "完整行文本】，你只把提取到的事实填入空白处、把原文命中的 □ 改为 ☑（未命中的保持 □）；" +
+            "绝不能只填孤立的值、绝不能把同一行的多个要素拆成多行、绝不能增删勾选框。" +
+            "你可以自行判断勾选哪一项。" +
+            "9)【防遗漏】逐行通扫字段清单，尤其是长勾选项（权利种类/侵权方式/请求事项/是否类），" +
+            "原文有提及就必须在该行体现；材料未提供的重要缺口写入 missingChecklist 数组提醒律师补填。"
 
     /** AI 回填指令（快捷提示） */
     val QUICK_PROMPTS = listOf(
@@ -77,7 +87,11 @@ object ElementAiFillEngine {
         val caseName: String = "",
         val signerName: String = "",
         val signDate: String = "",
-        val values: Map<String, String> = emptyMap()
+        val values: Map<String, String> = emptyMap(),
+        /** 材料未提供、建议人工补填的缺口要素（参照官方批量转写引擎） */
+        val missingChecklist: List<String> = emptyList(),
+        /** 一句话概述本次填入 */
+        val summary: String = ""
     )
 
     data class FillField(val key: String, val label: String, val hint: String)
@@ -114,7 +128,8 @@ object ElementAiFillEngine {
                     out += FillField(
                         key = "$ROW_PREFIX${row.id}",
                         label = row.label.ifBlank { row.kind },
-                        hint = row.templateText.take(80)
+                        // 传完整官方原文骨架：AI 必须据此原样保留分行/同行/勾选框
+                        hint = row.templateText
                     )
                 }
             }
@@ -228,7 +243,7 @@ object ElementAiFillEngine {
             if (r.values.isNotEmpty()) return r
             // 平坦 map 兼容：把非元字段的键值对都视为 values
             val obj = json.parseToJsonElement(jsonText) as? JsonObject ?: return r
-            val meta = setOf("caseName", "signerName", "signDate", "values", "docTitle")
+            val meta = setOf("caseName", "signerName", "signDate", "values", "docTitle", "missingChecklist", "summary", "courtName")
             val values = obj.filterKeys { it !in meta }.mapValues { (_, v) ->
                 (v as? JsonElement)?.toString()?.trim('"') ?: ""
             }
@@ -245,6 +260,99 @@ object ElementAiFillEngine {
                 AiFillResult(values = obj.mapValues { (_, v) -> v.toString().trim('"') })
             }.getOrDefault(AiFillResult())
         }
+    }
+
+    // ---------------- 骨架回填（保原格式 + 勾选对齐） ----------------
+
+    /** 骨架行是否含官方固定结构（勾选框或多行标签），需要走回填而不是整行覆盖 */
+    fun shouldReflow(skeleton: String): Boolean {
+        if (skeleton.isBlank()) return false
+        if (skeleton.contains('□') || skeleton.contains('☑')) return true
+        // 多行且多数行是「标签：」结构 → 视为官方骨架
+        val lines = skeleton.lines().filter { it.isNotBlank() }
+        if (lines.size < 2) return false
+        val labeled = lines.count { it.contains('：') || it.contains(':') }
+        return labeled >= lines.size / 2
+    }
+
+    /**
+     * 按 label + 顺序，把 AI 值里的勾选状态对齐到骨架的 □ 上。
+     * 返回与 [skeleton] 等长、框数量一致、勾选状态按 AI 判断的文本。
+     */
+    fun alignCheckboxesToSkeleton(aiValue: String, skeleton: String): String {
+        val skelTokens = ElementEngine.parseCheckboxTokens(skeleton)
+        if (skelTokens.isEmpty()) return skeleton
+        val aiTokens = ElementEngine.parseCheckboxTokens(aiValue)
+        if (aiTokens.isEmpty()) return skeleton // AI 没给勾选信息，保留骨架原状
+        val used = BooleanArray(aiTokens.size)
+        // 先按 label 精确匹配，再按序号兜底
+        val wantChecked = BooleanArray(skelTokens.size)
+        skelTokens.forEachIndexed { si, st ->
+            var aiIdx = aiTokens.withIndex().firstOrNull { iv -> !used[iv.index] && iv.value.label == st.label }?.index ?: -1
+            // 仅当 AI 框数与骨架一致时按序号兜底，避免「是□ 否□」对「否☑」时误勾到「是」
+            if (aiIdx < 0 && aiTokens.size == skelTokens.size) {
+                aiIdx = aiTokens.withIndex().firstOrNull { iv -> !used[iv.index] && iv.value.index == si }?.index ?: -1
+            }
+            if (aiIdx >= 0) {
+                used[aiIdx] = true
+                wantChecked[si] = aiTokens[aiIdx].checked
+            } else {
+                wantChecked[si] = st.checked
+            }
+        }
+        var out = skeleton
+        skelTokens.forEachIndexed { si, st ->
+            if (wantChecked[si] != st.checked) out = ElementEngine.toggleCheckboxAtIndex(out, st.index)
+        }
+        return out
+    }
+
+    /** 取一行的中文标签关键词（第一个「：」前的内容），用于把 AI 行匹配回骨架行 */
+    private fun lineLabel(line: String): String =
+        (line.substringBefore('：').substringBefore(':').replace(Regex("[□☑\\s]"), ""))
+            .take(24)
+
+    /**
+     * 以官方原表文本为骨架，把 AI 值回填进去：
+     *  - 只输出骨架的行数与分行（同一行多个要素不会被拆行）；
+     *  - □/☑ 数量、位置以骨架为准，勾选状态按 AI 判断自动点亮；
+     *  - AI 对应行的文本内容合并进骨架行（保留骨架固定文字与同行空格）。
+     */
+    fun reflowToTemplate(aiValue: String, skeleton: String): String {
+        val ai = aiValue.replace("\r\n", "\n").replace('\r', '\n').trim()
+        if (skeleton.isBlank()) return ai
+        if (ai.isBlank()) return skeleton
+        if (!shouldReflow(skeleton)) return ai
+        // AI 值若完全不带骨架特征（既无勾选框，也不含骨架标签），视为纯文本直接返回，
+        // 避免强行套骨架反而丢失 AI 填入的内容
+        val skelLines = skeleton.replace("\r\n", "\n").split('\n')
+        val aiHasStructure = ai.contains('□') || ai.contains('☑') ||
+            skelLines.any { l -> val lab = lineLabel(l); lab.isNotBlank() && ai.contains(lab) }
+        if (!aiHasStructure) return ai
+
+        val aiLines = ai.split('\n').map { it.trim() }.filter { it.isNotBlank() }
+        val checked = alignCheckboxesToSkeleton(ai, skeleton)
+        val checkedLines = checked.split('\n')
+
+        return skelLines.mapIndexed { idx, skelLine ->
+            if (skelLine.isBlank()) return@mapIndexed ""
+            var line = checkedLines.getOrNull(idx) ?: skelLine
+            val label = lineLabel(skelLine)
+            if (label.isNotBlank()) {
+                // 在 AI 行里找同一标签的行：优先同名，其次包含该标签
+                val aiLine = aiLines.firstOrNull { lineLabel(it) == label }
+                    ?: aiLines.firstOrNull { it.contains(label) }
+                if (aiLine != null && ElementEngine.parseCheckboxTokens(skelLine).isEmpty()) {
+                    // 无勾选框的纯文本行：用 AI 的填写内容（去标签）替换骨架占位
+                    val aiText = aiLine.substringAfter('：').substringAfter(':').trim()
+                    val skelLabelEnd = skelLine.indexOf('：').let { if (it >= 0) it else skelLine.indexOf(':') }
+                    line = if (skelLabelEnd >= 0 && aiText.isNotBlank()) {
+                        skelLine.substring(0, skelLabelEnd + 1) + " " + aiText
+                    } else skelLine
+                }
+            }
+            line
+        }.joinToString("\n")
     }
 
     // ---------------- 合并 ----------------
@@ -278,7 +386,12 @@ object ElementAiFillEngine {
                 skipped += key; continue
             }
             when {
-                key.startsWith(ROW_PREFIX) -> newRows[key.removePrefix(ROW_PREFIX)] = v
+                key.startsWith(ROW_PREFIX) -> {
+                    val skeleton = templateDefaultValue(template, key).orEmpty()
+                    // 有官方骨架的行：以骨架为准回填（保分行/同行/勾选框）；否则整行覆盖
+                    newRows[key.removePrefix(ROW_PREFIX)] =
+                        if (shouldReflow(skeleton)) reflowToTemplate(v, skeleton) else v
+                }
                 key.startsWith(GRID_PREFIX) -> {
                     val rest = key.removePrefix(GRID_PREFIX)
                     val id = rest.substringBeforeLast("_")
@@ -350,7 +463,9 @@ object ElementAiFillEngine {
             if (truncated) append("\n\n（原文过长，仅提供前 $MAX_DOCUMENT_CHARS 字，请只依据以上可见内容提取）")
             append("\n\n【字段清单与当前值（JSON）】\n")
             append(buildContextJson(template, draft))
-            append("\n\n【输出要求】只输出 JSON：{\"caseName\":\"\",\"signerName\":\"\",\"signDate\":\"\",\"values\":{\"row_xxx\":\"原文提取内容（推断项加（待核对））\"}}")
+            append("\n\n【输出要求】只输出 JSON：{\"caseName\":\"\",\"signerName\":\"\",\"signDate\":\"\"," +
+            "\"values\":{\"row_xxx\":\"保留官方原文并填好内容、把命中□改为☑的完整行文本（推断项加（待核对））\"}," +
+            "\"missingChecklist\":[\"材料未提供建议补填的要素\"],\"summary\":\"一句话概述\"}")
         }
     }
 }

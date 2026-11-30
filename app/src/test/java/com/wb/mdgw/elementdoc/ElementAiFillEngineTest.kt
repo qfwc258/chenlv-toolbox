@@ -195,4 +195,105 @@ class ElementAiFillEngineTest {
         assertEquals("民间借贷纠纷", r.caseName)
         assertTrue(r.values.values.any { it.contains("待核对") })
     }
+
+    // ---------- 骨架回填（保格式 + 勾选） ----------
+
+    @Test
+    fun shouldReflow_checkboxAndMultiline() {
+        assertTrue(ElementAiFillEngine.shouldReflow("性别：男□    女□"))
+        assertTrue(ElementAiFillEngine.shouldReflow("姓名：\n出生日期：\n民族："))
+        assertFalse(ElementAiFillEngine.shouldReflow("张三"))
+        assertFalse(ElementAiFillEngine.shouldReflow(""))
+    }
+
+    @Test
+    fun alignCheckboxes_preservesBoxCountAndAppliesAiState() {
+        val skeleton = "性别：男□    女□"
+        // AI 判断选「男」
+        val ai = "性别：男☑    女□"
+        val out = ElementAiFillEngine.alignCheckboxesToSkeleton(ai, skeleton)
+        assertEquals(2, out.count { it == '□' || it == '☑' })
+        assertTrue("男应被勾选", out.contains("男☑"))
+        assertTrue("女应未勾选", out.contains("女□"))
+    }
+
+    @Test
+    fun alignCheckboxes_byOrderFallback() {
+        val skeleton = "是□    否□"
+        val ai = "否☑" // AI 只回一个框，按 label 匹配「否」→ 第2个
+        val out = ElementAiFillEngine.alignCheckboxesToSkeleton(ai, skeleton)
+        assertTrue("否应被勾选", out.contains("否☑"))
+        assertTrue("是应保留未勾选", out.contains("是□"))
+    }
+
+    @Test
+    fun reflow_keepsSameLineElementsTogether() {
+        // 骨架同一行有 3 个选项，AI 拆成了 3 行 → 回填后必须回到同一行
+        val skeleton = "类型：有限责任公司□   股份有限公司□   上市公司□"
+        val ai = "类型：有限责任公司☑\n股份有限公司□\n上市公司□"
+        val out = ElementAiFillEngine.reflowToTemplate(ai, skeleton)
+        assertFalse("同行要素不得被拆行", out.contains('\n'))
+        assertEquals(3, out.count { it == '□' || it == '☑' })
+        assertTrue(out.contains("有限责任公司☑"))
+    }
+
+    @Test
+    fun reflow_fillsTextKeepsSkeletonLabels() {
+        val skeleton = "姓名：\n性别：男□    女□\n民族："
+        val ai = "姓名：张三\n性别：男☑\n民族：汉"
+        val out = ElementAiFillEngine.reflowToTemplate(ai, skeleton)
+        assertEquals(3, out.lines().size)
+        assertTrue(out.contains("姓名： 张三"))
+        assertTrue(out.contains("民族： 汉"))
+        assertTrue(out.contains("男☑"))
+    }
+
+    @Test
+    fun extractPrompt_containsOfficialSkeletonRules() {
+        // 参照官方批量转写引擎的铁律已吸收
+        assertTrue(ElementAiFillEngine.SYSTEM_PROMPT_EXTRACT.contains("逐行通扫"))
+        assertTrue(ElementAiFillEngine.SYSTEM_PROMPT_EXTRACT.contains("完整行文本"))
+        assertTrue(ElementAiFillEngine.SYSTEM_PROMPT_EXTRACT.contains("missingChecklist"))
+        assertTrue(ElementAiFillEngine.SYSTEM_PROMPT.contains("原样保留"))
+    }
+
+    @Test
+    fun contextJson_carriesFullOfficialTemplate() {
+        val t = template()
+        val withBox = t.rows.firstOrNull { it.kind == "field" && it.templateText.contains('□') }
+        if (withBox == null) return
+        val ctx = ElementAiFillEngine.buildContextJson(t, ElementDraft(templateId = t.id))
+        // 完整原文（含勾选框）应出现在上下文，而非被截断到 80 字。
+        // esc() 会把换行转义为 \\n，故取原文中一段连续无换行的片段比对。
+        val segment = withBox.templateText.split('\n').filter { it.length >= 12 }.maxByOrNull { it.length }
+        if (segment == null) return
+        assertTrue("应携带完整官方原文骨架", ctx.contains(segment))
+    }
+
+    @Test
+    fun parseResponse_missingChecklistAndSummary() {
+        val raw = """{"values":{"row_a":"甲"},"missingChecklist":["统一社会信用代码","联系电话"],"summary":"已填入当事人"}"""
+        val r = ElementAiFillEngine.parseResponse(raw)
+        assertEquals(2, r.missingChecklist.size)
+        assertEquals("已填入当事人", r.summary)
+        assertEquals("甲", r.values["row_a"])
+    }
+
+    @Test
+    fun merge_rowAppliesSkeletonReflow() {
+        val t = template()
+        // 找一个含勾选框的 field 行
+        val row = t.rows.firstOrNull { it.kind == "field" && (it.templateText.contains('□')) }
+        if (row == null) return
+        val key = "${ElementAiFillEngine.ROW_PREFIX}${row.id}"
+        val draft = ElementDraft(templateId = t.id)
+        // AI 选择第一个 □
+        val firstBox = ElementEngine.parseCheckboxTokens(row.templateText).firstOrNull()?.label.orEmpty()
+        val aiVal = if (firstBox.isNotBlank()) "$firstBox☑" else row.templateText
+        val merged = ElementAiFillEngine.merge(t, draft, ElementAiFillEngine.AiFillResult(values = mapOf(key to aiVal)))
+        val result = merged.draft.rowValues[row.id].orEmpty()
+        // 框数量应与骨架一致
+        assertEquals(row.templateText.count { it == '□' || it == '☑' },
+            result.count { it == '□' || it == '☑' })
+    }
 }

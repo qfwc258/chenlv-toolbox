@@ -38,8 +38,10 @@ import kotlinx.coroutines.launch
  *  - **粘贴文书拆解**：粘贴起诉状/答辩状等原文，AI 拆解要素回填（[ElementAiFillEngine.SYSTEM_PROMPT_EXTRACT]）；
  *  - **指令补全**：用快捷指令让 AI 补全表述性要素（[ElementAiFillEngine.SYSTEM_PROMPT]）。
  *
- * AI 按字段 key 返回 JSON，解析后展示「将填入 N 个字段 / 跳过 M 个已填字段」，
- * 用户确认后才合并进草稿，绝不覆盖已有内容（除非勾选覆盖）。
+ * 特性：
+ *  - 结果按 (templateId, caseName) 缓存（[ElementAiFillCacheStore]），关闭后重开可一键复用，不重复消耗 Token；
+ *  - AI 回填以官方原表骨架为准（[ElementAiFillEngine.reflowToTemplate]），保分行/同行/勾选框，勾选自动点亮；
+ *  - 填入预览逐条可勾选，只把勾选的字段合并进草稿；默认不覆盖已填内容。
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -55,23 +57,59 @@ fun ElementAiFillSheet(
     val slot = remember { AiSettingsStore.slot(context) }
     val client = remember { AiClient() }
 
-    var mode by remember { mutableIntStateOf(0) } // 0=粘贴文书拆解 1=指令补全
-    var instruction by remember { mutableStateOf(ElementAiFillEngine.EXTRACT_PROMPTS.first()) }
-    var document by remember { mutableStateOf("") }
-    var rawResult by remember { mutableStateOf("") }
+    // 从缓存恢复上次状态（按 templateId + caseName）
+    val cached = remember { ElementAiFillCacheStore.find(context, template.id, draft.caseName) }
+    var mode by remember { mutableIntStateOf(cached?.mode ?: 0) } // 0=粘贴文书拆解 1=指令补全
+    var instruction by remember {
+        mutableStateOf(
+            cached?.instruction?.takeIf { it.isNotBlank() }
+                ?: ElementAiFillEngine.EXTRACT_PROMPTS.first()
+        )
+    }
+    var document by remember { mutableStateOf(cached?.document.orEmpty()) }
+    var rawResult by remember { mutableStateOf(cached?.rawResult.orEmpty()) }
     var streaming by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
-    var overwrite by remember { mutableStateOf(false) }
+    var overwrite by remember { mutableStateOf(cached?.overwrite ?: false) }
     var showRaw by remember { mutableStateOf(false) }
     var applied by remember { mutableStateOf(false) }
+    var selected by remember { mutableStateOf<Set<String>>(emptySet()) }
+
+    // 有缓存结果时默认全部选中，供逐条勾选填入
+    LaunchedEffect(rawResult) {
+        if (!streaming && rawResult.isNotBlank()) {
+            val keys = ElementAiFillEngine.parseResponse(rawResult).values.keys
+            selected = keys.toSet()
+        }
+    }
+
+    fun persistCache() {
+        ElementAiFillCacheStore.save(
+            context,
+            ElementAiFillCache(
+                templateId = template.id,
+                caseName = draft.caseName,
+                mode = mode,
+                instruction = instruction,
+                document = document,
+                rawResult = rawResult,
+                overwrite = overwrite
+            )
+        )
+    }
 
     val prompts = if (mode == 0) ElementAiFillEngine.EXTRACT_PROMPTS else ElementAiFillEngine.QUICK_PROMPTS
     val parsed = remember(rawResult, streaming) {
         if (streaming || rawResult.isBlank()) null else ElementAiFillEngine.parseResponse(rawResult)
     }
-    val mergeResult = remember(parsed, overwrite) {
-        parsed?.let { ElementAiFillEngine.merge(template, draft, it, overwrite) }
+    // 只合并用户勾选的字段
+    val selectedResult = remember(parsed, selected) {
+        parsed?.copy(values = parsed.values.filterKeys { it in selected })
     }
+    val mergeResult = remember(selectedResult, overwrite) {
+        selectedResult?.let { ElementAiFillEngine.merge(template, draft, it, overwrite) }
+    }
+    val canReuse = cached?.hasResult == true && !streaming
 
     fun ask() {
         val text = instruction.trim()
@@ -86,6 +124,7 @@ fun ElementAiFillSheet(
         }
         error = null
         rawResult = ""
+        selected = emptySet()
         applied = false
         streaming = true
         client.reset()
@@ -103,6 +142,7 @@ fun ElementAiFillSheet(
                     listOf(ChatTurn("system", system), ChatTurn("user", userMsg))
                 ) { delta -> rawResult += delta.content }
                 rawResult = r.content.ifBlank { rawResult }
+                persistCache()
             } catch (e: Exception) {
                 error = when (e) {
                     is InterruptedException -> "已停止生成"
@@ -133,7 +173,7 @@ fun ElementAiFillSheet(
         Column(
             Modifier.fillMaxWidth().fillMaxHeight(0.92f).padding(horizontal = 16.dp)
         ) {
-            // 标题
+            // 标题 + 缓存状态徽标
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Surface(shape = CircleShape, color = BrandTokens.BrandParchment, modifier = Modifier.size(28.dp)) {
                     Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
@@ -144,17 +184,24 @@ fun ElementAiFillSheet(
                 Spacer(Modifier.width(8.dp))
                 Text("AI 填写要素", fontSize = 16.sp, fontWeight = FontWeight.Bold,
                     color = BrandTokens.BrandInk, modifier = Modifier.weight(1f))
+                if (canReuse) {
+                    Surface(shape = RoundedCornerShape(12.dp), color = BrandTokens.BrandRed.copy(alpha = 0.10f),
+                        modifier = Modifier.clickable {
+                            // 一键复用：结果已在 rawResult 中，无需重新请求
+                            error = null
+                        }) {
+                        Text("已识别 · 可复用", fontSize = 10.sp, color = BrandTokens.BrandRed,
+                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp))
+                    }
+                    Spacer(Modifier.width(4.dp))
+                }
                 IconButton(onClick = onDismiss) { Icon(Icons.Default.Close, contentDescription = "关闭") }
             }
-            Text(
-                "粘贴起诉状等文书，AI 拆解要素回填；推断项标注「（待核对）」。确认后才填入，默认不覆盖已填内容。",
-                fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.padding(top = 2.dp)
-            )
 
-            // 模式切换
+            // 模式切换 + 清空缓存
             Row(
                 Modifier.fillMaxWidth().padding(top = 10.dp),
+                verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(6.dp)
             ) {
                 listOf("粘贴文书拆解", "指令补全").forEachIndexed { idx, label ->
@@ -173,6 +220,20 @@ fun ElementAiFillSheet(
                             modifier = Modifier.padding(horizontal = 14.dp, vertical = 7.dp)
                         )
                     }
+                }
+                Spacer(Modifier.weight(1f))
+                if (cached != null) {
+                    Text("清空缓存", fontSize = 11.sp, color = Color(0xFF999999),
+                        modifier = Modifier.clickable {
+                            ElementAiFillCacheStore.delete(context, template.id, draft.caseName)
+                            document = ""
+                            rawResult = ""
+                            instruction = prompts[mode]
+                            selected = emptySet()
+                            applied = false
+                            error = null
+                            Toast.makeText(context, "缓存已清空", Toast.LENGTH_SHORT).show()
+                        }.padding(horizontal = 6.dp, vertical = 4.dp))
                 }
             }
 
@@ -217,8 +278,6 @@ fun ElementAiFillSheet(
                     fontSize = 10.sp, color = Color(0xFFAAAAAA),
                     modifier = Modifier.align(Alignment.End).padding(top = 2.dp)
                 )
-            } else {
-                Spacer(Modifier.height(8.dp))
             }
 
             // 快捷指令
@@ -273,53 +332,82 @@ fun ElementAiFillSheet(
             }
 
             error?.let {
-                Text(it, fontSize = 11.sp, color = Color(0xFFB03A2E), modifier = Modifier.padding(top = 6.dp))
+                Text(it, fontSize = 11.sp, color = Color(0xFFB03A2E), modifier = Modifier.padding(top = 4.dp))
             }
 
-            // 结果区
+            // 结果区：分区 + 逐条勾选 + 独立滚动
             if (rawResult.isNotBlank() || streaming) {
                 Surface(shape = RoundedCornerShape(10.dp), color = Color(0xFFFBF9F6),
                     modifier = Modifier.fillMaxWidth().weight(1f).padding(top = 8.dp)) {
                     Column(Modifier.padding(10.dp)) {
-                        Text("AI 返回${if (streaming) " · 生成中…" else ""}", fontSize = 11.sp,
+                        Text("AI 返回${if (streaming) " · 生成中…" else " · 已缓存"}", fontSize = 11.sp,
                             fontWeight = FontWeight.Bold, color = BrandTokens.BrandBronze)
-                        Text(
-                            if (showRaw) rawResult
-                            else "将填入 ${mergeResult?.appliedKeys?.size ?: 0} 个字段 · 跳过 ${mergeResult?.skippedKeys?.size ?: 0} 个已填字段",
-                            fontSize = 12.sp, color = BrandTokens.BrandInk,
-                            lineHeight = 18.sp,
-                            modifier = Modifier.fillMaxWidth().weight(1f).verticalScroll(rememberScrollState()).padding(top = 6.dp)
-                        )
-                        // 变更预览（字段标签 → 值）
-                        if (!streaming && mergeResult != null && mergeResult.appliedKeys.isNotEmpty()) {
-                            Spacer(Modifier.height(6.dp))
-                            Text("填入预览：", fontSize = 11.sp, fontWeight = FontWeight.Bold, color = BrandTokens.BrandBronze)
+                        if (showRaw) {
+                            Text(rawResult, fontSize = 11.sp, color = BrandTokens.BrandInk,
+                                lineHeight = 16.sp,
+                                modifier = Modifier.fillMaxWidth().weight(1f).verticalScroll(rememberScrollState())
+                                    .padding(top = 4.dp))
+                        } else if (streaming) {
+                            Text("正在拆解要素…", fontSize = 11.sp, color = Color(0xFF9A9A9A),
+                                modifier = Modifier.padding(top = 4.dp))
+                        } else {
                             val fields = ElementAiFillEngine.collectFields(template)
+                            val appliedKeys = mergeResult?.appliedKeys ?: emptyList()
+                            val skippedCount = mergeResult?.skippedKeys?.size ?: 0
+                            Text(
+                                "将填入 ${appliedKeys.size} 项 · 跳过 $skippedCount 项已填（点字段可取消勾选）",
+                                fontSize = 11.sp, color = BrandTokens.BrandInk, modifier = Modifier.padding(top = 4.dp)
+                            )
                             Column(Modifier.fillMaxWidth().weight(1f).verticalScroll(rememberScrollState())) {
-                                mergeResult.appliedKeys.take(30).forEach { key ->
+                                parsed?.values?.keys?.forEach { key ->
                                     val label = fields.firstOrNull { it.key == key }?.label ?: key
-                                    val valText = parsed?.values?.get(key).orEmpty()
-                                    Text("· $label：${valText.take(60)}", fontSize = 10.sp,
-                                        color = Color(0xFF666666), modifier = Modifier.padding(top = 2.dp))
+                                    val valText = parsed.values[key].orEmpty()
+                                    val willApply = key in selected
+                                    Row(
+                                        Modifier.fillMaxWidth().clickable {
+                                            selected = if (key in selected) selected - key else selected + key
+                                        }.padding(vertical = 3.dp),
+                                        verticalAlignment = Alignment.Top
+                                    ) {
+                                        Checkbox(checked = willApply, onCheckedChange = null,
+                                            modifier = Modifier.size(20.dp))
+                                        Spacer(Modifier.width(4.dp))
+                                        Column(Modifier.weight(1f)) {
+                                            Text(label, fontSize = 11.sp, fontWeight = FontWeight.Medium,
+                                                color = if (willApply) BrandTokens.BrandInk else Color(0xFFAAAAAA))
+                                            // 完整行文本只显示冒号后的填入值，避免整段前缀淹没预览
+                                            val preview = valText.substringAfter('：').substringAfter(':').trim()
+                                                .ifBlank { valText }.replace("\n", " ")
+                                            Text(preview.take(70), fontSize = 10.sp, color = Color(0xFF888888))
+                                        }
+                                    }
                                 }
-                                if (mergeResult.appliedKeys.size > 30) {
-                                    Text("… 还有 ${mergeResult.appliedKeys.size - 30} 个字段", fontSize = 10.sp,
-                                        color = Color(0xFF999999), modifier = Modifier.padding(top = 2.dp))
+                                // 材料未提供、建议人工补填的缺口（参照官方批量转写引擎）
+                                val missing = parsed?.missingChecklist.orEmpty().filter { it.isNotBlank() }
+                                if (missing.isNotEmpty()) {
+                                    Text("建议补填：", fontSize = 11.sp, fontWeight = FontWeight.Bold,
+                                        color = Color(0xFFB03A2E), modifier = Modifier.padding(top = 8.dp))
+                                    missing.forEach { m ->
+                                        Text("· $m", fontSize = 10.sp, color = Color(0xFF9A6A5A),
+                                            modifier = Modifier.padding(top = 2.dp))
+                                    }
                                 }
                             }
                         }
-                        Row(Modifier.padding(top = 6.dp), verticalAlignment = Alignment.CenterVertically) {
-                            TextButton(onClick = { showRaw = !showRaw }) {
-                                Text(if (showRaw) "看摘要" else "看原文")
-                            }
+                        TextButton(onClick = { showRaw = !showRaw }, contentPadding = PaddingValues(horizontal = 4.dp, vertical = 2.dp)) {
+                            Text(if (showRaw) "看填入预览" else "看 AI 原文", fontSize = 11.sp)
                         }
                     }
                 }
 
+                // 操作区：覆盖勾选 + 醒目确认按钮
                 if (!streaming && mergeResult != null && mergeResult.appliedKeys.isNotEmpty()) {
-                    Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(top = 6.dp)) {
-                        Checkbox(checked = overwrite, onCheckedChange = { overwrite = it })
-                        Text("覆盖已填内容", fontSize = 11.sp, color = Color(0xFF666666))
+                    Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(top = 8.dp)) {
+                        Checkbox(checked = overwrite, onCheckedChange = {
+                            overwrite = it
+                            persistCache()
+                        }, modifier = Modifier.size(22.dp))
+                        Text("覆盖已填", fontSize = 11.sp, color = Color(0xFF666666))
                         Spacer(Modifier.weight(1f))
                         Button(
                             onClick = {
@@ -331,12 +419,14 @@ fun ElementAiFillSheet(
                                 }
                             },
                             colors = ButtonDefaults.buttonColors(containerColor = BrandTokens.BrandRed),
-                            modifier = Modifier.height(36.dp)
-                        ) { Text("确认填入 ${mergeResult.appliedKeys.size} 项", fontSize = 12.sp) }
+                            modifier = Modifier.height(42.dp).defaultMinSize(minWidth = 150.dp)
+                        ) {
+                            Icon(Icons.Default.Check, contentDescription = null, modifier = Modifier.size(18.dp))
+                            Spacer(Modifier.width(6.dp))
+                            Text("确认填入 ${mergeResult.appliedKeys.size} 项", fontSize = 13.sp, fontWeight = FontWeight.Bold)
+                        }
                     }
                 }
-            } else if (mode == 1) {
-                Spacer(Modifier.height(16.dp))
             }
         }
     }
