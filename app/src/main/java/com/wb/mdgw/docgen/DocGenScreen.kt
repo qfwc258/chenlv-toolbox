@@ -32,6 +32,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.OpenInNew
 import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.ArrowDropDown
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Close
@@ -227,6 +228,8 @@ fun DocGenScreen(onBack: () -> Unit) {
     var deleteGroupFor by remember { mutableStateOf<String?>(null) }
     var newGroupAfter by remember { mutableStateOf<String?>(null) }
     var showNewGroup by remember { mutableStateOf(false) }
+    // AI 填表浮层（两种模式：粘贴文书拆解 / 指令补全）
+    var showAiFill by remember { mutableStateOf(false) }
 
     /** 保存类型列表；当前选中项被删掉时落到第一项，并清理被删类型码的默认值 */
     fun persistTypeList(newList: List<DocTypeItem>) {
@@ -664,6 +667,11 @@ fun DocGenScreen(onBack: () -> Unit) {
                     navigationIcon = {
                         IconButton(onClick = onBack) {
                             Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "返回")
+                        }
+                    },
+                    actions = {
+                        IconButton(onClick = { showAiFill = true }) {
+                            Icon(Icons.Default.AutoAwesome, contentDescription = "AI 填表")
                         }
                     },
                     colors = com.wb.mdgw.BrandTokens.BrandTopAppBarColors
@@ -1528,6 +1536,17 @@ fun DocGenScreen(onBack: () -> Unit) {
                     TextButton(onClick = { output = null }) { Text("关闭") }
                 }
             }
+        )
+    }
+
+    // AI 填表浮层：识别完成/缓存复用自动填入，逐条勾选可微调
+    if (showAiFill) {
+        DocGenAiFillSheet(
+            docTypeCode = selectedType,
+            caseKey = lines.filter { it.isField }.joinToString("|") { it.key },
+            doc = FieldDoc(lines),
+            onApply = { newLines -> persistLines(newLines) },
+            onDismiss = { showAiFill = false }
         )
     }
 }

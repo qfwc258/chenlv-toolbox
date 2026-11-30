@@ -30,6 +30,7 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
@@ -40,6 +41,23 @@ import com.wb.mdgw.FileUtils
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+
+/**
+ * 字号阶梯（同类内容统一字号，避免 10/11/12/13/14/16 混用忽大忽小）：
+ * - 顶栏标题 18sp / 章节标题 14sp 加粗
+ * - 正文 14sp：勾选文本、所有输入框内容、原文编辑框
+ * - 字段标签 13sp：原告/被告等行标签
+ * - 辅助信息 11sp：按钮、说明、折叠提示、placeholder
+ * 关键：每个 OutlinedTextField 必须显式给 textStyle，否则走系统默认 16sp。
+ */
+private object TypeScale {
+    val TITLE = 18.sp
+    val SECTION = 14.sp
+    val BODY = 14.sp
+    val LABEL = 13.sp
+    val AUX = 11.sp
+    val BODY_STYLE = TextStyle(fontSize = BODY)
+}
 
 /**
  * 要素式文书填表页：按官方原表逐行渲染（说明/章节/勾选要素/输入/表格/附件），
@@ -250,8 +268,8 @@ fun ElementFillScreen(
             TopAppBar(
                 title = {
                     Column {
-                        Text(template.displayName, style = BrandTokens.BrandTopBarTitleStyle.copy(fontSize = 18.sp), maxLines = 1)
-                        Text("${template.domainName} · ${template.roleLabel}", fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Text(template.displayName, style = BrandTokens.BrandTopBarTitleStyle.copy(fontSize = TypeScale.TITLE), maxLines = 1)
+                        Text("${template.domainName} · ${template.roleLabel}", fontSize = TypeScale.AUX, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                 },
                 navigationIcon = {
@@ -335,7 +353,7 @@ fun ElementFillScreen(
                     OutlinedButton(
                         onClick = { previewText = ElementEngine.toPlainText(resolvedDoc()); showPreview = true },
                         modifier = Modifier.weight(1f)
-                    ) { Text("预览", fontSize = 12.sp) }
+                    ) { Text("预览", fontSize = TypeScale.AUX) }
                     Button(
                         onClick = { doGenerate() },
                         modifier = Modifier.weight(2f),
@@ -343,7 +361,7 @@ fun ElementFillScreen(
                     ) {
                         Icon(Icons.Default.Description, contentDescription = null, modifier = Modifier.size(16.dp))
                         Spacer(Modifier.size(6.dp))
-                        Text(if (busy) "生成中…" else "生成 Word", fontSize = 12.sp)
+                        Text(if (busy) "生成中…" else "生成 Word", fontSize = TypeScale.AUX)
                     }
                 }
             }
@@ -363,7 +381,8 @@ fun ElementFillScreen(
                         OutlinedTextField(
                             value = caseName,
                             onValueChange = { caseName = it },
-                            label = { Text("案名 / 当事人（用于区分草稿）", fontSize = 12.sp) },
+                            label = { Text("案名 / 当事人（用于区分草稿）", fontSize = TypeScale.LABEL) },
+                            textStyle = TypeScale.BODY_STYLE,
                             modifier = Modifier.fillMaxWidth(),
                             singleLine = true
                         )
@@ -376,10 +395,10 @@ fun ElementFillScreen(
                             )
                             Spacer(Modifier.size(6.dp))
                             Column(Modifier.weight(1f)) {
-                                Text("附件表", fontSize = 12.sp)
+                                Text("附件表", fontSize = TypeScale.AUX)
                                 Text(
                                     if (hasAttachments) "证据清单等附表随 Word 一并生成" else "本模板无附件表",
-                                    fontSize = 10.sp, color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    fontSize = TypeScale.AUX, color = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
                             }
                             IconButton(onClick = { showAttachmentHelp = true }) {
@@ -397,9 +416,9 @@ fun ElementFillScreen(
                             )
                             Spacer(Modifier.size(6.dp))
                             Column(Modifier.weight(1f)) {
-                                Text("隐藏未填当事人行", fontSize = 12.sp)
+                                Text("隐藏未填当事人行", fontSize = TypeScale.AUX)
                                 Text("同类填一行后，其余空白行折叠（可点开）",
-                                    fontSize = 10.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                    fontSize = TypeScale.AUX, color = MaterialTheme.colorScheme.onSurfaceVariant)
                             }
                         }
                         TextButton(
@@ -407,11 +426,11 @@ fun ElementFillScreen(
                             contentPadding = PaddingValues(horizontal = 4.dp, vertical = 0.dp)
                         ) {
                             Text(if (sourceExpanded) "收起依据" else "依据：最高法《法〔2025〕82号》官方示范文本",
-                                fontSize = 10.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                fontSize = TypeScale.AUX, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         }
                         if (sourceExpanded) {
                             Text("源文件：${template.sourceFile}。2025-07-14 起全国法院推广，文书须经执业律师复核后使用。",
-                                fontSize = 10.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                fontSize = TypeScale.AUX, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         }
                     }
                 }
@@ -429,7 +448,7 @@ fun ElementFillScreen(
                     ) {
                         Icon(Icons.Default.VisibilityOff, contentDescription = null, modifier = Modifier.size(16.dp))
                         Spacer(Modifier.size(6.dp))
-                        Text("已隐藏：${row.label.ifBlank { row.kind }}（点击恢复）", fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Text("已隐藏：${row.label.ifBlank { row.kind }}（点击恢复）", fontSize = TypeScale.AUX, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                 } else if (autoHidden && row.id !in expandedAutoHidden) {
                     // 自动隐藏的未填主体行：折叠显示，点击可临时展开填写
@@ -444,7 +463,7 @@ fun ElementFillScreen(
                         Spacer(Modifier.size(6.dp))
                         Text(
                             "${row.label.ifBlank { row.kind }} · 未填，导出时自动省略（点击展开填写）",
-                            fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant
+                            fontSize = TypeScale.AUX, color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
                     }
                 } else {
@@ -460,13 +479,13 @@ fun ElementFillScreen(
                                         Text(
                                             if (noticeExpanded) "▼ 收起官方填表说明"
                                             else "▶ 官方填表说明（${row.templateText.length}字，点击展开）",
-                                            fontSize = 12.sp, fontWeight = androidx.compose.ui.text.font.FontWeight.Medium,
+                                            fontSize = TypeScale.AUX, fontWeight = androidx.compose.ui.text.font.FontWeight.Medium,
                                             color = MaterialTheme.colorScheme.primary
                                         )
                                     }
                                     if (noticeExpanded) {
                                         Spacer(Modifier.height(6.dp))
-                                        Text(row.templateText, fontSize = 12.sp,
+                                        Text(row.templateText, fontSize = TypeScale.BODY,
                                             color = MaterialTheme.colorScheme.onSurfaceVariant)
                                     }
                                 }
@@ -475,7 +494,7 @@ fun ElementFillScreen(
                         "section" -> {
                             // 章节/特别提示统一左对齐，与 Word 输出一致；紧凑排布
                             Text(
-                                row.templateText.replace("\n", " "), fontSize = 14.sp,
+                                row.templateText.replace("\n", " "), fontSize = TypeScale.SECTION,
                                 fontWeight = androidx.compose.ui.text.font.FontWeight.Bold,
                                 color = MaterialTheme.colorScheme.primary,
                                 modifier = Modifier.fillMaxWidth().padding(vertical = 2.dp),
@@ -485,7 +504,7 @@ fun ElementFillScreen(
                         "grid" -> {
                             Card(shape = RoundedCornerShape(10.dp), modifier = Modifier.fillMaxWidth()) {
                                 Column(Modifier.padding(10.dp)) {
-                                    Text("表格（${row.cells.size} 列）", fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                    Text("表格（${row.cells.size} 列）", fontSize = TypeScale.AUX, color = MaterialTheme.colorScheme.onSurfaceVariant)
                                     val cells = gridValues[row.id] ?: row.cells
                                     cells.forEachIndexed { ci, cell ->
                                         OutlinedTextField(
@@ -494,7 +513,8 @@ fun ElementFillScreen(
                                                 val updated = cells.toMutableList().also { it[ci] = nv }
                                                 gridValues = gridValues + (row.id to updated)
                                             },
-                                            label = { Text("第${ci + 1}栏") },
+                                            label = { Text("第${ci + 1}栏", fontSize = TypeScale.LABEL) },
+                                            textStyle = TypeScale.BODY_STYLE,
                                             modifier = Modifier.fillMaxWidth().padding(top = 4.dp)
                                         )
                                     }
@@ -505,7 +525,8 @@ fun ElementFillScreen(
                             OutlinedTextField(
                                 value = rowText(row.id),
                                 onValueChange = { setRow(row.id, it) },
-                                label = { Text(row.label.ifBlank { row.templateText.take(20) }) },
+                                label = { Text(row.label.ifBlank { row.templateText.take(20) }, fontSize = TypeScale.LABEL) },
+                                textStyle = TypeScale.BODY_STYLE,
                                 modifier = Modifier.fillMaxWidth(),
                                 minLines = 3
                             )
@@ -515,7 +536,7 @@ fun ElementFillScreen(
                             Card(shape = RoundedCornerShape(10.dp), modifier = Modifier.fillMaxWidth()) {
                                 Column(Modifier.padding(12.dp)) {
                                     Row(verticalAlignment = Alignment.CenterVertically) {
-                                        Text(row.label, fontSize = 13.sp, fontWeight = androidx.compose.ui.text.font.FontWeight.Medium,
+                                        Text(row.label, fontSize = TypeScale.LABEL, fontWeight = androidx.compose.ui.text.font.FontWeight.Medium,
                                             modifier = Modifier.weight(1f))
                                         // 按最高法《说明》第4条，主体行可复制新增一栏（多原告/多被告等）
                                         if (row.repeatable) {
@@ -525,7 +546,7 @@ fun ElementFillScreen(
                                             ) {
                                                 Icon(Icons.Default.Add, contentDescription = null, modifier = Modifier.size(15.dp))
                                                 Spacer(Modifier.size(3.dp))
-                                                Text("复制新增一行", fontSize = 11.sp)
+                                                Text("复制新增一行", fontSize = TypeScale.AUX)
                                             }
                                         }
                                         IconButton(onClick = { toggleExcluded(row.id) }) {
@@ -551,7 +572,8 @@ fun ElementFillScreen(
                                                     OutlinedTextField(
                                                         value = ex.label,
                                                         onValueChange = { updateExtra(ex.uid, it, ex.value) },
-                                                        label = { Text("标题") },
+                                                        label = { Text("标题", fontSize = TypeScale.LABEL) },
+                                                        textStyle = TypeScale.BODY_STYLE,
                                                         modifier = Modifier.weight(1f).padding(end = 4.dp),
                                                         singleLine = true
                                                     )
@@ -580,7 +602,7 @@ fun ElementFillScreen(
                 itemsIndexed(template.attachments) { attIdx, att ->
                     Card(shape = RoundedCornerShape(10.dp), modifier = Modifier.fillMaxWidth()) {
                         Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                            Text("附件：${att.title}", fontSize = 13.sp, fontWeight = androidx.compose.ui.text.font.FontWeight.Bold)
+                            Text("附件：${att.title}", fontSize = TypeScale.LABEL, fontWeight = androidx.compose.ui.text.font.FontWeight.Bold)
                             val rows = attachmentRows[attIdx] ?: att.rows
                             rows.forEachIndexed { rIdx, cells ->
                                 Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
@@ -594,7 +616,8 @@ fun ElementFillScreen(
                                                 attachmentRows = attachmentRows + (attIdx to newRows)
                                             },
                                             modifier = Modifier.weight(1f), singleLine = true,
-                                            label = { Text(att.columns.getOrNull(cIdx) ?: "") }
+                                            label = { Text(att.columns.getOrNull(cIdx) ?: "", fontSize = TypeScale.LABEL) },
+                                            textStyle = TypeScale.BODY_STYLE
                                         )
                                     }
                                 }
@@ -620,23 +643,25 @@ fun ElementFillScreen(
             item {
                 Card(shape = RoundedCornerShape(10.dp), modifier = Modifier.fillMaxWidth()) {
                     Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                        Text("落款", fontSize = 13.sp, fontWeight = androidx.compose.ui.text.font.FontWeight.Bold)
+                        Text("落款", fontSize = TypeScale.LABEL, fontWeight = androidx.compose.ui.text.font.FontWeight.Bold)
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             OutlinedTextField(
                                 value = signerName, onValueChange = { signerName = it },
-                                label = { Text("签名人", fontSize = 12.sp) },
+                                label = { Text("签名人", fontSize = TypeScale.LABEL) },
+                                textStyle = TypeScale.BODY_STYLE,
                                 modifier = Modifier.weight(1f), singleLine = true,
-                                placeholder = { Text("留空手签/盖章", fontSize = 11.sp) }
+                                placeholder = { Text("留空手签/盖章", fontSize = TypeScale.AUX) }
                             )
                             OutlinedTextField(
                                 value = signDate, onValueChange = { signDate = it },
-                                label = { Text("日期", fontSize = 12.sp) },
+                                label = { Text("日期", fontSize = TypeScale.LABEL) },
+                                textStyle = TypeScale.BODY_STYLE,
                                 modifier = Modifier.weight(1f), singleLine = true,
-                                placeholder = { Text("年 月 日", fontSize = 11.sp) }
+                                placeholder = { Text("年 月 日", fontSize = TypeScale.AUX) }
                             )
                         }
                         Text("留空即保留手写签署位置；日期支持 2026-3-1 等写法，导出时自动规范。",
-                            fontSize = 10.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            fontSize = TypeScale.AUX, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                 }
             }
@@ -651,7 +676,7 @@ fun ElementFillScreen(
             title = { Text("纯文本预览") },
             text = {
                 LazyColumn(modifier = Modifier.heightIn(max = 460.dp)) {
-                    item { Text(previewText, fontSize = 12.sp) }
+                    item { Text(previewText, fontSize = TypeScale.AUX) }
                 }
             },
             confirmButton = { TextButton(onClick = { showPreview = false }) { Text("关闭") } }
@@ -668,7 +693,7 @@ fun ElementFillScreen(
                     Spacer(Modifier.height(8.dp))
                     Text("结构化数据与 docx 生成引擎移植自开源项目 qwertyzhu/cn-lawyer-ai-toolbox（lawyer朱思浩），遵循 Apache License 2.0，保留原始署名。")
                     Spacer(Modifier.height(8.dp))
-                    Text("本工具为效率辅助，文书须经执业律师复核后方可用于立案。", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text("本工具为效率辅助，文书须经执业律师复核后方可用于立案。", fontSize = TypeScale.AUX, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
             },
             confirmButton = { TextButton(onClick = { showAbout = false }) { Text("知道了") } }
@@ -685,7 +710,7 @@ fun ElementFillScreen(
                     Spacer(Modifier.height(8.dp))
                     Text(
                         "开启后随 Word 一并生成，关闭则只输出正文。本模板${if (hasAttachments) "含附件表" else "不含附件表，开关已置灰"}。",
-                        fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant
+                        fontSize = TypeScale.AUX, color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                 }
             },
@@ -736,7 +761,7 @@ private fun DraftsDialog(
         title = { Text("本机草稿（${drafts.size}）") },
         text = {
             if (drafts.isEmpty()) {
-                Text("本模板暂无已存草稿。填写案名后点「存草稿」即可。", fontSize = 12.sp)
+                Text("本模板暂无已存草稿。填写案名后点「存草稿」即可。", fontSize = TypeScale.AUX)
             } else {
                 LazyColumn(modifier = Modifier.heightIn(max = 420.dp)) {
                     itemsIndexed(drafts) { _, d ->
@@ -749,14 +774,14 @@ private fun DraftsDialog(
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
                                 Column(Modifier.weight(1f)) {
-                                    Text(d.caseName.ifBlank { "（未命名）" }, fontSize = 13.sp, fontWeight = androidx.compose.ui.text.font.FontWeight.Medium)
+                                    Text(d.caseName.ifBlank { "（未命名）" }, fontSize = TypeScale.LABEL, fontWeight = androidx.compose.ui.text.font.FontWeight.Medium)
                                     Text(
                                         java.text.SimpleDateFormat("yyyy-MM-dd HH:mm", java.util.Locale.getDefault())
                                             .format(java.util.Date(d.updatedAt)),
-                                        fontSize = 10.sp, color = MaterialTheme.colorScheme.onSurfaceVariant
+                                        fontSize = TypeScale.AUX, color = MaterialTheme.colorScheme.onSurfaceVariant
                                     )
                                 }
-                                TextButton(onClick = { onRestore(d) }) { Text("恢复", fontSize = 12.sp) }
+                                TextButton(onClick = { onRestore(d) }) { Text("恢复", fontSize = TypeScale.AUX) }
                                 IconButton(onClick = { onDelete(d) }) {
                                     Icon(Icons.Default.Delete, contentDescription = "删除草稿", modifier = Modifier.size(18.dp))
                                 }
@@ -804,14 +829,14 @@ private fun CheckboxTextField(
                     onClick = { onTextChange(ElementEngine.setAllMediationBenefitChoices(text, true)) },
                     contentPadding = PaddingValues(horizontal = 6.dp, vertical = 2.dp)
                 ) {
-                    Text("一键勾选 5 项“了解☑”", fontSize = 11.sp)
+                    Text("一键勾选 5 项“了解☑”", fontSize = TypeScale.AUX)
                 }
                 Spacer(Modifier.size(4.dp))
                 TextButton(
                     onClick = { onTextChange(ElementEngine.setAllMediationBenefitChoices(text, false)) },
                     contentPadding = PaddingValues(horizontal = 6.dp, vertical = 2.dp)
                 ) {
-                    Text("反向：均选“不了解☑”", fontSize = 11.sp)
+                    Text("反向：均选“不了解☑”", fontSize = TypeScale.AUX)
                 }
             }
         }
@@ -837,7 +862,7 @@ private fun CheckboxTextField(
             ) {
                 Icon(Icons.Default.Badge, contentDescription = null, modifier = Modifier.size(14.dp))
                 Spacer(Modifier.size(4.dp))
-                Text("一键带入我的执业证信息", fontSize = 11.sp)
+                Text("一键带入我的执业证信息", fontSize = TypeScale.AUX)
             }
         }
         // 主体行：打开快速结构化填入面板
@@ -848,13 +873,13 @@ private fun CheckboxTextField(
             ) {
                 Icon(Icons.Default.AutoAwesome, contentDescription = null, modifier = Modifier.size(14.dp))
                 Spacer(Modifier.size(4.dp))
-                Text("快速结构化填入", fontSize = 11.sp)
+                Text("快速结构化填入", fontSize = TypeScale.AUX)
             }
         }
         // 可视勾选区：按 □/☑ 切段渲染
         WrapCheckboxText(text = text, onToggle = { idx -> onTextChange(ElementEngine.toggleCheckboxAtIndex(text, idx)) })
         TextButton(onClick = { editing = !editing }, contentPadding = PaddingValues(horizontal = 4.dp, vertical = 2.dp)) {
-            Text(if (editing) "收起编辑" else "编辑原文", fontSize = 11.sp)
+            Text(if (editing) "收起编辑" else "编辑原文", fontSize = TypeScale.AUX)
         }
         if (editing) {
             OutlinedTextField(
@@ -862,7 +887,8 @@ private fun CheckboxTextField(
                 onValueChange = onTextChange,
                 modifier = Modifier.fillMaxWidth(),
                 minLines = 4,
-                placeholder = { Text("可直接输入/修改，□ 表示未勾选，☑ 表示已勾选；勾选数 ${tokens.size} 项") }
+                textStyle = TypeScale.BODY_STYLE,
+                placeholder = { Text("可直接输入/修改，□ 表示未勾选，☑ 表示已勾选；勾选数 ${tokens.size} 项", fontSize = TypeScale.AUX) }
             )
         }
     }
@@ -916,18 +942,18 @@ private fun QuickFillDialog(
             ) {
                 Text(
                     "按官方表格结构填入，保留标签与勾选顺序；留空字段不改动。",
-                    fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant
+                    fontSize = TypeScale.AUX, color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
                 when {
                     roleTag == "agent" -> {
                         QFGroup("代理信息")
                         OptionsRow("是否有代理人") {
-                            FilterChip(selected = data.agentHas, onClick = { onDataChange(data.copy(agentHas = true)) }, label = { Text("有", fontSize = 11.sp) })
-                            FilterChip(selected = !data.agentHas, onClick = { onDataChange(data.copy(agentHas = false)) }, label = { Text("无", fontSize = 11.sp) })
+                            FilterChip(selected = data.agentHas, onClick = { onDataChange(data.copy(agentHas = true)) }, label = { Text("有", fontSize = TypeScale.AUX) })
+                            FilterChip(selected = !data.agentHas, onClick = { onDataChange(data.copy(agentHas = false)) }, label = { Text("无", fontSize = TypeScale.AUX) })
                         }
                         OptionsRow("代理权限") {
                             listOf("一般授权", "特别授权").forEach { a ->
-                                FilterChip(selected = data.agentAuthority == a, onClick = { onDataChange(data.copy(agentAuthority = a)) }, label = { Text(a, fontSize = 11.sp) })
+                                FilterChip(selected = data.agentAuthority == a, onClick = { onDataChange(data.copy(agentAuthority = a)) }, label = { Text(a, fontSize = TypeScale.AUX) })
                             }
                         }
                         QFGroup("执业信息")
@@ -941,7 +967,7 @@ private fun QuickFillDialog(
                         QFTextField("姓名", data.name, focusRequester = firstFieldFocus, colors = fieldColors) { onDataChange(data.copy(name = it)) }
                         OptionsRow("性别") {
                             listOf("男", "女").forEach { g ->
-                                FilterChip(selected = data.gender == g, onClick = { onDataChange(data.copy(gender = g)) }, label = { Text(g, fontSize = 11.sp) })
+                                FilterChip(selected = data.gender == g, onClick = { onDataChange(data.copy(gender = g)) }, label = { Text(g, fontSize = TypeScale.AUX) })
                             }
                         }
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -985,13 +1011,13 @@ private fun QuickFillDialog(
                                 FilterChip(
                                     selected = data.orgType == ot,
                                     onClick = { onDataChange(data.copy(orgType = ot)) },
-                                    label = { Text(ot, fontSize = 10.sp) }
+                                    label = { Text(ot, fontSize = TypeScale.AUX) }
                                 )
                             }
                         }
                         OptionsRow("所有制性质") {
                             listOf("民营", "国有", "其他").forEach { o ->
-                                FilterChip(selected = data.ownershipNature == o, onClick = { onDataChange(data.copy(ownershipNature = o)) }, label = { Text(o, fontSize = 11.sp) })
+                                FilterChip(selected = data.ownershipNature == o, onClick = { onDataChange(data.copy(ownershipNature = o)) }, label = { Text(o, fontSize = TypeScale.AUX) })
                             }
                         }
                     }
@@ -1006,7 +1032,7 @@ private fun QuickFillDialog(
 @Composable
 private fun QFGroup(title: String) {
     Text(
-        title, fontSize = 12.sp,
+        title, fontSize = TypeScale.AUX,
         fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold,
         color = MaterialTheme.colorScheme.primary,
         modifier = Modifier.padding(top = 2.dp)
@@ -1024,8 +1050,8 @@ private fun QFTextField(
 ) {
     OutlinedTextField(
         value = value, onValueChange = onChange,
-        label = { Text(label, fontSize = 10.sp) },
-        textStyle = MaterialTheme.typography.bodyMedium,
+        label = { Text(label, fontSize = TypeScale.AUX) },
+        textStyle = TypeScale.BODY_STYLE,
         singleLine = true,
         colors = colors,
         modifier = modifier.then(
@@ -1037,7 +1063,7 @@ private fun QFTextField(
 @Composable
 private fun OptionsRow(label: String, content: @Composable RowScope.() -> Unit) {
     Column {
-        Text(label, fontSize = 11.sp, color = MaterialTheme.colorScheme.primary)
+        Text(label, fontSize = TypeScale.AUX, color = MaterialTheme.colorScheme.primary)
         Row(horizontalArrangement = Arrangement.spacedBy(4.dp), content = content)
     }
 }
@@ -1067,7 +1093,7 @@ private fun WrapCheckboxText(text: String, onToggle: (Int) -> Unit) {
     FlowRow(horizontalArrangement = Arrangement.Start, verticalArrangement = Arrangement.spacedBy(2.dp)) {
         parts.forEach { (seg, boxIdx) ->
             if (boxIdx == null) {
-                Text(seg, fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurface)
+                Text(seg, fontSize = TypeScale.BODY, color = MaterialTheme.colorScheme.onSurface)
             } else {
                 Box(
                     modifier = Modifier
@@ -1080,7 +1106,7 @@ private fun WrapCheckboxText(text: String, onToggle: (Int) -> Unit) {
                         .clickable { onToggle(boxIdx) },
                     contentAlignment = Alignment.Center
                 ) {
-                    Text(seg, fontSize = 14.sp, color = if (seg == "☑") MaterialTheme.colorScheme.primary else Color.DarkGray)
+                    Text(seg, fontSize = TypeScale.BODY, color = if (seg == "☑") MaterialTheme.colorScheme.primary else Color.DarkGray)
                 }
             }
         }
