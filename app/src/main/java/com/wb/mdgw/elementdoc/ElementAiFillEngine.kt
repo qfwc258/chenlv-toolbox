@@ -1,5 +1,6 @@
 package com.wb.mdgw.elementdoc
 
+import com.wb.mdgw.aifill.AiFillCore
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonElement
@@ -225,42 +226,27 @@ object ElementAiFillEngine {
 
     // ---------------- 响应解析 ----------------
 
-    /** 从 AI 文本中截取 JSON 对象（容错 ```json 包裹与前后废话） */
-    fun extractJson(raw: String): String? {
-        val cleaned = raw.trim()
-            .removePrefix("```json").removePrefix("```JSON").removePrefix("```")
-            .removeSuffix("```").trim()
-        val start = cleaned.indexOf('{')
-        val end = cleaned.lastIndexOf('}')
-        return if (start >= 0 && end > start) cleaned.substring(start, end + 1) else null
+    /** 从 AI 文本中截取 JSON 对象（委托全 App 统一内核） */
+    fun extractJson(raw: String): String? = AiFillCore.extractJson(raw)
+
+    /** 解析 AI 响应（委托全 App 统一内核，含平坦 map 兼容与元字段散落） */
+    fun parseResponse(raw: String): AiFillResult {
+        val core = AiFillCore.parseResponse(raw)
+        return AiFillResult(core.caseName, core.signerName, core.signDate,
+            core.values, core.missingChecklist, core.summary)
     }
 
-    /** 解析 AI 响应：优先标准结构，兼容「顶层直接 key→value」的平坦 map */
-    fun parseResponse(raw: String): AiFillResult {
-        val jsonText = extractJson(raw) ?: return AiFillResult()
-        return runCatching {
-            val r = json.decodeFromString<AiFillResult>(jsonText)
-            if (r.values.isNotEmpty()) return r
-            // 平坦 map 兼容：把非元字段的键值对都视为 values
-            val obj = json.parseToJsonElement(jsonText) as? JsonObject ?: return r
-            val meta = setOf("caseName", "signerName", "signDate", "values", "docTitle", "missingChecklist", "summary", "courtName")
-            val values = obj.filterKeys { it !in meta }.mapValues { (_, v) ->
-                (v as? JsonElement)?.toString()?.trim('"') ?: ""
-            }
-            r.copy(
-                caseName = r.caseName.ifBlank { obj["caseName"]?.toString()?.trim('"').orEmpty() },
-                signerName = r.signerName.ifBlank { obj["signerName"]?.toString()?.trim('"').orEmpty() },
-                signDate = r.signDate.ifBlank { obj["signDate"]?.toString()?.trim('"').orEmpty() },
-                values = values
-            )
-        }.getOrElse {
-            // 结构解析失败时退化为平坦 map
-            runCatching {
-                val obj = json.parseToJsonElement(jsonText) as? JsonObject ?: return@runCatching AiFillResult()
-                AiFillResult(values = obj.mapValues { (_, v) -> v.toString().trim('"') })
-            }.getOrDefault(AiFillResult())
+    /** 把本引擎字段收集结果映射为通用内核字段（供统一浮层展示） */
+    fun coreFields(template: SpcTemplate, draft: ElementDraft): List<AiFillCore.FillField> =
+        collectFields(template).map { f ->
+            AiFillCore.FillField(f.key, f.label, currentValue(template, draft, f.key), f.hint)
         }
-    }
+
+    /** 把统一内核解析结果转为本引擎结果（供统一浮层调用 merge） */
+    fun fromCore(core: AiFillCore.AiFillResult): AiFillResult = AiFillResult(
+        core.caseName, core.signerName, core.signDate,
+        core.values, core.missingChecklist, core.summary
+    )
 
     // ---------------- 骨架回填（保原格式 + 勾选对齐） ----------------
 

@@ -8,6 +8,7 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Edit
@@ -98,6 +99,7 @@ private fun EvidenceScreen(onBack: () -> Unit, showTopBar: Boolean = true) {
     var busy by remember { mutableStateOf(false) }
     var result by remember { mutableStateOf<CatalogResult?>(null) }
     var confirmClear by remember { mutableStateOf(false) }
+    var showAiFill by remember { mutableStateOf(false) }
 
     // 输入停顿 0.5 秒自动保存草稿（含全部证据条目）
     LaunchedEffect(title, submitter, date, minRows, items) {
@@ -188,6 +190,10 @@ private fun EvidenceScreen(onBack: () -> Unit, showTopBar: Boolean = true) {
                         }
                     },
                     actions = {
+                        IconButton(onClick = { showAiFill = true }) {
+                            Icon(Icons.Default.AutoAwesome, contentDescription = "AI 填表",
+                                tint = com.wb.mdgw.BrandTokens.BrandRed)
+                        }
                         IconButton(onClick = { confirmClear = true }) {
                             Icon(Icons.Default.Delete, contentDescription = "清空重填")
                         }
@@ -286,6 +292,58 @@ private fun EvidenceScreen(onBack: () -> Unit, showTopBar: Boolean = true) {
     }
 
     result?.let { CatalogResultDialog(it, onDismiss = { result = null }) }
+
+    if (showAiFill) {
+        EvidenceAiFillSheet(
+            form = EvidenceForm(title, submitter, date, minRows.toIntOrNull() ?: 10, items),
+            onApply = { newForm, _ ->
+                title = newForm.title
+                submitter = newForm.submitter
+                date = newForm.date
+                items = newForm.items
+            },
+            onDismiss = { showAiFill = false }
+        )
+    }
+}
+
+/** 证据目录 AI 填表薄适配层 */
+@Composable
+private fun EvidenceAiFillSheet(
+    form: EvidenceForm,
+    onApply: (EvidenceForm, Set<String>) -> Unit,
+    onDismiss: () -> Unit
+) {
+    val formState = rememberUpdatedState(form)
+    val applyState = rememberUpdatedState(onApply)
+    val adapter = remember {
+        object : com.wb.mdgw.aifill.AiFormAdapter {
+            override val scopeKey: String get() = "catalog|evidence"
+            override val title: String get() = "AI 填表 · 证据目录"
+            override fun fields() = com.wb.mdgw.catalog.CatalogAiFillMapping.fields(formState.value)
+            override fun apply(
+                result: com.wb.mdgw.aifill.AiFillCore.AiFillResult,
+                selectedKeys: Set<String>,
+                overwrite: Boolean
+            ): Set<String> {
+                val outcome = com.wb.mdgw.aifill.AiFillCore.mergeValues(
+                    fields(), result, overwrite, selectedKeys
+                )
+                val (newForm, applied) = com.wb.mdgw.catalog.CatalogAiFillMapping.withApplied(
+                    formState.value, outcome.values
+                )
+                applyState.value(newForm, applied)
+                return applied
+            }
+            override fun isFieldBlank(key: String): Boolean =
+                com.wb.mdgw.catalog.CatalogAiFillMapping.currentValue(formState.value, key).isBlank()
+            override fun restore(values: Map<String, String>, keys: Set<String>) {
+                val (newForm, _) = com.wb.mdgw.catalog.CatalogAiFillMapping.withApplied(formState.value, values)
+                applyState.value(newForm, keys)
+            }
+        }
+    }
+    com.wb.mdgw.aifill.AiFillSheet(adapter = adapter, onDismiss = onDismiss)
 }
 
 @OptIn(ExperimentalMaterial3Api::class)

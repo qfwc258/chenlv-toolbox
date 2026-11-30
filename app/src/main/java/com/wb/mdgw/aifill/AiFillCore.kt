@@ -1,0 +1,224 @@
+package com.wb.mdgw.aifill
+
+import kotlinx.serialization.Serializable
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonObject
+
+/**
+ * 全 App 统一的「AI 按字段填表」纯 JVM 内核（零 Android 依赖，可单测）。
+ *
+ * 统一的东西：
+ *  - 两种模式（指令补全 / 粘贴文书拆解）的系统提示词与防幻觉铁律；
+ *  - 字段清单 JSON、用户消息模板、超长截断；
+ *  - AI 响应容错解析（``` 包裹 / 平坦 map / 元字段缺失）；
+ *  - 合并规则（只写非空值、key 必须存在、默认不覆盖已填）。
+ *
+ * 不改的东西（交给各模块 Adapter 自己处理）：
+ *  - 字段怎么从本模块模型里取、值怎么写回本模块模型；
+ *  - 要素式文书的「官方骨架逐行回填 + □☑ 对齐」——那是写回阶段的事，
+ *    在 Adapter 的 apply 里调用 ElementAiFillEngine.reflowToTemplate 即可。
+ */
+object AiFillCore {
+
+    const val MODE_EXTRACT = 0
+    const val MODE_INSTRUCT = 1
+
+    const val MAX_CONTEXT_CHARS = 24000
+    const val MAX_DOCUMENT_CHARS = 30000
+
+    /** 模式决定了提示词的侧重：拆解强调「照抄原文、推断标注待核对」，补全强调「不编造事实」 */
+    enum class Flavor { GENERIC, ELEMENT }
+
+    @Serializable
+    data class AiFillResult(
+        val caseName: String = "",
+        val signerName: String = "",
+        val signDate: String = "",
+        val values: Map<String, String> = emptyMap(),
+        val missingChecklist: List<String> = emptyList(),
+        val summary: String = ""
+    ) {
+        val hasValues: Boolean get() = values.any { it.value.isNotBlank() }
+    }
+
+    /** 统一字段描述。hint 可放官方原表骨架，供 AI 保格式回填。 */
+    data class FillField(
+        val key: String,
+        val label: String,
+        val current: String = "",
+        val hint: String = ""
+    )
+
+    data class MergeOutcome(
+        val values: Map<String, String>,
+        val appliedKeys: List<String>,
+        val skippedKeys: List<String>
+    )
+
+    val QUICK_PROMPTS = listOf(
+        "补全所有空白字段的表述性内容",
+        "润色诉讼请求使其更严谨",
+        "完善事实与理由的逻辑",
+        "生成证据说明"
+    )
+
+    val EXTRACT_PROMPTS = listOf(
+        "从原文拆解并填入所有字段",
+        "只提取当事人信息与案号",
+        "只提取诉讼请求与事实理由",
+        "只提取证据清单"
+    )
+
+    // ---------------- 系统提示词 ----------------
+
+    fun systemPrompt(mode: Int, flavor: Flavor = Flavor.GENERIC): String = buildString {
+        if (flavor == Flavor.ELEMENT) {
+            append("你是中国执业律师的要素式文书填表助手。用户会给出最高法要素式文书的可填字段清单（JSON）。")
+        } else {
+            append("你是中国执业律师的文书填表助手。用户会给出一份表单的可填字段清单（JSON，含 key/中文标签/当前值）。")
+        }
+        append("请按同样的 key 返回填充后的 JSON，格式严格为：")
+        append("{\"caseName\":\"\",\"signerName\":\"\",\"signDate\":\"\"," +
+            "\"values\":{\"字段名\":\"填写内容\"},\"missingChecklist\":[\"缺口\"],\"summary\":\"一句话概述\"}\n")
+        append("硬性要求：1) 只输出 JSON，不要任何解释、不要 markdown 代码块；")
+        append("2) values 的 key 必须来自用户给的字段清单，不得新增、不得改名；")
+        append("3) 不得编造当事人姓名、身份证号、住址、联系电话、案号、金额等事实信息——")
+        append("这些字段若用户未提供就留空字符串；")
+        append("4) 只补全「诉讼请求」「事实与理由」「代理意见」「证明目的」等表述性内容，措辞严谨、客观；")
+        append("5) 法律依据不确定时写「（待核对）」，不得写具体条号；")
+        append("6) 用户已填内容（current 非空）保持原样，不要改写；")
+        append("7) 材料未提供的重要缺口写入 missingChecklist 数组提醒律师补填。")
+        if (mode == MODE_EXTRACT) {
+            append("\n【粘贴文书拆解专用】原文明确写出的当事人姓名、身份证号、住址、电话、案号、金额等，如实照抄，不得改写；")
+            append("允许合理推断：简称→全称、大小写金额互转、案由归纳、日期格式规范化——")
+            append("但凡推断或原文未直接写出的内容，值末尾必须加「（待核对）」；")
+            append("原文完全没有涉及的事实留空字符串，不得编造；")
+            append("逐字段通扫清单，原文有提及就必须体现在对应字段，不得遗漏。")
+        }
+        if (flavor == Flavor.ELEMENT) {
+            append("\n【要素式文书专用·极重要】每个字段的 hint 是官方原表原文骨架，")
+            append("你必须原样保留其中的分行、同行多个要素、空格占位和 □/☑ 勾选框，")
+            append("只在空白处填入内容、把你选中的 □ 改成 ☑；")
+            append("绝不把原表同一行的多个要素拆成多行，也不得增删 □ 勾选框。")
+        }
+    }
+
+    // ---------------- 上下文 / 用户消息 ----------------
+
+    /** 字段清单 JSON（含当前值与骨架 hint），超长截断 */
+    fun buildContextJson(fields: List<FillField>): String {
+        val sb = StringBuilder()
+        sb.append("{\n\"fields\": [\n")
+        fields.forEachIndexed { i, f ->
+            if (i > 0) sb.append(",\n")
+            sb.append("{\"key\":\"${esc(f.key)}\",\"label\":\"${esc(f.label)}\",")
+            sb.append("\"current\":\"${esc(f.current)}\"")
+            if (f.hint.isNotBlank()) sb.append(",\"hint\":\"${esc(f.hint.take(600))}\"")
+            sb.append("}")
+        }
+        sb.append("\n]\n}")
+        return sb.toString().take(MAX_CONTEXT_CHARS)
+    }
+
+    private fun esc(s: String) = s.replace("\\", "\\\\").replace("\"", "\\\"")
+        .replace("\n", "\\n").replace("\r", "")
+
+    fun buildUserMessage(
+        fields: List<FillField>,
+        instruction: String,
+        mode: Int,
+        document: String
+    ): String = buildString {
+        append("【任务】\n")
+        append(instruction.trim().ifBlank {
+            if (mode == MODE_EXTRACT) "从原文拆解并填入所有字段" else "补全所有空白字段"
+        }).append("\n\n")
+        if (mode == MODE_EXTRACT && document.isNotBlank()) {
+            val raw = document.trim()
+            val truncated = raw.length > MAX_DOCUMENT_CHARS
+            val visible = if (truncated) raw.substring(0, MAX_DOCUMENT_CHARS) else raw
+            append("【法律文书原文】\n").append(visible)
+            if (truncated) append("\n\n（原文过长，仅提供前 $MAX_DOCUMENT_CHARS 字，请只依据以上可见内容提取）")
+            append("\n\n")
+        }
+        append("【字段清单与当前值（JSON）】\n").append(buildContextJson(fields))
+        append("\n\n【输出要求】只输出 JSON：{\"values\":{\"字段名\":\"内容\"}," +
+            "\"missingChecklist\":[],\"summary\":\"\"}")
+    }
+
+    // ---------------- 响应解析 ----------------
+
+    private val json = Json { ignoreUnknownKeys = true; isLenient = true }
+    private val META_KEYS = setOf(
+        "caseName", "signerName", "signDate", "values", "missingChecklist", "summary",
+        "docTitle", "courtName"
+    )
+
+    /** 从 AI 文本中截取 JSON 对象（容错 ``` 包裹与前后废话） */
+    fun extractJson(raw: String): String? {
+        val cleaned = raw.trim()
+            .removePrefix("```json").removePrefix("```JSON").removePrefix("```")
+            .removeSuffix("```").trim()
+        val start = cleaned.indexOf('{')
+        val end = cleaned.lastIndexOf('}')
+        return if (start >= 0 && end > start) cleaned.substring(start, end + 1) else null
+    }
+
+    /** 解析 AI 响应：标准结构优先，兼容顶层平坦 map 与元字段散落 */
+    fun parseResponse(raw: String): AiFillResult {
+        val text = extractJson(raw) ?: return AiFillResult()
+        return runCatching {
+            val r = json.decodeFromString<AiFillResult>(text)
+            if (r.values.isNotEmpty()) return r
+            val obj = json.parseToJsonElement(text) as? JsonObject ?: return r
+            val flat = flatValues(obj)
+            r.copy(
+                caseName = r.caseName.ifBlank { obj["caseName"]?.stringValue().orEmpty() },
+                signerName = r.signerName.ifBlank { obj["signerName"]?.stringValue().orEmpty() },
+                signDate = r.signDate.ifBlank { obj["signDate"]?.stringValue().orEmpty() },
+                values = flat
+            )
+        }.getOrElse {
+            runCatching {
+                val obj = json.parseToJsonElement(text) as? JsonObject ?: return@runCatching AiFillResult()
+                AiFillResult(values = flatValues(obj))
+            }.getOrDefault(AiFillResult())
+        }
+    }
+
+    private fun flatValues(obj: JsonObject): Map<String, String> =
+        obj.filterKeys { it !in META_KEYS }.mapValues { (_, v) -> v.stringValue() }
+
+    private fun JsonElement.stringValue(): String = (this as? kotlinx.serialization.json.JsonPrimitive)
+        ?.content?.trim().orEmpty()
+
+    // ---------------- 通用合并规则 ----------------
+
+    /**
+     * 通用的「值过滤 + 不覆盖」规则，返回可直接交给 Adapter 写回的键值对。
+     * Adapter 拿到 [MergeOutcome.values] 后按自己的模型写回（要素式在此之后跑骨架 reflow）。
+     */
+    fun mergeValues(
+        fields: List<FillField>,
+        result: AiFillResult,
+        overwrite: Boolean,
+        selectedKeys: Set<String>? = null
+    ): MergeOutcome {
+        val valid = fields.map { it.key }.toSet()
+        val current = fields.associate { it.key to it.current }
+        val applied = mutableListOf<String>()
+        val skipped = mutableListOf<String>()
+        val values = LinkedHashMap<String, String>()
+        for ((key, raw) in result.values) {
+            val v = raw.trim()
+            if (key !in valid || v.isBlank()) { skipped += key; continue }
+            if (selectedKeys != null && key !in selectedKeys) { skipped += key; continue }
+            val old = current[key].orEmpty()
+            if (!overwrite && old.isNotBlank()) { skipped += key; continue }
+            values[key] = v
+            applied += key
+        }
+        return MergeOutcome(values, applied, skipped)
+    }
+}

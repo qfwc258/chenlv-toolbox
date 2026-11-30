@@ -73,6 +73,7 @@ fun TableFormScreen(onBack: () -> Unit, showTopBar: Boolean = true) {
     var result by remember { mutableStateOf<FileUtils.SavedFile?>(null) }
     var shareUri by remember { mutableStateOf<Uri?>(null) }
     var resultName by remember { mutableStateOf("") }
+    var showAiFill by remember { mutableStateOf(false) }
     var legacy by remember { mutableStateOf<Pair<Uri, String>?>(null) }
     var recent by remember {
         mutableStateOf(RecentFilesStore.list(context, RecentFile.KIND_TABLEFORM))
@@ -300,6 +301,10 @@ fun TableFormScreen(onBack: () -> Unit, showTopBar: Boolean = true) {
                     },
                     actions = {
                         if (phase == TfPhase.FILL) {
+                            IconButton(onClick = { showAiFill = true }) {
+                                Icon(Icons.Default.AutoAwesome, contentDescription = "AI 填表",
+                                    tint = com.wb.mdgw.BrandTokens.BrandRed)
+                            }
                             Box {
                                 IconButton(onClick = { menuOpen = true }) {
                                     Icon(Icons.Default.MoreVert, contentDescription = "更多")
@@ -508,7 +513,88 @@ fun TableFormScreen(onBack: () -> Unit, showTopBar: Boolean = true) {
             }
         )
     }
+
+    if (showAiFill) {
+        TableFormAiFillSheet(
+            scopeKey = "tableform|${currentUri?.toString().orEmpty()}|$tableIndex",
+            paras = paraValues,
+            paraDocs = parsed?.paras.orEmpty(),
+            table = curTable(),
+            mode = mode,
+            cardFields = curTable()?.let { cardFields(it) }.orEmpty(),
+            cardRecords = cardRecords,
+            cellValues = cellValues,
+            onApply = { applied ->
+                paraValues = applied.paras
+                cardRecords = applied.cardRecords
+                cellValues = applied.cellValues
+            },
+            onDismiss = { showAiFill = false }
+        )
+    }
 }
+
+/** 通用表格填报 AI 填表薄适配层 */
+@Composable
+private fun TableFormAiFillSheet(
+    scopeKey: String,
+    paras: Map<Int, String>,
+    paraDocs: List<TfPara>,
+    table: TfTable?,
+    mode: TfMode,
+    cardFields: List<Pair<Int, String>>,
+    cardRecords: List<Map<Int, String>>,
+    cellValues: Map<Pair<Int, Int>, String>,
+    onApply: (TableFormAiMapping.Applied) -> Unit,
+    onDismiss: () -> Unit
+) {
+    val state = rememberUpdatedState(Septuple(paras, paraDocs, table, mode, cardFields, cardRecords, cellValues))
+    val applyState = rememberUpdatedState(onApply)
+    val adapterKey = scopeKey
+    val adapter = remember(adapterKey) {
+        object : com.wb.mdgw.aifill.AiFormAdapter {
+            override val scopeKey: String get() = adapterKey
+            override val title: String get() = "AI 填表 · 通用表格"
+            override fun fields() = TableFormAiMapping.fields(
+                state.value.paras, state.value.paraDocs, state.value.table, state.value.mode,
+                state.value.cardFields, state.value.cardRecords, state.value.cellValues
+            )
+            override fun apply(
+                result: com.wb.mdgw.aifill.AiFillCore.AiFillResult,
+                selectedKeys: Set<String>,
+                overwrite: Boolean
+            ): Set<String> {
+                val outcome = com.wb.mdgw.aifill.AiFillCore.mergeValues(fields(), result, overwrite, selectedKeys)
+                val applied = TableFormAiMapping.apply(
+                    outcome.values, state.value.paras, state.value.cardRecords, state.value.cellValues
+                )
+                applyState.value(applied)
+                return applied.keys
+            }
+            override fun isFieldBlank(key: String): Boolean = TableFormAiMapping.currentValue(
+                key, state.value.paras, state.value.table, state.value.mode,
+                state.value.cardRecords, state.value.cellValues
+            ).isBlank()
+            override fun restore(values: Map<String, String>, keys: Set<String>) {
+                val filtered = values.filterKeys { it in keys }
+                applyState.value(TableFormAiMapping.apply(
+                    filtered, state.value.paras, state.value.cardRecords, state.value.cellValues
+                ))
+            }
+        }
+    }
+    com.wb.mdgw.aifill.AiFillSheet(adapter = adapter, onDismiss = onDismiss)
+}
+
+private data class Septuple(
+    val paras: Map<Int, String>,
+    val paraDocs: List<TfPara>,
+    val table: TfTable?,
+    val mode: TfMode,
+    val cardFields: List<Pair<Int, String>>,
+    val cardRecords: List<Map<Int, String>>,
+    val cellValues: Map<Pair<Int, Int>, String>
+)
 
 /** 用新表头行重新初始化卡片数据（保留原文件值） */
 private fun TfTable.dataRowsLet(newHeader: Int): List<Map<Int, String>> {

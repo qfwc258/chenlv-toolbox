@@ -1,5 +1,6 @@
 package com.wb.mdgw.docgen
 
+import com.wb.mdgw.aifill.AiFillCore
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonElement
@@ -143,35 +144,22 @@ object DocGenAiFillEngine {
 
     // ---------------- 响应解析 ----------------
 
-    /** 从 AI 文本中截取 JSON 对象（容错 ``` 包裹与前后废话） */
-    fun extractJson(raw: String): String? {
-        val cleaned = raw.trim()
-            .removePrefix("```json").removePrefix("```JSON").removePrefix("```")
-            .removeSuffix("```").trim()
-        val start = cleaned.indexOf('{')
-        val end = cleaned.lastIndexOf('}')
-        return if (start >= 0 && end > start) cleaned.substring(start, end + 1) else null
+    /** 从 AI 文本中截取 JSON 对象（委托全 App 统一内核） */
+    fun extractJson(raw: String): String? = AiFillCore.extractJson(raw)
+
+    /** 解析 AI 响应（委托全 App 统一内核，含平坦 map 兼容） */
+    fun parseResponse(raw: String): AiFillResult {
+        val core = AiFillCore.parseResponse(raw)
+        return AiFillResult(core.values, core.missingChecklist, core.summary)
     }
 
-    /** 解析 AI 响应：优先标准结构，兼容「顶层直接 key→value」的平坦 map */
-    fun parseResponse(raw: String): AiFillResult {
-        val jsonText = extractJson(raw) ?: return AiFillResult()
-        return runCatching {
-            val r = json.decodeFromString<AiFillResult>(jsonText)
-            if (r.values.isNotEmpty()) return r
-            val obj = json.parseToJsonElement(jsonText) as? JsonObject ?: return r
-            val meta = setOf("values", "missingChecklist", "summary")
-            val values = obj.filterKeys { it !in meta }.mapValues { (_, v) ->
-                (v as? JsonElement)?.toString()?.trim('"') ?: ""
-            }
-            r.copy(values = values)
-        }.getOrElse {
-            runCatching {
-                val obj = json.parseToJsonElement(jsonText) as? JsonObject ?: return@runCatching AiFillResult()
-                AiFillResult(values = obj.mapValues { (_, v) -> v.toString().trim('"') })
-            }.getOrDefault(AiFillResult())
-        }
-    }
+    /** 把本引擎字段收集结果映射为通用内核字段（供统一浮层展示） */
+    fun coreFields(doc: FieldDoc): List<AiFillCore.FillField> =
+        collectFields(doc).map { AiFillCore.FillField(it.key, it.label, it.current) }
+
+    /** 把统一内核解析结果转为本引擎结果（供统一浮层调用 merge） */
+    fun fromCore(core: AiFillCore.AiFillResult): AiFillResult =
+        AiFillResult(core.values, core.missingChecklist, core.summary)
 
     // ---------------- 合并 ----------------
 
