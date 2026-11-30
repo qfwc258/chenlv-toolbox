@@ -250,7 +250,7 @@ fun AiChatScreen(onBack: () -> Unit) {
                     }
                     Text(
                         "AI 法律助手",
-                        style = BrandTokens.BrandTopBarTitleStyle.copy(fontSize = 20.sp),
+                        style = BrandTokens.BrandTopBarTitleStyle.copy(fontSize = BrandTokens.TYPE_TITLE_SP.sp),
                         modifier = Modifier.weight(1f)
                     )
                     if (tab == 0 && turns.any { !it.isUser() && !it.isSystem() }) {
@@ -290,7 +290,7 @@ fun AiChatScreen(onBack: () -> Unit) {
                                     )
                                     Box(
                                         Modifier.size(width = 22.dp, height = 2.dp)
-                                            .background(if (selected) BrandTokens.BrandRed else Color.Transparent, RoundedCornerShape(1.dp))
+                                            .background(if (selected) BrandTokens.BrandRed else Color.Transparent, RoundedCornerShape(8.dp))
                                     )
                                 }
                             }
@@ -347,7 +347,7 @@ fun AiChatScreen(onBack: () -> Unit) {
                         Card(
                             colors = CardDefaults.cardColors(containerColor = Color(0xFFFDECEA)),
                             modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 2.dp),
-                            shape = RoundedCornerShape(10.dp)
+                            shape = RoundedCornerShape(12.dp)
                         ) {
                             Row(Modifier.padding(10.dp), verticalAlignment = Alignment.CenterVertically) {
                                 Text(errorMsg!!, fontSize = 12.sp, color = Color(0xFFB03A2E), modifier = Modifier.weight(1f))
@@ -443,7 +443,7 @@ fun AiChatScreen(onBack: () -> Unit) {
                             verticalAlignment = Alignment.Bottom
                         ) {
                             Surface(
-                                shape = RoundedCornerShape(22.dp),
+                                shape = RoundedCornerShape(20.dp),
                                 color = Color(0xFFF4F4F5),
                                 modifier = Modifier.weight(1f)
                             ) {
@@ -519,7 +519,7 @@ fun AiChatScreen(onBack: () -> Unit) {
                         }
                         Text(
                             "AI 生成内容仅供参考 · 法条须经承办律师核对原文",
-                            fontSize = 9.sp, color = Color(0xFFBDBDBD),
+                            fontSize = BrandTokens.TYPE_BADGE_SP.sp, color = Color(0xFFBDBDBD),
                             modifier = Modifier.fillMaxWidth().padding(bottom = 3.dp),
                             textAlign = TextAlign.Center
                         )
@@ -534,7 +534,7 @@ fun AiChatScreen(onBack: () -> Unit) {
     if (showSpecialistPicker) {
         AlertDialog(
             onDismissRequest = { showSpecialistPicker = false },
-            title = { Text("选择法律专家", fontSize = 17.sp) },
+            title = { Text("选择法律专家", fontSize = BrandTokens.TYPE_TITLE_SP.sp) },
             text = {
                 Column(Modifier.verticalScroll(rememberScrollState())) {
                     AiPresets.SPECIALISTS.forEach { s ->
@@ -568,7 +568,7 @@ fun AiChatScreen(onBack: () -> Unit) {
     if (showScenarioPicker) {
         AlertDialog(
             onDismissRequest = { showScenarioPicker = false },
-            title = { Text("${specialist.shortTitle} · 场景预设", fontSize = 17.sp) },
+            title = { Text("${specialist.shortTitle} · 场景预设", fontSize = BrandTokens.TYPE_TITLE_SP.sp) },
             text = {
                 Column(Modifier.verticalScroll(rememberScrollState())) {
                     specialist.presetOptions.forEach { opt ->
@@ -597,7 +597,7 @@ fun AiChatScreen(onBack: () -> Unit) {
         val lastAssistant = turns.lastOrNull { !it.isUser() && !it.isSystem() }?.content.orEmpty()
         AlertDialog(
             onDismissRequest = { showExport = false },
-            title = { Text("导出最后一条回复", fontSize = 17.sp) },
+            title = { Text("导出最后一条回复", fontSize = BrandTokens.TYPE_TITLE_SP.sp) },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                     listOf(
@@ -649,7 +649,7 @@ fun AiChatScreen(onBack: () -> Unit) {
     if (showDisclaimer) {
         AlertDialog(
             onDismissRequest = { showDisclaimer = false; AiSettingsStore.markDisclaimerSeen(context) },
-            title = { Text("使用须知", fontSize = 17.sp) },
+            title = { Text("使用须知", fontSize = BrandTokens.TYPE_TITLE_SP.sp) },
             text = {
                 Column(Modifier.verticalScroll(rememberScrollState())) {
                     Text("1. $AI_LEGAL_DISCLAIMER", fontSize = 13.sp)
@@ -714,7 +714,7 @@ private fun WelcomeBlock(specialist: AiSpecialist, onPick: (String) -> Unit, onP
             "起草一份民间借贷起诉状",
             "工伤认定需要哪些证据"
         ).forEach { q ->
-            Surface(shape = RoundedCornerShape(18.dp), color = Color(0xFFF7F7F8),
+            Surface(shape = RoundedCornerShape(16.dp), color = Color(0xFFF7F7F8),
                 modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp).clickable { onPick(q) }) {
                 Row(Modifier.padding(horizontal = 16.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
                     Text(q, fontSize = 13.sp, color = BrandTokens.BrandInk, modifier = Modifier.weight(1f))
@@ -820,7 +820,7 @@ private fun ChatMessage(
                             tint = Color(0xFFBBBBBB))
                     }
                     if (turn.usedModel.isNotBlank()) {
-                        Text(turn.usedModel.take(24), fontSize = 9.sp, color = Color(0xFFC4C4C4))
+                        Text(turn.usedModel.take(24), fontSize = BrandTokens.TYPE_BADGE_SP.sp, color = Color(0xFFC4C4C4))
                     }
                 }
         }

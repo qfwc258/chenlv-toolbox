@@ -42,7 +42,7 @@ fun PeriodScreen(onBack: () -> Unit) {
             TopAppBar(
                 title = {
                     Column {
-                        Text("期间时效", style = BrandTokens.BrandTopBarTitleStyle.copy(fontSize = 18.sp))
+                        Text("期间时效", style = BrandTokens.BrandTopBarTitleStyle.copy(fontSize = BrandTokens.TYPE_TITLE_SP.sp))
                         Text("法定期间 · 诉讼时效 · 保全期限", fontSize = 11.sp,
                             color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }

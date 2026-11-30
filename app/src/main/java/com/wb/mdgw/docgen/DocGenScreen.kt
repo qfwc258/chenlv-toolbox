@@ -702,7 +702,7 @@ fun DocGenScreen(onBack: () -> Unit) {
                     title = {
                         Text(
                             "生成文书",
-                            style = com.wb.mdgw.BrandTokens.BrandTopBarTitleStyle.copy(fontSize = 22.sp)
+                            style = com.wb.mdgw.BrandTokens.BrandTopBarTitleStyle.copy(fontSize = BrandTokens.TYPE_TITLE_SP.sp)
                         )
                     },
                     navigationIcon = {
@@ -1919,8 +1919,8 @@ private fun FieldInput(line: RuleLine, onChange: (String) -> Unit, isAiFilled: B
                 )
                 if (isAiFilled) {
                     Spacer(Modifier.width(4.dp))
-                    Surface(shape = RoundedCornerShape(4.dp), color = BrandTokens.BrandRed.copy(alpha = 0.12f)) {
-                        Text("AI", fontSize = 9.sp, color = BrandTokens.BrandRed,
+                    Surface(shape = RoundedCornerShape(8.dp), color = BrandTokens.BrandRed.copy(alpha = 0.12f)) {
+                        Text("AI", fontSize = BrandTokens.TYPE_BADGE_SP.sp, color = BrandTokens.BrandRed,
                             modifier = Modifier.padding(horizontal = 4.dp))
                     }
                 }

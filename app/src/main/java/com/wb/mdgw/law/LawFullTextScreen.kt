@@ -179,14 +179,14 @@ fun LawFullTextScreen(
                 Text(
                     "复制", fontSize = 12.sp, color = MaterialTheme.colorScheme.primary,
                     modifier = Modifier.clickable { copyAll() }
-                        .background(MaterialTheme.colorScheme.primaryContainer, RoundedCornerShape(6.dp))
+                        .background(MaterialTheme.colorScheme.primaryContainer, RoundedCornerShape(8.dp))
                         .padding(horizontal = 10.dp, vertical = 6.dp)
                 )
                 Spacer(Modifier.width(6.dp))
                 Text(
                     "导出", fontSize = 12.sp, color = MaterialTheme.colorScheme.primary,
                     modifier = Modifier.clickable { exportTxt() }
-                        .background(MaterialTheme.colorScheme.primaryContainer, RoundedCornerShape(6.dp))
+                        .background(MaterialTheme.colorScheme.primaryContainer, RoundedCornerShape(8.dp))
                         .padding(horizontal = 10.dp, vertical = 6.dp)
                 )
             }

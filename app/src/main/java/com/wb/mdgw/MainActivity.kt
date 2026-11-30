@@ -331,7 +331,7 @@ private fun HomeScreen(onOpen: (Route) -> Unit) {
                     Column {
                         Text(
                             "陈律工具箱",
-                            style = BrandTokens.BrandTopBarTitleStyle.copy(fontSize = 22.sp)
+                            style = BrandTokens.BrandTopBarTitleStyle.copy(fontSize = com.wb.mdgw.BrandTokens.TYPE_TITLE_SP.sp)
                         )
                         Text(
                             "常用工具一站式聚合",
@@ -421,7 +421,7 @@ private fun HomeManagerDialog(onDismiss: () -> Unit, onChanged: () -> Unit) {
     var hidden by remember { mutableStateOf(HomeLayoutStore.hidden(context)) }
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("管理首页入口", fontSize = 17.sp) },
+        title = { Text("管理首页入口", fontSize = com.wb.mdgw.BrandTokens.TYPE_TITLE_SP.sp) },
         text = {
             Column(Modifier.verticalScroll(rememberScrollState())) {
                 Text("关闭开关的入口将从首页隐藏，数据不会丢失。", fontSize = 11.sp,
@@ -617,7 +617,7 @@ private fun SimpleScreenFrame(
                 title = {
                     Text(
                         title,
-                        style = BrandTokens.BrandTopBarTitleStyle.copy(fontSize = 22.sp)  // P2：20sp
+                        style = BrandTokens.BrandTopBarTitleStyle.copy(fontSize = com.wb.mdgw.BrandTokens.TYPE_TITLE_SP.sp)  // P2：20sp
                     )
                 },
                 navigationIcon = {

@@ -304,11 +304,11 @@ fun DocumentsScreen(
                 TopAppBar(
                     title = {
                         if (selectionMode) {
-                            Text("已选 ${selected.size} 项", style = com.wb.mdgw.BrandTokens.BrandTopBarTitleStyle.copy(fontSize = 20.sp))
+                            Text("已选 ${selected.size} 项", style = com.wb.mdgw.BrandTokens.BrandTopBarTitleStyle.copy(fontSize = com.wb.mdgw.BrandTokens.TYPE_TITLE_SP.sp))
                         } else {
                             Text(
                                 "我的文档",
-                                style = com.wb.mdgw.BrandTokens.BrandTopBarTitleStyle.copy(fontSize = 22.sp)
+                                style = com.wb.mdgw.BrandTokens.BrandTopBarTitleStyle.copy(fontSize = com.wb.mdgw.BrandTokens.TYPE_TITLE_SP.sp)
                             )
                         }
                     },

@@ -54,7 +54,7 @@ fun ElementA4PreviewScreen(
             TopAppBar(
                 title = {
                     Column {
-                        Text("官方 A4 预览", style = BrandTokens.BrandTopBarTitleStyle.copy(fontSize = 18.sp))
+                        Text("官方 A4 预览", style = BrandTokens.BrandTopBarTitleStyle.copy(fontSize = BrandTokens.TYPE_TITLE_SP.sp))
                         Text(title, fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant,
                             maxLines = 1)
                     }

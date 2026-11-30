@@ -31,6 +31,22 @@ import androidx.compose.ui.unit.sp
 object BrandTokens {
 
     // ----------------------------------------------------------------
+    // 字号阶梯（全 App 统一，v5.1.3）——所有屏幕的 fontSize 只取这 6 档
+    // ----------------------------------------------------------------
+    /** 页标题 / TopAppBar 标题 */
+    const val TYPE_TITLE_SP = 20
+    /** 章节标题 / 卡片主标题 */
+    const val TYPE_SECTION_SP = 16
+    /** 正文 / 输入框 / 勾选项 / 表格单元格 */
+    const val TYPE_BODY_SP = 14
+    /** 字段标签 / 次级标题 */
+    const val TYPE_LABEL_SP = 13
+    /** 辅助说明 / 按钮 / placeholder */
+    const val TYPE_AUX_SP = 11
+    /** 角标 / 最小提示 */
+    const val TYPE_BADGE_SP = 10
+
+    // ----------------------------------------------------------------
     // 颜色：语义色（与 MaterialTheme.colorScheme 互补，针对品牌场景）
     // ----------------------------------------------------------------
 

@@ -66,7 +66,7 @@ fun ElementDocScreen(onBack: () -> Unit) {
                     Column {
                         Text(
                             if (selectedDomain == null) "要素式文书" else "选择文书",
-                            style = BrandTokens.BrandTopBarTitleStyle.copy(fontSize = 20.sp)
+                            style = BrandTokens.BrandTopBarTitleStyle.copy(fontSize = BrandTokens.TYPE_TITLE_SP.sp)
                         )
                         Text("最高法 113 份官方要素式示范文本", fontSize = 10.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
@@ -186,7 +186,7 @@ private fun DomainList(onSelect: (String) -> Unit, context: android.content.Cont
                     Icon(Icons.Default.Star, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
                     Spacer(Modifier.size(12.dp))
                     Column(Modifier.weight(1f)) {
-                        Text("高频精选", fontWeight = FontWeight.Bold, fontSize = 15.sp)
+                        Text("高频精选", fontWeight = FontWeight.Bold, fontSize = BrandTokens.TYPE_SECTION_SP.sp)
                         Text("离婚、民间借贷、买卖合同等常用 16 份", fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                     Text("${SpcCorpusStore.popular(context).size}", fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary)
@@ -198,7 +198,7 @@ private fun DomainList(onSelect: (String) -> Unit, context: android.content.Cont
                 Row(Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
                     Icon(Icons.Default.Gavel, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
                     Spacer(Modifier.size(12.dp))
-                    Text(d.name, Modifier.weight(1f), fontSize = 15.sp, fontWeight = FontWeight.Medium)
+                    Text(d.name, Modifier.weight(1f), fontSize = BrandTokens.TYPE_SECTION_SP.sp, fontWeight = FontWeight.Medium)
                     Text("${d.count} 份", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     Icon(Icons.Default.ChevronRight, contentDescription = null, tint = Color.Gray)
                 }
@@ -235,7 +235,7 @@ private fun TemplateList(
                     color = MaterialTheme.colorScheme.primary, modifier = Modifier.padding(top = 8.dp, start = 4.dp))
             }
             items(group.templates) { t ->
-                Card(shape = RoundedCornerShape(10.dp), modifier = Modifier.fillMaxWidth().clickable { onSelect(t) }) {
+                Card(shape = RoundedCornerShape(12.dp), modifier = Modifier.fillMaxWidth().clickable { onSelect(t) }) {
                     Row(Modifier.padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
                         Column(Modifier.weight(1f)) {
                             Text(t.displayName, fontSize = 13.sp, fontWeight = FontWeight.Medium)

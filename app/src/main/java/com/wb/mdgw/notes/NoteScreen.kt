@@ -144,7 +144,7 @@ fun NoteScreen(onBack: () -> Unit) {
                 containerColor = BrandTokens.BrandPaper,
                 topBar = {
                     TopAppBar(
-                        title = { Text("便签", style = BrandTokens.BrandTopBarTitleStyle.copy(fontSize = 18.sp)) },
+                        title = { Text("便签", style = BrandTokens.BrandTopBarTitleStyle.copy(fontSize = BrandTokens.TYPE_TITLE_SP.sp)) },
                         navigationIcon = {
                             IconButton(onClick = onBack) {
                                 Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "返回")
@@ -239,7 +239,7 @@ private fun NoteCard(
     val hasImg = remember(note.content) { NoteHtml.hasImage(note.content) }
     Column(
         Modifier.fillMaxWidth()
-            .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f), RoundedCornerShape(10.dp))
+            .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f), RoundedCornerShape(12.dp))
             .clickable(onClick = onClick)
             .padding(10.dp)
     ) {
@@ -268,7 +268,7 @@ private fun NoteCard(
         }
         Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(top = 6.dp)) {
             if (note.updatedAt > 0) {
-                Text(dateFormat.format(Date(note.updatedAt)), fontSize = 9.sp,
+                Text(dateFormat.format(Date(note.updatedAt)), fontSize = BrandTokens.TYPE_BADGE_SP.sp,
                     color = MaterialTheme.colorScheme.outline, modifier = Modifier.weight(1f))
             } else {
                 Spacer(Modifier.weight(1f))
@@ -295,7 +295,7 @@ private fun NoteDetailScreen(
         topBar = {
             TopAppBar(
                 title = { Text(note.title, maxLines = 1, overflow = TextOverflow.Ellipsis,
-                    style = BrandTokens.BrandTopBarTitleStyle.copy(fontSize = 18.sp)) },
+                    style = BrandTokens.BrandTopBarTitleStyle.copy(fontSize = BrandTokens.TYPE_TITLE_SP.sp)) },
                 navigationIcon = {
                     IconButton(onClick = onBack) {
                         Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "返回")
@@ -364,7 +364,7 @@ private fun NoteEditorScreen(
         topBar = {
             TopAppBar(
                 title = { Text(if (isNew) "新建便签" else "编辑便签",
-                    style = BrandTokens.BrandTopBarTitleStyle.copy(fontSize = 18.sp)) },
+                    style = BrandTokens.BrandTopBarTitleStyle.copy(fontSize = BrandTokens.TYPE_TITLE_SP.sp)) },
                 navigationIcon = {
                     IconButton(onClick = { confirmLeave = true }) {
                         Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "返回")

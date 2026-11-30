@@ -51,11 +51,13 @@ import kotlinx.coroutines.withContext
  * 关键：每个 OutlinedTextField 必须显式给 textStyle，否则走系统默认 16sp。
  */
 private object TypeScale {
-    val TITLE = 18.sp
-    val SECTION = 14.sp
-    val BODY = 14.sp
-    val LABEL = 13.sp
-    val AUX = 11.sp
+    // v5.1.3 起统一引用全 App 字号阶梯（20/16/14/13/11/10）
+    val TITLE = com.wb.mdgw.BrandTokens.TYPE_TITLE_SP.sp
+    val SECTION = com.wb.mdgw.BrandTokens.TYPE_SECTION_SP.sp
+    val BODY = com.wb.mdgw.BrandTokens.TYPE_BODY_SP.sp
+    val LABEL = com.wb.mdgw.BrandTokens.TYPE_LABEL_SP.sp
+    val AUX = com.wb.mdgw.BrandTokens.TYPE_AUX_SP.sp
+    val BADGE = com.wb.mdgw.BrandTokens.TYPE_BADGE_SP.sp
     val BODY_STYLE = TextStyle(fontSize = BODY)
 }
 
@@ -470,7 +472,7 @@ fun ElementFillScreen(
                     when (row.kind) {
                         "notice" -> {
                             // 官方填表说明通常较长，默认折叠避免占满首屏，点击展开
-                            Card(shape = RoundedCornerShape(10.dp), modifier = Modifier.fillMaxWidth()) {
+                            Card(shape = RoundedCornerShape(12.dp), modifier = Modifier.fillMaxWidth()) {
                                 Column(Modifier.padding(10.dp)) {
                                     TextButton(
                                         onClick = { noticeExpanded = !noticeExpanded },
@@ -502,7 +504,7 @@ fun ElementFillScreen(
                             )
                         }
                         "grid" -> {
-                            Card(shape = RoundedCornerShape(10.dp), modifier = Modifier.fillMaxWidth()) {
+                            Card(shape = RoundedCornerShape(12.dp), modifier = Modifier.fillMaxWidth()) {
                                 Column(Modifier.padding(10.dp)) {
                                     Text("表格（${row.cells.size} 列）", fontSize = TypeScale.AUX, color = MaterialTheme.colorScheme.onSurfaceVariant)
                                     val cells = gridValues[row.id] ?: row.cells
@@ -533,7 +535,7 @@ fun ElementFillScreen(
                         }
                         else -> {
                             // field：标签 + 可勾选原文输入框
-                            Card(shape = RoundedCornerShape(10.dp), modifier = Modifier.fillMaxWidth()) {
+                            Card(shape = RoundedCornerShape(12.dp), modifier = Modifier.fillMaxWidth()) {
                                 Column(Modifier.padding(12.dp)) {
                                     Row(verticalAlignment = Alignment.CenterVertically) {
                                         Text(row.label, fontSize = TypeScale.LABEL, fontWeight = androidx.compose.ui.text.font.FontWeight.Medium,
@@ -600,7 +602,7 @@ fun ElementFillScreen(
             // 附件表
             if (includeAttachments) {
                 itemsIndexed(template.attachments) { attIdx, att ->
-                    Card(shape = RoundedCornerShape(10.dp), modifier = Modifier.fillMaxWidth()) {
+                    Card(shape = RoundedCornerShape(12.dp), modifier = Modifier.fillMaxWidth()) {
                         Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                             Text("附件：${att.title}", fontSize = TypeScale.LABEL, fontWeight = androidx.compose.ui.text.font.FontWeight.Bold)
                             val rows = attachmentRows[attIdx] ?: att.rows
@@ -641,7 +643,7 @@ fun ElementFillScreen(
 
             // 落款：排在正文之后、附件之前，与导出 Word 顺序一致；填完正文后一次性签署
             item {
-                Card(shape = RoundedCornerShape(10.dp), modifier = Modifier.fillMaxWidth()) {
+                Card(shape = RoundedCornerShape(12.dp), modifier = Modifier.fillMaxWidth()) {
                     Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                         Text("落款", fontSize = TypeScale.LABEL, fontWeight = androidx.compose.ui.text.font.FontWeight.Bold)
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -1101,7 +1103,7 @@ private fun WrapCheckboxText(text: String, onToggle: (Int) -> Unit) {
                         .size(20.dp)
                         .background(
                             if (seg == "☑") MaterialTheme.colorScheme.primaryContainer else Color(0xFFEDE7DE),
-                            RoundedCornerShape(4.dp)
+                            RoundedCornerShape(8.dp)
                         )
                         .clickable { onToggle(boxIdx) },
                     contentAlignment = Alignment.Center

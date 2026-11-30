@@ -164,7 +164,7 @@ fun LawSearchNewScreen(
             if (!embedded) {
                 Column {
                     TopAppBar(
-                        title = { Text("法律查询", style = BrandTokens.BrandTopBarTitleStyle.copy(fontSize = 18.sp)) },
+                        title = { Text("法律查询", style = BrandTokens.BrandTopBarTitleStyle.copy(fontSize = BrandTokens.TYPE_TITLE_SP.sp)) },
                         navigationIcon = {
                             IconButton(onClick = onBack) {
                                 Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "返回")
@@ -276,7 +276,7 @@ fun LawSearchNewScreen(
                                                     if (directoryLaw == lawName)
                                                         MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.7f)
                                                     else Color.Transparent,
-                                                    RoundedCornerShape(6.dp)
+                                                    RoundedCornerShape(8.dp)
                                                 )
                                                 .clickable { directoryLaw = lawName }
                                                 .padding(horizontal = 8.dp, vertical = 6.dp),
@@ -311,7 +311,7 @@ fun LawSearchNewScreen(
                                         name.removePrefix("中华人民共和国"), fontSize = 11.sp,
                                         color = MaterialTheme.colorScheme.primary,
                                         modifier = Modifier.clickable { directoryLaw = name; query = "" }
-                                            .background(MaterialTheme.colorScheme.tertiaryContainer, RoundedCornerShape(10.dp))
+                                            .background(MaterialTheme.colorScheme.tertiaryContainer, RoundedCornerShape(12.dp))
                                             .padding(horizontal = 8.dp, vertical = 3.dp)
                                     )
                                 }
@@ -338,7 +338,7 @@ fun LawSearchNewScreen(
                                             "全文", fontSize = 11.sp, color = MaterialTheme.colorScheme.primary,
                                             modifier = Modifier.clickable {
                                                 fullTextTarget = FullTextTarget(directoryLaw!!, null)
-                                            }.background(MaterialTheme.colorScheme.primaryContainer, RoundedCornerShape(6.dp))
+                                            }.background(MaterialTheme.colorScheme.primaryContainer, RoundedCornerShape(8.dp))
                                                 .padding(horizontal = 8.dp, vertical = 4.dp)
                                         )
                                         Spacer(Modifier.width(6.dp))
@@ -376,13 +376,13 @@ fun LawSearchNewScreen(
                                         Text("复制引文", fontSize = 11.sp, color = MaterialTheme.colorScheme.primary,
                                             modifier = Modifier.clickable {
                                                 copyText("《${directHit.lawName}》${directHit.articleLabel}：\n${directHit.text}")
-                                            }.background(MaterialTheme.colorScheme.primaryContainer, RoundedCornerShape(6.dp))
+                                            }.background(MaterialTheme.colorScheme.primaryContainer, RoundedCornerShape(8.dp))
                                                 .padding(horizontal = 8.dp, vertical = 4.dp))
                                         Spacer(Modifier.width(8.dp))
                                         Text("全文", fontSize = 11.sp, color = MaterialTheme.colorScheme.primary,
                                             modifier = Modifier.clickable {
                                                 fullTextTarget = FullTextTarget(directHit.lawName, null)
-                                            }.background(MaterialTheme.colorScheme.primaryContainer, RoundedCornerShape(6.dp))
+                                            }.background(MaterialTheme.colorScheme.primaryContainer, RoundedCornerShape(8.dp))
                                                 .padding(horizontal = 8.dp, vertical = 4.dp))
                                     }
                                 }
@@ -493,7 +493,7 @@ private fun ChecklistsTab(checklists: List<PracticeChecklist>) {
                     val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
                     cm.setPrimaryClip(ClipData.newPlainText("核对清单", text))
                     Toast.makeText(context, "已复制核对清单", Toast.LENGTH_SHORT).show()
-                }.background(MaterialTheme.colorScheme.primaryContainer, RoundedCornerShape(6.dp))
+                }.background(MaterialTheme.colorScheme.primaryContainer, RoundedCornerShape(8.dp))
                     .padding(horizontal = 12.dp, vertical = 6.dp)
             )
             Spacer(Modifier.height(20.dp))
@@ -540,12 +540,12 @@ private fun NationalStatuteCard(
             Row(modifier = Modifier.padding(top = 6.dp)) {
                 Text("复制引文", fontSize = 11.sp, color = MaterialTheme.colorScheme.primary,
                     modifier = Modifier.clickable(onClick = onCopy)
-                        .background(MaterialTheme.colorScheme.primaryContainer, RoundedCornerShape(6.dp))
+                        .background(MaterialTheme.colorScheme.primaryContainer, RoundedCornerShape(8.dp))
                         .padding(horizontal = 8.dp, vertical = 4.dp))
                 Spacer(Modifier.width(8.dp))
                 Text("查看全文", fontSize = 11.sp, color = MaterialTheme.colorScheme.primary,
                     modifier = Modifier.clickable(onClick = onFullText)
-                        .background(MaterialTheme.colorScheme.primaryContainer, RoundedCornerShape(6.dp))
+                        .background(MaterialTheme.colorScheme.primaryContainer, RoundedCornerShape(8.dp))
                         .padding(horizontal = 8.dp, vertical = 4.dp))
             }
         }
@@ -580,13 +580,13 @@ private fun CitationVerifyTab(corpus: NationalLawCorpus?, dataAsOf: String) {
                     report = if (corpus == null || text.isBlank()) null
                     else NationalLawEngine.checkText(corpus, text)
                     expanded = null
-                }.background(MaterialTheme.colorScheme.primary, RoundedCornerShape(6.dp))
+                }.background(MaterialTheme.colorScheme.primary, RoundedCornerShape(8.dp))
                     .padding(horizontal = 16.dp, vertical = 7.dp)
             )
             if (text.isNotBlank()) {
                 Text("清空", fontSize = 12.sp, color = MaterialTheme.colorScheme.outline,
                     modifier = Modifier.clickable { text = ""; report = null }
-                        .background(MaterialTheme.colorScheme.surfaceVariant, RoundedCornerShape(6.dp))
+                        .background(MaterialTheme.colorScheme.surfaceVariant, RoundedCornerShape(8.dp))
                         .padding(horizontal = 12.dp, vertical = 7.dp))
             }
         }
@@ -603,7 +603,7 @@ private fun CitationVerifyTab(corpus: NationalLawCorpus?, dataAsOf: String) {
                     "编造/不存在的引用：${r.invalidCitations.joinToString("、")}",
                     fontSize = 11.sp, color = MaterialTheme.colorScheme.error,
                     modifier = Modifier.fillMaxWidth()
-                        .background(MaterialTheme.colorScheme.errorContainer, RoundedCornerShape(6.dp))
+                        .background(MaterialTheme.colorScheme.errorContainer, RoundedCornerShape(8.dp))
                         .padding(8.dp).padding(top = 6.dp)
                 )
             }

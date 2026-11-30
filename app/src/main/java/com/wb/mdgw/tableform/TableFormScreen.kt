@@ -286,7 +286,7 @@ fun TableFormScreen(onBack: () -> Unit, showTopBar: Boolean = true) {
                         Column {
                             Text(
                                 "通用表格填报",
-                                style = com.wb.mdgw.BrandTokens.BrandTopBarTitleStyle.copy(fontSize = 22.sp),
+                                style = com.wb.mdgw.BrandTokens.BrandTopBarTitleStyle.copy(fontSize = com.wb.mdgw.BrandTokens.TYPE_TITLE_SP.sp),
                                 maxLines = 1
                             )
                             if (phase == TfPhase.FILL && fileName.isNotBlank())

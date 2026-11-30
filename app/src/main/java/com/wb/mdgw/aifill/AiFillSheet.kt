@@ -255,7 +255,7 @@ fun AiFillSheet(
                             fontSize = 12.sp, color = Color(0xFFAAAAAA), lineHeight = 18.sp)
                     },
                     enabled = !streaming,
-                    shape = RoundedCornerShape(10.dp),
+                    shape = RoundedCornerShape(12.dp),
                     textStyle = LocalTextStyle.current.copy(fontSize = 12.sp, lineHeight = 18.sp)
                 )
                 Text("${document.length} / ${AiFillCore.MAX_DOCUMENT_CHARS} 字",
@@ -267,7 +267,7 @@ fun AiFillSheet(
             Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(vertical = 6.dp),
                 horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 prompts.forEach { p ->
-                    Surface(shape = RoundedCornerShape(14.dp),
+                    Surface(shape = RoundedCornerShape(16.dp),
                         color = if (instruction == p) BrandTokens.BrandRed.copy(alpha = 0.12f) else Color(0xFFF4F4F5),
                         modifier = Modifier.clickable { instruction = p }) {
                         Text(p, fontSize = 11.sp,
@@ -281,7 +281,7 @@ fun AiFillSheet(
             Row(verticalAlignment = Alignment.CenterVertically) {
                 TextField(
                     value = instruction, onValueChange = { instruction = it },
-                    modifier = Modifier.weight(1f).background(Color(0xFFF4F4F5), RoundedCornerShape(18.dp)),
+                    modifier = Modifier.weight(1f).background(Color(0xFFF4F4F5), RoundedCornerShape(16.dp)),
                     placeholder = { Text("告诉 AI 要拆解/补全哪些字段…", fontSize = 12.sp) },
                     singleLine = true, enabled = !streaming,
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Text),
@@ -319,7 +319,7 @@ fun AiFillSheet(
 
             // 结果区：逐条勾选 + 独立滚动
             if (rawResult.isNotBlank() || streaming) {
-                Surface(shape = RoundedCornerShape(10.dp), color = Color(0xFFFBF9F6),
+                Surface(shape = RoundedCornerShape(12.dp), color = Color(0xFFFBF9F6),
                     modifier = Modifier.fillMaxWidth().weight(1f).padding(top = 8.dp)) {
                     Column(Modifier.padding(10.dp)) {
                         Text("AI 返回${if (streaming) " · 生成中…" else " · 已缓存"}", fontSize = 11.sp,

@@ -36,7 +36,7 @@ fun EvidenceHubScreen(onBack: () -> Unit) {
         topBar = {
             Column {
                 TopAppBar(
-                    title = { Text("证据目录", style = BrandTokens.BrandTopBarTitleStyle.copy(fontSize = 18.sp)) },
+                    title = { Text("证据目录", style = BrandTokens.BrandTopBarTitleStyle.copy(fontSize = BrandTokens.TYPE_TITLE_SP.sp)) },
                     navigationIcon = {
                         IconButton(onClick = onBack) {
                             Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "返回")

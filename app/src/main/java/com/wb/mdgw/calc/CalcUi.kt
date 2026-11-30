@@ -198,7 +198,7 @@ fun SegmentedButton3(
                 if (idx == selectedIndex) {
                     Button(
                         onClick = { onSelect(idx) },
-                        shape = RoundedCornerShape(18.dp),
+                        shape = RoundedCornerShape(16.dp),
                         modifier = Modifier.weight(1f).heightIn(min = 34.dp),
                         contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 4.dp)
                     ) {
@@ -207,7 +207,7 @@ fun SegmentedButton3(
                 } else {
                     OutlinedButton(
                         onClick = { onSelect(idx) },
-                        shape = RoundedCornerShape(18.dp),
+                        shape = RoundedCornerShape(16.dp),
                         modifier = Modifier.weight(1f).heightIn(min = 34.dp),
                         contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 4.dp)
                     ) {
@@ -224,7 +224,7 @@ private fun SegmentedCell2(label: String, selected: Boolean, modifier: Modifier,
     if (selected) {
         Button(
             onClick = onClick,
-            shape = RoundedCornerShape(18.dp),
+            shape = RoundedCornerShape(16.dp),
             modifier = modifier.heightIn(min = 34.dp)
         ) {
             Text(label, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
@@ -232,7 +232,7 @@ private fun SegmentedCell2(label: String, selected: Boolean, modifier: Modifier,
     } else {
         OutlinedButton(
             onClick = onClick,
-            shape = RoundedCornerShape(18.dp),
+            shape = RoundedCornerShape(16.dp),
             modifier = modifier.heightIn(min = 34.dp)
         ) {
             Text(label, fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurface)

@@ -137,7 +137,7 @@ fun FtpScreen(onBack: () -> Unit) {
                     title = {
                         Text(
                             "FTP 服务",
-                            style = com.wb.mdgw.BrandTokens.BrandTopBarTitleStyle.copy(fontSize = 22.sp)
+                            style = com.wb.mdgw.BrandTokens.BrandTopBarTitleStyle.copy(fontSize = com.wb.mdgw.BrandTokens.TYPE_TITLE_SP.sp)
                         )
                     },
                     navigationIcon = {

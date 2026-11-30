@@ -176,50 +176,29 @@ private fun EvidenceScreen(onBack: () -> Unit, showTopBar: Boolean = true) {
     Scaffold(
         containerColor = com.wb.mdgw.BrandTokens.BrandPaper,
         topBar = if (showTopBar) { {
-            Column {
-                TopAppBar(
-                    title = {
-                        Text(
-                            "证据目录",
-                            style = com.wb.mdgw.BrandTokens.BrandTopBarTitleStyle.copy(fontSize = 22.sp)
-                        )
-                    },
-                    navigationIcon = {
-                        IconButton(onClick = onBack) {
-                            Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "返回")
-                        }
-                    },
-                    actions = {
-                        IconButton(onClick = { showAiFill = true }) {
-                            Icon(Icons.Default.AutoAwesome, contentDescription = "AI 填表",
-                                tint = com.wb.mdgw.BrandTokens.BrandRed)
-                        }
-                        IconButton(onClick = { confirmClear = true }) {
-                            Icon(Icons.Default.Delete, contentDescription = "清空重填")
-                        }
-                    },
-                    colors = com.wb.mdgw.BrandTokens.BrandTopAppBarColors
-                )
-                HorizontalDivider(
-                    color = com.wb.mdgw.BrandTokens.BrandBronze.copy(alpha = 0.35f),
-                    thickness = 1.dp
-                )
-            }
+            com.wb.mdgw.AppTopBar(
+                title = "证据目录",
+                onBack = onBack,
+                actions = {
+                    IconButton(onClick = { showAiFill = true }) {
+                        Icon(Icons.Default.AutoAwesome, contentDescription = "AI 填表",
+                            tint = com.wb.mdgw.BrandTokens.BrandRed)
+                    }
+                    IconButton(onClick = { confirmClear = true }) {
+                        Icon(Icons.Default.Delete, contentDescription = "清空重填")
+                    }
+                }
+            )
         } } else { {} },
         bottomBar = {
-            Button(
+            com.wb.mdgw.PrimaryButton(
+                text = "生成 Word",
                 onClick = { doGenerate() },
                 enabled = !busy,
-                modifier = Modifier.fillMaxWidth().padding(12.dp).height(UI_PRIMARY_BUTTON_HEIGHT),
-                shape = UI_BTN_RADIUS
-            ) {
-                if (busy) {
-                    CircularProgressIndicator(Modifier.size(20.dp), color = MaterialTheme.colorScheme.onPrimary, strokeWidth = 2.dp)
-                    Spacer(Modifier.width(8.dp)); Text("正在生成…")
-                } else {
-                    Icon(Icons.Default.PlayArrow, null); Spacer(Modifier.width(6.dp)); Text("生成 Word", fontSize = 16.sp)
-                }
-            }
+                icon = Icons.Default.PlayArrow,
+                loading = busy,
+                modifier = Modifier.padding(12.dp)
+            )
         },
         snackbarHost = { SnackbarHost(snackbar) }
     ) { pad ->
@@ -489,7 +468,7 @@ private fun ArchiveScreen(onBack: () -> Unit, showTopBar: Boolean = true) {
                     title = {
                         Text(
                             "法援目录",
-                            style = com.wb.mdgw.BrandTokens.BrandTopBarTitleStyle.copy(fontSize = 22.sp)
+                            style = com.wb.mdgw.BrandTokens.BrandTopBarTitleStyle.copy(fontSize = com.wb.mdgw.BrandTokens.TYPE_TITLE_SP.sp)
                         )
                     },
                     navigationIcon = {
@@ -654,8 +633,11 @@ private fun CatalogField(
             .fillMaxWidth()
             .then(if (singleLine) Modifier.heightIn(min = 44.dp) else Modifier)
             .padding(vertical = 2.dp),
-        textStyle = androidx.compose.ui.text.TextStyle(fontSize = 14.sp, lineHeight = 18.sp),
-        label = { Text(label, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+        textStyle = androidx.compose.ui.text.TextStyle(
+            fontSize = com.wb.mdgw.BrandTokens.TYPE_BODY_SP.sp,
+            lineHeight = 18.sp),
+        label = { Text(label, fontSize = com.wb.mdgw.BrandTokens.TYPE_LABEL_SP.sp,
+            maxLines = 1, overflow = TextOverflow.Ellipsis) },
         singleLine = singleLine,
         minLines = minLines,
         keyboardOptions = KeyboardOptions(keyboardType = keyboardType),

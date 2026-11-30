@@ -143,7 +143,7 @@ fun AiInvokeSheet(
                 Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(vertical = 6.dp),
                     horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     quickPrompts.forEach { p ->
-                        Surface(shape = RoundedCornerShape(14.dp), color = Color(0xFFF4F4F5),
+                        Surface(shape = RoundedCornerShape(16.dp), color = Color(0xFFF4F4F5),
                             modifier = Modifier.clickable { instruction = p }) {
                             Text(p, fontSize = 11.sp, color = BrandTokens.BrandInk,
                                 modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp))
@@ -155,7 +155,7 @@ fun AiInvokeSheet(
             Row(verticalAlignment = Alignment.CenterVertically) {
                 TextField(
                     value = instruction, onValueChange = { instruction = it },
-                    modifier = Modifier.weight(1f).background(Color(0xFFF4F4F5), RoundedCornerShape(18.dp)),
+                    modifier = Modifier.weight(1f).background(Color(0xFFF4F4F5), RoundedCornerShape(16.dp)),
                     placeholder = { Text("输入处理指令…", fontSize = 12.sp) },
                     singleLine = true,
                     enabled = !streaming,
@@ -188,7 +188,7 @@ fun AiInvokeSheet(
 
             // 结果区
             if (result.isNotBlank() || streaming) {
-                Surface(shape = RoundedCornerShape(10.dp), color = Color(0xFFFBF9F6),
+                Surface(shape = RoundedCornerShape(12.dp), color = Color(0xFFFBF9F6),
                     modifier = Modifier.fillMaxWidth().weight(1f).padding(top = 8.dp)) {
                     Column(Modifier.padding(10.dp)) {
                         Text("AI 结果${if (streaming) " · 生成中…" else ""}", fontSize = 11.sp,
