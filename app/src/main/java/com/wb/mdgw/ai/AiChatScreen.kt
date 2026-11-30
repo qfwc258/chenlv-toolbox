@@ -725,15 +725,8 @@ private fun ChatMessage(
             }
         }
     } else {
-        Row(Modifier.fillMaxWidth()) {
-            Surface(shape = CircleShape, color = BrandTokens.BrandParchment, modifier = Modifier.size(30.dp)) {
-                Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                    Icon(Icons.Default.AutoAwesome, contentDescription = null, tint = BrandTokens.BrandBronze,
-                        modifier = Modifier.size(17.dp))
-                }
-            }
-            Spacer(Modifier.width(10.dp))
-            Column(Modifier.weight(1f)) {
+        // 去掉 AI 头像与缩进，回复正文从最左侧开始（用户偏好：左边不要留空）
+        Column(Modifier.fillMaxWidth()) {
                 if (turn.reasoning.isNotBlank()) {
                     Row(modifier = Modifier.clickable(onClick = onToggleReasoning), verticalAlignment = Alignment.CenterVertically) {
                         Text("💭 深度思考（${turn.reasoning.length} 字）", fontSize = 11.sp,
@@ -761,22 +754,14 @@ private fun ChatMessage(
                         Text(turn.usedModel.take(24), fontSize = 10.sp, color = Color(0xFFBBBBBB))
                     }
                 }
-            }
         }
     }
 }
 
 @Composable
 private fun StreamingMessage(content: String, reasoning: String, expanded: Boolean, onToggleReasoning: () -> Unit) {
-    Row(Modifier.fillMaxWidth()) {
-        Surface(shape = CircleShape, color = BrandTokens.BrandParchment, modifier = Modifier.size(30.dp)) {
-            Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                Icon(Icons.Default.AutoAwesome, contentDescription = null, tint = BrandTokens.BrandBronze,
-                    modifier = Modifier.size(17.dp))
-            }
-        }
-        Spacer(Modifier.width(10.dp))
-        Column(Modifier.weight(1f)) {
+    // 去掉 AI 头像与缩进，流式内容从最左侧开始
+    Column(Modifier.fillMaxWidth()) {
             if (reasoning.isNotBlank()) {
                 Row(modifier = Modifier.clickable(onClick = onToggleReasoning), verticalAlignment = Alignment.CenterVertically) {
                     Text("💭 思考中（${reasoning.length} 字）", fontSize = 11.sp, color = BrandTokens.BrandBronze)
@@ -800,7 +785,6 @@ private fun StreamingMessage(content: String, reasoning: String, expanded: Boole
                     Text("正在连接模型…", fontSize = 12.sp, color = Color(0xFF9A9A9A))
                 }
             }
-        }
     }
 }
 

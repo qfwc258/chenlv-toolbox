@@ -163,7 +163,7 @@ object AiOutputEngine {
 
     private const val HTML_HEAD = """
 <style>
-body{margin:0;padding:12px 16px;font-family:-apple-system,BlinkMacSystemFont,"Noto Sans CJK SC",sans-serif;color:#2A2622;font-size:15px;line-height:1.62;word-break:break-word}
+body{margin:0;padding:12px 2px;font-family:-apple-system,BlinkMacSystemFont,"Noto Sans CJK SC",sans-serif;color:#2A2622;font-size:15px;line-height:1.62;word-break:break-word}
 h1,h2,h3,h4{color:#2A2622;margin:0 0 6px;padding-top:12px;line-height:1.35}
 h1{font-size:20px}h2{font-size:17px}h3{font-size:16px}h4{font-size:15px}
 p{margin:6px 0}

@@ -151,4 +151,48 @@ class ElementAiFillEngineTest {
         val merged = ElementAiFillEngine.merge(t, draft, result)
         assertEquals("表格值", merged.draft.gridValues[gridRow.id]?.get(0))
     }
+
+    // ---------- 粘贴文书拆解 ----------
+
+    @Test
+    fun extractPrompts_existAndDistinct() {
+        assertTrue(ElementAiFillEngine.EXTRACT_PROMPTS.isNotEmpty())
+        assertTrue(ElementAiFillEngine.SYSTEM_PROMPT_EXTRACT.contains("待核对"))
+        assertTrue(ElementAiFillEngine.SYSTEM_PROMPT_EXTRACT.contains("合理推断"))
+        assertNotEquals(ElementAiFillEngine.SYSTEM_PROMPT, ElementAiFillEngine.SYSTEM_PROMPT_EXTRACT)
+    }
+
+    @Test
+    fun buildUserMessageFromDocument_containsOriginalAndFields() {
+        val t = template()
+        val original = "民事起诉状\n原告：张三，男，1980年1月1日生，住北京市朝阳区。\n" +
+            "诉讼请求：1. 判令被告偿还借款 100000 元及利息。\n事实与理由：2024年3月5日被告向原告借款…"
+        val msg = ElementAiFillEngine.buildUserMessageFromDocument(
+            t, ElementDraft(templateId = t.id), original, "从原文拆解并填入所有要素"
+        )
+        assertTrue("应含原文", msg.contains("原告：张三"))
+        assertTrue("应含诉讼请求", msg.contains("100000 元"))
+        assertTrue("应含字段清单", msg.contains("\"key\""))
+        assertTrue("应含输出要求", msg.contains("待核对"))
+        assertTrue("不含截断提示", !msg.contains("原文过长"))
+    }
+
+    @Test
+    fun buildUserMessageFromDocument_truncatesLongDocument() {
+        val t = template()
+        val long = "诉".repeat(ElementAiFillEngine.MAX_DOCUMENT_CHARS + 500)
+        val msg = ElementAiFillEngine.buildUserMessageFromDocument(
+            t, ElementDraft(templateId = t.id), long, ""
+        )
+        assertTrue("应提示截断", msg.contains("原文过长"))
+        assertTrue("应含上限数字", msg.contains(ElementAiFillEngine.MAX_DOCUMENT_CHARS.toString()))
+    }
+
+    @Test
+    fun parseResponse_extractWithInferenceMarker() {
+        val raw = """{"caseName":"民间借贷纠纷","signerName":"张三（待核对）","values":{"row_a":"判令还款100000元（待核对）"}}"""
+        val r = ElementAiFillEngine.parseResponse(raw)
+        assertEquals("民间借贷纠纷", r.caseName)
+        assertTrue(r.values.values.any { it.contains("待核对") })
+    }
 }

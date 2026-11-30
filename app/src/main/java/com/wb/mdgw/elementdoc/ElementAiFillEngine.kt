@@ -37,12 +37,39 @@ object ElementAiFillEngine {
             "5) 法律依据不确定时写「（待核对）」，不得写具体条号；" +
             "6) 用户已填内容的字段保持原样，不要改写。"
 
+    /**
+     * 「粘贴法律文书 → 拆解要素」专用系统提示词。
+     * 与 [SYSTEM_PROMPT] 的区别：本场景允许从原文**合理推断**当事人简称→全称、
+     * 案由、金额大小写互转等，但推断项必须标注「（待核对）」，绝不凭空编造原文未涉及的事实。
+     */
+    const val SYSTEM_PROMPT_EXTRACT =
+        "你是中国执业律师的要素拆解助手。用户会粘贴一份起诉状/答辩状/代理词等法律文书原文，" +
+            "并给出最高法要素式文书的可填字段清单（JSON）。请从原文中拆解要素，按相同 key 返回 JSON：\n" +
+            "{\"caseName\":\"案名\",\"signerName\":\"签名人\",\"signDate\":\"日期\"," +
+            "\"values\":{\"row_xxx\":\"提取内容\", ...}}\n" +
+            "硬性要求：1) 只输出 JSON，不要解释、不要 markdown 代码块；" +
+            "2) values 的 key 必须来自字段清单，不得新增；" +
+            "3) 原文明确写出的当事人姓名、身份证号、住址、电话、案号、金额等，**如实照抄**，不得改写；" +
+            "4) 允许合理推断：如当事人简称→全称、大小写金额互转、案由归纳、日期格式规范化、" +
+            "从「事实与理由」提炼争点——但凡推断或原文未直接写出的内容，值末尾必须加「（待核对）」；" +
+            "5) 原文完全没有涉及的事实留空字符串，不得编造；" +
+            "6) 每个字段只取原文对应内容，不要把多个无关事实拼进同一字段；" +
+            "7) 法律依据不确定时写「（待核对）」，不得写具体条号。"
+
     /** AI 回填指令（快捷提示） */
     val QUICK_PROMPTS = listOf(
         "补全所有空白的表述性要素",
         "润色诉讼请求使其更严谨",
         "完善事实与理由的逻辑",
         "生成证据清单说明"
+    )
+
+    /** 「粘贴文书拆解」模式下的快捷指令 */
+    val EXTRACT_PROMPTS = listOf(
+        "从原文拆解并填入所有要素",
+        "只提取当事人信息与案号",
+        "只提取诉讼请求与事实理由",
+        "只提取证据清单"
     )
 
     @Serializable
@@ -298,5 +325,32 @@ object ElementAiFillEngine {
         append("【字段清单与当前值（JSON）】\n")
         append(buildContextJson(template, draft))
         append("\n\n【输出要求】只输出 JSON：{\"caseName\":\"\",\"signerName\":\"\",\"signDate\":\"\",\"values\":{\"row_xxx\":\"内容\"}}")
+    }
+
+    /** 粘贴文书原文的最大字符数（防止超出模型上下文） */
+    const val MAX_DOCUMENT_CHARS = 30000
+
+    /**
+     * 构建「粘贴法律文书 → 拆解要素」的用户消息。
+     * 原文超过 [MAX_DOCUMENT_CHARS] 时截断并明确告知 AI 只依据可见部分提取。
+     */
+    fun buildUserMessageFromDocument(
+        template: SpcTemplate,
+        draft: ElementDraft,
+        document: String,
+        instruction: String
+    ): String {
+        val raw = document.trim()
+        val truncated = raw.length > MAX_DOCUMENT_CHARS
+        val visible = if (truncated) raw.substring(0, MAX_DOCUMENT_CHARS) else raw
+        return buildString {
+            append("【任务】\n").append(instruction.trim().ifBlank { "从原文拆解并填入所有要素" }).append("\n\n")
+            append("【法律文书原文】\n")
+            append(visible)
+            if (truncated) append("\n\n（原文过长，仅提供前 $MAX_DOCUMENT_CHARS 字，请只依据以上可见内容提取）")
+            append("\n\n【字段清单与当前值（JSON）】\n")
+            append(buildContextJson(template, draft))
+            append("\n\n【输出要求】只输出 JSON：{\"caseName\":\"\",\"signerName\":\"\",\"signDate\":\"\",\"values\":{\"row_xxx\":\"原文提取内容（推断项加（待核对））\"}}")
+        }
     }
 }
