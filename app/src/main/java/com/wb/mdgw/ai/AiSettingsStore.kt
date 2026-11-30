@@ -18,6 +18,7 @@ object AiSettingsStore {
     private const val K_SCENARIO = "scenario_value"
     private const val K_HISTORY = "chat_history_json"
     private const val K_DISCLAIMER_SEEN = "disclaimer_seen"
+    private const val K_OUTPUT_FORMAT = "output_format"
 
     private val json = Json { ignoreUnknownKeys = true; encodeDefaults = true }
 
@@ -74,6 +75,13 @@ object AiSettingsStore {
 
     fun clearHistory(ctx: Context) {
         prefs(ctx).edit().remove(K_HISTORY).apply()
+    }
+
+    fun outputFormat(ctx: Context): AiOutputEngine.Format =
+        AiOutputEngine.Format.fromId(prefs(ctx).getString(K_OUTPUT_FORMAT, AiOutputEngine.Format.PLAIN.id))
+
+    fun saveOutputFormat(ctx: Context, format: AiOutputEngine.Format) {
+        prefs(ctx).edit().putString(K_OUTPUT_FORMAT, format.id).apply()
     }
 
     fun disclaimerSeen(ctx: Context): Boolean = prefs(ctx).getBoolean(K_DISCLAIMER_SEEN, false)

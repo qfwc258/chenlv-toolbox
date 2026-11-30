@@ -29,6 +29,35 @@ class NationalLawEngineTest {
     }
 
     @Test
+    fun `部门法分类与法名联想`() {
+        val deps = NationalLawEngine.departments(corpus)
+        assertTrue("应有 8 类部门法", deps.size >= 8)
+        assertTrue(deps.contains("刑法"))
+        val idx = NationalLawEngine.buildIndex(corpus)
+        val suggest = NationalLawEngine.suggestLaws(idx, "刑法", limit = 10)
+        assertTrue("应联想到刑法", suggest.any { it.contains("刑法") })
+        assertTrue(NationalLawEngine.suggestLaws(idx, "民法典", limit = 10).any { it.contains("民法典") })
+    }
+
+    @Test
+    fun `按法律列章节目录`() {
+        val chapters = NationalLawEngine.chapters(corpus, "民法典")
+        assertTrue("民法典应有多个章节", chapters.size > 5)
+        assertTrue(chapters.all { it.articleCount > 0 })
+        assertTrue(NationalLawEngine.chapters(corpus, "不存在的法律").isEmpty())
+    }
+
+    @Test
+    fun `部门法筛选检索`() {
+        val entries = NationalLawEngine.buildEntries(corpus)
+        val all = NationalLawEngine.search(entries, "犯罪", limit = 80)
+        val criminal = NationalLawEngine.search(entries, "犯罪", limit = 80, department = "刑法")
+        assertTrue(criminal.isNotEmpty())
+        assertTrue("刑法筛选结果应全部属于刑法", criminal.all { it.entry.department == "刑法" })
+        assertTrue(criminal.size <= all.size)
+    }
+
+    @Test
     fun `语料规模符合预期`() {
         assertTrue(corpus.lawCount >= 350)
         assertTrue(corpus.articleCount >= 23000)

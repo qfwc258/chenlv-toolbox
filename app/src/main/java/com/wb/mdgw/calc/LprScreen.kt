@@ -38,6 +38,7 @@ fun LprScreen() {
     var dayBasis365 by remember { mutableStateOf(true) }
     var includeDelay by remember { mutableStateOf(false) }
     var delayStartDate by remember { mutableStateOf("2025-08-01") }
+    var showAi by remember { mutableStateOf(false) }
 
     val principal = num(principalStr) * if (unitWan) 10_000 else 1
     val input = LprEngine.Input(
@@ -258,6 +259,24 @@ fun LprScreen() {
                 fontSize = 12.sp, color = MaterialTheme.colorScheme.error)
         }
         CalcCopyShareBar(summary, "LPR利息测算.txt")
+        OutlinedButton(
+            onClick = { showAi = true },
+            modifier = Modifier.fillMaxWidth(),
+            colors = ButtonDefaults.outlinedButtonColors(contentColor = androidx.compose.ui.graphics.Color(0xFFB03A2E))
+        ) {
+            Text("✦ AI 解读计算结果", fontSize = 13.sp)
+        }
+    }
+
+    if (showAi) {
+        com.wb.mdgw.ai.AiInvokeSheet(
+            title = com.wb.mdgw.ai.AiModulePresets.CALC.title,
+            contextText = summary,
+            systemPrompt = com.wb.mdgw.ai.AiModulePresets.CALC.systemPrompt,
+            quickPrompts = com.wb.mdgw.ai.AiModulePresets.CALC.quickPrompts,
+            applyLabel = null,
+            onDismiss = { showAi = false }
+        )
     }
 
     if (showTableEditor) {

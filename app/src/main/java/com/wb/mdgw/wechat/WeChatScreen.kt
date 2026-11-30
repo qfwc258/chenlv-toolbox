@@ -26,6 +26,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.material3.Button
+import androidx.compose.material3.FloatingActionButton
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -103,6 +104,7 @@ fun WeChatScreen(snackbar: SnackbarHostState, onBack: () -> Unit) {
     val draft = remember { WeChatDraftStore.load(context) }
 
     var mdTfv by remember { mutableStateOf(TextFieldValue(draft?.markdown ?: "")) }
+    var showAi by remember { mutableStateOf(false) }
     // 字号（各 Tab 独立记忆）与撤销/重做栈（持久化版）
     var fontSize by remember { mutableStateOf(15) }
     val (initialMdUndo, initialMdRedo) = remember(context) {
@@ -245,6 +247,13 @@ fun WeChatScreen(snackbar: SnackbarHostState, onBack: () -> Unit) {
                 }
             }
         },
+        floatingActionButton = {
+            FloatingActionButton(
+                onClick = { showAi = true },
+                containerColor = androidx.compose.ui.graphics.Color(0xFFB03A2E),
+                contentColor = androidx.compose.ui.graphics.Color.White
+            ) { Icon(androidx.compose.material.icons.Icons.Default.Edit, contentDescription = "AI 改写") }
+        },
         bottomBar = {
             // 底部操作栏：可折叠，默认收起（点切换条 ⌃ 展开）
             AnimatedVisibility(
@@ -353,6 +362,18 @@ fun WeChatScreen(snackbar: SnackbarHostState, onBack: () -> Unit) {
                 AppSettings.setWechatCss(context, it)
                 showCss = false
             }
+        )
+    }
+
+    // ---------- AI 改写 ----------
+    if (showAi) {
+        com.wb.mdgw.ai.AiInvokeSheet(
+            title = com.wb.mdgw.ai.AiModulePresets.WECHAT.title,
+            contextText = mdTfv.text,
+            systemPrompt = com.wb.mdgw.ai.AiModulePresets.WECHAT.systemPrompt,
+            quickPrompts = com.wb.mdgw.ai.AiModulePresets.WECHAT.quickPrompts,
+            onApply = { text -> mdTfv = TextFieldValue(text) },
+            onDismiss = { showAi = false }
         )
     }
 

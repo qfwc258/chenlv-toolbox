@@ -108,6 +108,7 @@ fun WordScreen(
     }
     var fileName by remember { mutableStateOf(restoredMd?.name ?: "未命名.md") }
     var tfv by remember { mutableStateOf(TextFieldValue(restoredMd?.text ?: "")) }
+    var showAi by remember { mutableStateOf(false) }
     var originalUri by remember { mutableStateOf<Uri?>(null) }
     var dirty by remember { mutableStateOf(restoredMd != null && restoredMd.text.isNotBlank()) }
     var fontSize by remember { mutableStateOf(SettingsStore.wordFontSize(context)) }
@@ -915,6 +916,7 @@ fun WordScreen(
                 exit = shrinkVertically()
             ) {
                 WordActionBar(
+                    onAi = { showAi = true },
                     onOpen = { openPicker.launch(arrayOf("text/markdown", "text/x-markdown", "text/plain", DOCX_MIME, "application/octet-stream", "*/*")) },
                     onStash = { stashNow() },
                     onNewBlank = { newBlank() },
@@ -1057,6 +1059,18 @@ fun WordScreen(
             if (stashDirty && stashText.isNotBlank()) DraftStore.save(context, stashName, stashText)
             safeDestroyWebView(webView); webView = null
         }
+    }
+
+    // ---------- AI 润色 ----------
+    if (showAi) {
+        com.wb.mdgw.ai.AiInvokeSheet(
+            title = com.wb.mdgw.ai.AiModulePresets.WORD.title,
+            contextText = tfv.text,
+            systemPrompt = com.wb.mdgw.ai.AiModulePresets.WORD.systemPrompt,
+            quickPrompts = com.wb.mdgw.ai.AiModulePresets.WORD.quickPrompts,
+            onApply = { text -> tfv = TextFieldValue(text) },
+            onDismiss = { showAi = false }
+        )
     }
 
     // ---------- 导出命名 ----------
@@ -1261,6 +1275,7 @@ private fun WordToolbar(
 // ============================================================
 @Composable
 private fun WordActionBar(
+    onAi: () -> Unit,
     onOpen: () -> Unit,
     onStash: () -> Unit,
     onNewBlank: () -> Unit,
@@ -1281,7 +1296,8 @@ private fun WordActionBar(
             verticalAlignment = Alignment.CenterVertically
         ) {
             val cell = Modifier.weight(1f)
-            // 文件操作组：暂存 / 新建 / 打开
+            // 文件操作组：AI / 暂存 / 新建 / 打开
+            WordBarCell(cell, Icons.Default.AutoAwesome, "AI", emphasized = true, onClick = onAi)
             WordBarCell(cell, Icons.Default.Bookmark, "暂存", emphasized = false, onClick = onStash)
             WordBarCell(cell, Icons.Default.NoteAdd, "新建", emphasized = false, onClick = onNewBlank)
             WordBarCell(cell, Icons.Default.FolderOpen, "打开", emphasized = false, onClick = onOpen)

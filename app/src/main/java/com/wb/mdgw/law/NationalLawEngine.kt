@@ -74,6 +74,46 @@ object NationalLawEngine {
     /** 公开重载：直接对语料解析 */
     fun resolveLaw(corpus: NationalLawCorpus, raw: String): String? = resolveLaw(buildIndex(corpus), raw)
 
+    /** 部门法分类：从语料中实际出现的 lawDepartment 去重，按条数降序 */
+    fun departments(corpus: NationalLawCorpus): List<String> =
+        corpus.laws.mapNotNull { it.lawDepartment.takeIf(String::isNotBlank) }
+            .groupingBy { it }.eachCount()
+            .entries.sortedByDescending { it.value }.map { it.key }
+
+    /** 法名联想：按简称/全名包含匹配，返回去重后的法律名（最多 limit 部） */
+    fun suggestLaws(index: Index, query: String, limit: Int = 8): List<String> {
+        val q = query.trim()
+        if (q.isEmpty()) return emptyList()
+        val out = ArrayList<String>()
+        fun add(name: String) {
+            val short = name.removePrefix("中华人民共和国")
+            if ((name.contains(q, ignoreCase = true) || short.contains(q, ignoreCase = true)) && name !in out) out += name
+        }
+        // 别名命中的全名优先
+        index.alias[q]?.let { if (it in index.byName) add(it) }
+        index.byName.keys.forEach(::add)
+        return out.take(limit)
+    }
+
+    /** 法律的章节目录：按条号顺序聚合章名，供目录浏览 */
+    data class ChapterItem(val name: String, val firstArticleNo: Int, val articleCount: Int)
+
+    fun chapters(corpus: NationalLawCorpus, law: String): List<ChapterItem> {
+        val full = resolveLaw(corpus, law) ?: return emptyList()
+        val target = corpus.laws.firstOrNull { it.lawName == full } ?: return emptyList()
+        val out = ArrayList<ChapterItem>()
+        for (a in target.articles.sortedBy { it.no }) {
+            val chapter = a.chapter.ifBlank { "正文" }
+            val last = out.lastOrNull()
+            if (last?.name == chapter) {
+                out[out.size - 1] = last.copy(articleCount = last.articleCount + 1)
+            } else {
+                out += ChapterItem(chapter, a.no, 1)
+            }
+        }
+        return out
+    }
+
     // ---------- 条号解析 ----------
     private val CN_DIGITS = mapOf(
         '零' to 0, '〇' to 0, '一' to 1, '二' to 2, '两' to 2, '三' to 3, '四' to 4,

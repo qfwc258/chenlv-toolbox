@@ -28,6 +28,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material.icons.automirrored.filled.OpenInNew
 import androidx.compose.material3.*
+
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -155,6 +156,7 @@ fun MdPptxScreen(snackbar: SnackbarHostState, onBack: () -> Unit) {
     val draft = remember { PptDraftStore.load(context) }
 
     var mdTfv by remember { mutableStateOf(TextFieldValue(draft?.markdown?.takeIf { it.isNotBlank() } ?: DEFAULT_MD)) }
+    var showAi by remember { mutableStateOf(false) }
     // 字号（各 Tab 独立记忆）与撤销/重做栈（持久化版）
     var fontSize by remember { mutableStateOf(15) }
     val (initialMdUndo, initialMdRedo) = remember(context) {
@@ -401,6 +403,13 @@ fun MdPptxScreen(snackbar: SnackbarHostState, onBack: () -> Unit) {
                 )
             }
         },
+        floatingActionButton = {
+            FloatingActionButton(
+                onClick = { showAi = true },
+                containerColor = androidx.compose.ui.graphics.Color(0xFFB03A2E),
+                contentColor = androidx.compose.ui.graphics.Color.White
+            ) { Icon(androidx.compose.material.icons.Icons.Default.Edit, contentDescription = "AI 大纲") }
+        },
         bottomBar = {
             // 底部操作栏（导出/导入/清空）：可折叠，默认收起（点切换条 ⌃ 展开）
             androidx.compose.animation.AnimatedVisibility(
@@ -613,6 +622,18 @@ fun MdPptxScreen(snackbar: SnackbarHostState, onBack: () -> Unit) {
         )
     // ---------- 导出命名对话框（文件名）已在上方 ----------
 }
+
+    // ---------- AI 大纲 ----------
+    if (showAi) {
+        com.wb.mdgw.ai.AiInvokeSheet(
+            title = com.wb.mdgw.ai.AiModulePresets.PPTX.title,
+            contextText = mdTfv.text,
+            systemPrompt = com.wb.mdgw.ai.AiModulePresets.PPTX.systemPrompt,
+            quickPrompts = com.wb.mdgw.ai.AiModulePresets.PPTX.quickPrompts,
+            onApply = { text -> mdTfv = TextFieldValue(text) },
+            onDismiss = { showAi = false }
+        )
+    }
 
     // ---------- 跨编辑器导入 Markdown ----------
     incomingMd?.let { p ->

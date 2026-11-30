@@ -2,6 +2,7 @@ package com.wb.mdgw
 
 import android.content.Intent
 import android.net.Uri
+import android.widget.Toast
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
@@ -12,7 +13,9 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
@@ -26,7 +29,11 @@ import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.Calculate
 import androidx.compose.material.icons.filled.Camera
 import androidx.compose.material.icons.filled.ChatBubble
+import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.EditNote
+import androidx.compose.material.icons.filled.KeyboardArrowUp
 import androidx.compose.material.icons.filled.Event
 import androidx.compose.material.icons.filled.Folder
 import androidx.compose.material.icons.filled.Gavel
@@ -305,10 +312,17 @@ fun AppScreen(initialUri: Uri? = null) {
     }
 }
 
-/** 功能主页：平铺宫格（不分组） */
+/** 功能主页：平铺宫格（支持自定义顺序与隐藏） */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun HomeScreen(onOpen: (Route) -> Unit) {
+    val context = LocalContext.current
+    var editMode by remember { mutableStateOf(false) }
+    var showManager by remember { mutableStateOf(false) }
+    var features by remember { mutableStateOf(HomeLayoutStore.arrange(context, HOME_FEATURES) { it.route.name }) }
+
+    fun refresh() { features = HomeLayoutStore.arrange(context, HOME_FEATURES) { it.route.name } }
+
     Scaffold(
         containerColor = BrandTokens.BrandPaper,
         topBar = {
@@ -327,6 +341,22 @@ private fun HomeScreen(onOpen: (Route) -> Unit) {
                     }
                 },
                 actions = {
+                    if (editMode) {
+                        TextButton(onClick = {
+                            HomeLayoutStore.reset(context); refresh()
+                            Toast.makeText(context, "已恢复默认布局", Toast.LENGTH_SHORT).show()
+                        }) { Text("恢复默认", fontSize = 12.sp, color = BrandTokens.BrandRed) }
+                        IconButton(onClick = { editMode = false }) {
+                            Icon(Icons.Default.Check, contentDescription = "完成编辑")
+                        }
+                    } else {
+                        IconButton(onClick = { showManager = true }) {
+                            Icon(Icons.Default.GridView, contentDescription = "管理入口")
+                        }
+                        IconButton(onClick = { editMode = true }) {
+                            Icon(Icons.Default.Edit, contentDescription = "编辑布局")
+                        }
+                    }
                     IconButton(onClick = { onOpen(Route.SETTINGS) }) {
                         Icon(Icons.Default.Settings, contentDescription = "设置")
                     }
@@ -337,19 +367,88 @@ private fun HomeScreen(onOpen: (Route) -> Unit) {
     ) { pad ->
         LazyVerticalGrid(
             columns = GridCells.Fixed(3),
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(pad),
+            modifier = Modifier.fillMaxSize().padding(pad),
             contentPadding = PaddingValues(start = 14.dp, end = 14.dp, top = 14.dp, bottom = 20.dp),
             horizontalArrangement = Arrangement.spacedBy(12.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
-            // 不分组：13 个功能按 HOME_FEATURES 声明顺序平铺
-            items(HOME_FEATURES, key = { it.route.name }) { f ->
-                FeatureCard(feature = f, onClick = { onOpen(f.route) })
+            items(features, key = { it.route.name }) { f ->
+                if (editMode) {
+                    Box {
+                        FeatureCard(feature = f, onClick = {})
+                        Row(Modifier.align(Alignment.TopEnd).padding(4.dp)) {
+                            IconButton(onClick = {
+                                val idx = features.indexOf(f)
+                                if (idx > 0) {
+                                    val swapped = features.toMutableList()
+                                    swapped[idx] = swapped[idx - 1]; swapped[idx - 1] = f
+                                    features = swapped
+                                    HomeLayoutStore.saveOrder(context, swapped.map { it.route.name })
+                                }
+                            }, modifier = Modifier.size(28.dp)) {
+                                Icon(Icons.Default.KeyboardArrowUp, contentDescription = "上移", tint = BrandTokens.BrandRed,
+                                    modifier = Modifier.size(20.dp))
+                            }
+                            IconButton(onClick = {
+                                val hid = HomeLayoutStore.hidden(context) + f.route.name
+                                HomeLayoutStore.saveHidden(context, hid); refresh()
+                            }, modifier = Modifier.size(28.dp)) {
+                                Icon(Icons.Default.Close, contentDescription = "隐藏", tint = BrandTokens.BrandRed,
+                                    modifier = Modifier.size(20.dp))
+                            }
+                        }
+                    }
+                } else {
+                    FeatureCard(feature = f, onClick = { onOpen(f.route) })
+                }
             }
         }
     }
+
+    if (showManager) {
+        HomeManagerDialog(
+            onDismiss = { showManager = false },
+            onChanged = { refresh() }
+        )
+    }
+}
+
+/** 入口管理：显示全部入口（含已隐藏），用开关控制显示/隐藏 */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun HomeManagerDialog(onDismiss: () -> Unit, onChanged: () -> Unit) {
+    val context = LocalContext.current
+    var hidden by remember { mutableStateOf(HomeLayoutStore.hidden(context)) }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("管理首页入口", fontSize = 17.sp) },
+        text = {
+            Column(Modifier.verticalScroll(rememberScrollState())) {
+                Text("关闭开关的入口将从首页隐藏，数据不会丢失。", fontSize = 11.sp,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Spacer(Modifier.height(6.dp))
+                HOME_FEATURES.forEach { f ->
+                    Row(Modifier.fillMaxWidth().padding(vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Text(f.title, fontSize = 13.sp, modifier = Modifier.weight(1f))
+                        Switch(
+                            checked = f.route.name !in hidden,
+                            onCheckedChange = { checked ->
+                                hidden = if (checked) hidden - f.route.name else hidden + f.route.name
+                                HomeLayoutStore.saveHidden(context, hidden)
+                                onChanged()
+                            }
+                        )
+                    }
+                }
+                Spacer(Modifier.height(8.dp))
+                TextButton(onClick = {
+                    HomeLayoutStore.reset(context)
+                    hidden = emptySet(); onChanged()
+                }) { Text("恢复默认布局", color = BrandTokens.BrandRed) }
+            }
+        },
+        confirmButton = { TextButton(onClick = onDismiss) { Text("完成") } }
+    )
 }
 
 /** 分组标签保留 composable 定义（暂未使用，后续若需要分组可快速启用），

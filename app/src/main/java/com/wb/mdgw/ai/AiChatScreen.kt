@@ -3,6 +3,9 @@ package com.wb.mdgw.ai
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
+import android.net.Uri
+import android.view.ViewGroup
+import android.webkit.WebView
 import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -29,6 +32,7 @@ import androidx.compose.material3.LocalTextStyle
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.viewinterop.AndroidView
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
@@ -43,6 +47,8 @@ import com.wb.mdgw.BrandTokens
 import com.wb.mdgw.calc.SegmentedButton2
 import com.wb.mdgw.law.LawSearchNewScreen
 import kotlinx.coroutines.launch
+import java.util.Date
+import java.util.Locale
 import java.util.UUID
 
 /**
@@ -74,10 +80,32 @@ fun AiChatScreen(onBack: () -> Unit) {
     var expandedReasoning by remember { mutableStateOf<Int?>(null) }
     var showSpecialistPicker by remember { mutableStateOf(false) }
     var showScenarioPicker by remember { mutableStateOf(false) }
+    var outputFormat by remember { mutableStateOf(AiSettingsStore.outputFormat(context)) }
+    var showExport by remember { mutableStateOf(false) }
 
     val specialist = AiPresets.specialist(specialistId)
     val client = remember { AiClient() }
     val listState = rememberLazyListState()
+
+    // 导出文件选择器（Android SAF）
+    var pendingExport by remember { mutableStateOf<Pair<String, () -> ByteArray>?>(null) }
+    val exportLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.CreateDocument("*/*")
+    ) { uri: Uri? ->
+        val job = pendingExport
+        if (uri != null && job != null) {
+            scope.launch {
+                runCatching {
+                    val bytes = job.second()
+                    context.contentResolver.openOutputStream(uri)?.use { it.write(bytes) }
+                        ?: throw IllegalStateException("无法写入文件")
+                }.onSuccess {
+                    Toast.makeText(context, "已导出：${job.first}", Toast.LENGTH_SHORT).show()
+                }.onFailure { Toast.makeText(context, "导出失败：${it.message}", Toast.LENGTH_SHORT).show() }
+            }
+        }
+        pendingExport = null
+    }
 
     val imagePicker = rememberLauncherForActivityResult(
         ActivityResultContracts.GetContent()
@@ -186,6 +214,9 @@ fun AiChatScreen(onBack: () -> Unit) {
                         }
                     },
                     actions = {
+                        if (tab == 0 && turns.any { !it.isUser() && !it.isSystem() }) {
+                            IconButton(onClick = { showExport = true }) { Icon(Icons.Default.Share, contentDescription = "导出") }
+                        }
                         if (tab == 0 && turns.isNotEmpty()) {
                             IconButton(onClick = {
                                 AiSettingsStore.clearHistory(context)
@@ -234,6 +265,18 @@ fun AiChatScreen(onBack: () -> Unit) {
                                 AiSettingsStore.saveSlot(context, slot)
                             }
                         )
+                        ToolChip(
+                            text = "格式：${outputFormat.label}",
+                            selected = false,
+                            onClick = {
+                                outputFormat = when (outputFormat) {
+                                    AiOutputEngine.Format.PLAIN -> AiOutputEngine.Format.MARKDOWN
+                                    AiOutputEngine.Format.MARKDOWN -> AiOutputEngine.Format.RICH
+                                    AiOutputEngine.Format.RICH -> AiOutputEngine.Format.PLAIN
+                                }
+                                AiSettingsStore.saveOutputFormat(context, outputFormat)
+                            }
+                        )
                     }
 
                     if (errorMsg != null) {
@@ -268,6 +311,7 @@ fun AiChatScreen(onBack: () -> Unit) {
                         itemsIndexed(turns) { idx, turn ->
                             ChatMessage(
                                 turn = turn,
+                                format = outputFormat,
                                 expandedReasoning = expandedReasoning == idx,
                                 onToggleReasoning = { expandedReasoning = if (expandedReasoning == idx) null else idx },
                                 onCopy = { copyText(turn.content) }
@@ -438,6 +482,42 @@ fun AiChatScreen(onBack: () -> Unit) {
         )
     }
 
+    if (showExport) {
+        val lastAssistant = turns.lastOrNull { !it.isUser() && !it.isSystem() }?.content.orEmpty()
+        AlertDialog(
+            onDismissRequest = { showExport = false },
+            title = { Text("导出最后一条回复", fontSize = 17.sp) },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    listOf(
+                        "Markdown 源码" to "md",
+                        "HTML 网页" to "html",
+                        "Word 文档" to "docx"
+                    ).forEach { (label, ext) ->
+                        Text(
+                            label, fontSize = 14.sp, color = BrandTokens.BrandInk,
+                            modifier = Modifier.fillMaxWidth().clickable {
+                                showExport = false
+                                val stamp = java.text.SimpleDateFormat("yyyyMMdd-HHmm", Locale.getDefault()).format(Date())
+                                val name = "AI回复-$stamp.$ext"
+                                pendingExport = when (ext) {
+                                    "md" -> name to { lastAssistant.toByteArray(Charsets.UTF_8) }
+                                    "html" -> name to { AiOutputEngine.markdownToHtmlFile(lastAssistant).toByteArray(Charsets.UTF_8) }
+                                    else -> name.replace(".docx", "") + ".docx" to { AiOutputEngine.markdownToDocx(lastAssistant) }
+                                }
+                                exportLauncher.launch(name)
+                            }.padding(vertical = 12.dp)
+                        )
+                        HorizontalDivider()
+                    }
+                    Text("仅导出最后一条 AI 回复；需要多条请先逐条复制。", fontSize = 11.sp,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(top = 6.dp))
+                }
+            },
+            confirmButton = { TextButton(onClick = { showExport = false }) { Text("取消") } }
+        )
+    }
+
     if (showConfig) {
         ConfigSheet(
             provider = provider,
@@ -535,9 +615,48 @@ private fun WelcomeBlock(specialist: AiSpecialist, onPick: (String) -> Unit, onP
     }
 }
 
+/** 按格式渲染 AI 回复：纯文本/Markdown 用 Text，富文本用 WebView */
+@Composable
+private fun AiContent(content: String, format: AiOutputEngine.Format) {
+    when (format) {
+        AiOutputEngine.Format.RICH -> {
+            AndroidView(
+                factory = { ctx ->
+                    WebView(ctx).apply {
+                        layoutParams = ViewGroup.LayoutParams(
+                            ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
+                        )
+                        settings.apply {
+                            javaScriptEnabled = false
+                            loadWithOverviewMode = true
+                            useWideViewPort = false
+                            setSupportZoom(false)
+                            defaultFontSize = 14
+                        }
+                        setBackgroundColor(0x00000000)
+                        isVerticalScrollBarEnabled = false
+                        isHorizontalScrollBarEnabled = false
+                    }
+                },
+                update = { web ->
+                    val html = AiOutputEngine.markdownToHtmlFile(content)
+                    web.loadDataWithBaseURL(null, html, "text/html", "UTF-8", null)
+                },
+                modifier = Modifier.fillMaxWidth()
+            )
+        }
+        else -> {
+            val shown = if (format == AiOutputEngine.Format.MARKDOWN) content
+                        else AiOutputEngine.plainText(content)
+            Text(shown, fontSize = 14.sp, color = BrandTokens.BrandInk, lineHeight = 22.sp)
+        }
+    }
+}
+
 @Composable
 private fun ChatMessage(
     turn: ChatTurn,
+    format: AiOutputEngine.Format,
     expandedReasoning: Boolean,
     onToggleReasoning: () -> Unit,
     onCopy: () -> Unit
@@ -576,7 +695,7 @@ private fun ChatMessage(
                     }
                     Spacer(Modifier.height(6.dp))
                 }
-                Text(turn.content, fontSize = 14.sp, color = BrandTokens.BrandInk, lineHeight = 22.sp)
+                AiContent(turn.content, format)
                 Spacer(Modifier.height(6.dp))
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     IconButton(onClick = onCopy, modifier = Modifier.size(22.dp)) {
