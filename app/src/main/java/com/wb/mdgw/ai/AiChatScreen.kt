@@ -84,6 +84,9 @@ fun AiChatScreen(onBack: () -> Unit) {
     var showScenarioPicker by remember { mutableStateOf(false) }
     var outputFormat by remember { mutableStateOf(AiSettingsStore.outputFormat(context)) }
     var showExport by remember { mutableStateOf(false) }
+    var immersive by remember { mutableStateOf(false) } // 沉浸阅读：隐藏工具栏与输入区，输出区占满
+    var expandedUser by remember { mutableStateOf<Set<Int>>(emptySet()) } // 展开的长用户消息索引
+    var showAttachMenu by remember { mutableStateOf(false) } // 底部附件「+」展开菜单
 
     val specialist = AiPresets.specialist(specialistId)
     val client = remember { AiClient() }
@@ -236,37 +239,63 @@ fun AiChatScreen(onBack: () -> Unit) {
     Scaffold(
         containerColor = Color(0xFFFFFFFF),
         topBar = {
-            Column {
-                TopAppBar(
-                    title = {
-                        Text("AI 法律助手", style = BrandTokens.BrandTopBarTitleStyle.copy(fontSize = 18.sp))
-                    },
-                    navigationIcon = {
-                        IconButton(onClick = onBack) {
-                            Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "返回")
-                        }
-                    },
-                    actions = {
-                        if (tab == 0 && turns.any { !it.isUser() && !it.isSystem() }) {
-                            IconButton(onClick = { showExport = true }) { Icon(Icons.Default.Share, contentDescription = "导出") }
-                        }
-                        if (tab == 0 && turns.isNotEmpty()) {
-                            IconButton(onClick = {
-                                AiSettingsStore.clearHistory(context)
-                                turns = emptyList()
-                                Toast.makeText(context, "已新建对话", Toast.LENGTH_SHORT).show()
-                            }) { Icon(Icons.Default.Add, contentDescription = "新建对话") }
-                        }
-                        IconButton(onClick = { showConfig = true }) { Icon(Icons.Default.Settings, contentDescription = "设置") }
-                    },
-                    colors = TopAppBarDefaults.topAppBarColors(
-                        containerColor = Color(0xFFFFFFFF),
-                        titleContentColor = BrandTokens.BrandInk
+            Column(Modifier.background(Color(0xFFFFFFFF))) {
+                // 极简顶栏：标题 20pt；沉浸模式下只留返回 / 标题 / 退出沉浸 / 设置
+                Row(
+                    Modifier.fillMaxWidth().height(52.dp).padding(horizontal = 4.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    IconButton(onClick = onBack) {
+                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "返回")
+                    }
+                    Text(
+                        "AI 法律助手",
+                        style = BrandTokens.BrandTopBarTitleStyle.copy(fontSize = 20.sp),
+                        modifier = Modifier.weight(1f)
                     )
-                )
-                PrimaryTabRow(selectedTabIndex = tab, containerColor = Color(0xFFFFFFFF)) {
-                    Tab(selected = tab == 0, onClick = { tab = 0 }, text = { Text("对话") })
-                    Tab(selected = tab == 1, onClick = { tab = 1 }, text = { Text("法律查询") })
+                    if (tab == 0 && turns.any { !it.isUser() && !it.isSystem() }) {
+                        IconButton(onClick = { immersive = !immersive }) {
+                            Icon(
+                                if (immersive) Icons.Default.FullscreenExit else Icons.Default.Fullscreen,
+                                contentDescription = if (immersive) "退出沉浸" else "沉浸阅读"
+                            )
+                        }
+                    }
+                    if (!immersive && tab == 0 && turns.any { !it.isUser() && !it.isSystem() }) {
+                        IconButton(onClick = { showExport = true }) { Icon(Icons.Default.Share, contentDescription = "导出") }
+                    }
+                    if (!immersive && tab == 0 && turns.isNotEmpty()) {
+                        IconButton(onClick = {
+                            AiSettingsStore.clearHistory(context)
+                            turns = emptyList()
+                            Toast.makeText(context, "已新建对话", Toast.LENGTH_SHORT).show()
+                        }) { Icon(Icons.Default.Add, contentDescription = "新建对话") }
+                    }
+                    IconButton(onClick = { showConfig = true }) { Icon(Icons.Default.Settings, contentDescription = "设置") }
+                }
+                // 紧凑内联 Tab（替代独立 TabRow，省约 16dp）：沉浸模式隐藏
+                if (!immersive) {
+                    Row(Modifier.fillMaxWidth().height(34.dp)) {
+                        listOf("对话", "法律查询").forEachIndexed { i, label ->
+                            val selected = tab == i
+                            Box(
+                                Modifier.weight(1f).fillMaxHeight().clickable { tab = i },
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                                    Text(
+                                        label, fontSize = 13.sp,
+                                        fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal,
+                                        color = if (selected) BrandTokens.BrandRed else Color(0xFF888888)
+                                    )
+                                    Box(
+                                        Modifier.size(width = 22.dp, height = 2.dp)
+                                            .background(if (selected) BrandTokens.BrandRed else Color.Transparent, RoundedCornerShape(1.dp))
+                                    )
+                                }
+                            }
+                        }
+                    }
                 }
             }
         }
@@ -274,42 +303,44 @@ fun AiChatScreen(onBack: () -> Unit) {
         when (tab) {
             0 -> {
                 Column(Modifier.fillMaxSize().padding(pad).background(Color(0xFFFFFFFF))) {
-                    // 轻量工具栏：专家 / 场景 / 模型槽位 / 输出格式
-                    // 用 FlowRow 自动换行，小屏不再横向截断（原来 horizontalScroll 会把"格式"挤出屏幕）
-                    FlowRow(
-                        Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 6.dp),
-                        horizontalArrangement = Arrangement.spacedBy(6.dp),
-                        verticalArrangement = Arrangement.spacedBy(4.dp)
-                    ) {
-                        ToolChip(
-                            text = specialist.shortTitle,
-                            selected = true,
-                            onClick = { showSpecialistPicker = true }
-                        )
-                        ToolChip(
-                            text = if (scenario.isBlank()) "场景" else "场景·${scenario.take(6)}",
-                            selected = false,
-                            onClick = { showScenarioPicker = true }
-                        )
-                        SegmentedButton2(
-                            left = "快速", right = "深度", leftSelected = slot == ModelSlot.FAST,
-                            onSelect = { isFast ->
-                                slot = if (isFast) ModelSlot.FAST else ModelSlot.REASONING
-                                AiSettingsStore.saveSlot(context, slot)
-                            }
-                        )
-                        ToolChip(
-                            text = outputFormat.label,
-                            selected = false,
-                            onClick = {
-                                outputFormat = when (outputFormat) {
-                                    AiOutputEngine.Format.PLAIN -> AiOutputEngine.Format.MARKDOWN
-                                    AiOutputEngine.Format.MARKDOWN -> AiOutputEngine.Format.RICH
-                                    AiOutputEngine.Format.RICH -> AiOutputEngine.Format.PLAIN
+                    // 轻量工具栏：单行横向滚动（不再 FlowRow 换行占高）；沉浸模式隐藏
+                    if (!immersive) {
+                        Row(
+                            Modifier.fillMaxWidth().horizontalScroll(rememberScrollState())
+                                .padding(horizontal = 12.dp, vertical = 4.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            ToolChip(
+                                text = specialist.shortTitle,
+                                selected = true,
+                                onClick = { showSpecialistPicker = true }
+                            )
+                            ToolChip(
+                                text = if (scenario.isBlank()) "场景" else "场景·${scenario.take(6)}",
+                                selected = false,
+                                onClick = { showScenarioPicker = true }
+                            )
+                            SegmentedButton2(
+                                left = "快速", right = "深度", leftSelected = slot == ModelSlot.FAST,
+                                onSelect = { isFast ->
+                                    slot = if (isFast) ModelSlot.FAST else ModelSlot.REASONING
+                                    AiSettingsStore.saveSlot(context, slot)
                                 }
-                                AiSettingsStore.saveOutputFormat(context, outputFormat)
-                            }
-                        )
+                            )
+                            ToolChip(
+                                text = outputFormat.label,
+                                selected = false,
+                                onClick = {
+                                    outputFormat = when (outputFormat) {
+                                        AiOutputEngine.Format.PLAIN -> AiOutputEngine.Format.MARKDOWN
+                                        AiOutputEngine.Format.MARKDOWN -> AiOutputEngine.Format.RICH
+                                        AiOutputEngine.Format.RICH -> AiOutputEngine.Format.PLAIN
+                                    }
+                                    AiSettingsStore.saveOutputFormat(context, outputFormat)
+                                }
+                            )
+                        }
                     }
 
                     if (errorMsg != null) {
@@ -327,9 +358,10 @@ fun AiChatScreen(onBack: () -> Unit) {
 
                     // 对话列表（豆包风格：AI 无气泡纯文本，用户浅灰气泡）
                     LazyColumn(
-                        modifier = Modifier.fillMaxSize().weight(1f).padding(horizontal = 16.dp),
+                        modifier = Modifier.fillMaxSize().weight(1f)
+                            .padding(horizontal = if (immersive) 20.dp else 14.dp),
                         state = listState,
-                        verticalArrangement = Arrangement.spacedBy(16.dp)
+                        verticalArrangement = Arrangement.spacedBy(12.dp)
                     ) {
                         if (turns.isEmpty() && !streaming) {
                             item {
@@ -347,6 +379,10 @@ fun AiChatScreen(onBack: () -> Unit) {
                                 format = outputFormat,
                                 expandedReasoning = expandedReasoning == idx,
                                 onToggleReasoning = { expandedReasoning = if (expandedReasoning == idx) null else idx },
+                                userExpanded = idx in expandedUser,
+                                onToggleUser = {
+                                    expandedUser = if (idx in expandedUser) expandedUser - idx else expandedUser + idx
+                                },
                                 onCopy = { copyText(turn.content) }
                             )
                         }
@@ -364,8 +400,8 @@ fun AiChatScreen(onBack: () -> Unit) {
                         item { Spacer(Modifier.height(8.dp)) }
                     }
 
-                    // 输入区（豆包风格：浅灰圆角框，无外露按钮）
-                    Column(Modifier.fillMaxWidth().background(Color(0xFFFFFFFF))) {
+                    // 输入区（豆包风格：浅灰圆角框，无外露按钮）；沉浸模式隐藏
+                    if (!immersive) Column(Modifier.fillMaxWidth().background(Color(0xFFFFFFFF))) {
                         if (pendingImages.isNotEmpty()) {
                             Row(
                                 Modifier.fillMaxWidth().horizontalScroll(rememberScrollState())
@@ -412,13 +448,33 @@ fun AiChatScreen(onBack: () -> Unit) {
                                 modifier = Modifier.weight(1f)
                             ) {
                                 Row(verticalAlignment = Alignment.Bottom) {
-                                    IconButton(onClick = { imagePicker.launch("image/*") }, enabled = !streaming) {
-                                        Icon(Icons.Default.AddPhotoAlternate, contentDescription = "添加截图",
-                                            tint = BrandTokens.BrandInk)
-                                    }
-                                    IconButton(onClick = { docPicker.launch(AiDocReader.PICK_MIME) }, enabled = !streaming) {
-                                        Icon(Icons.Default.AttachFile, contentDescription = "上传文档",
-                                            tint = BrandTokens.BrandInk)
+                                    // 附件合并为一个「+」：点击展开截图/文档菜单，省一个图标宽度
+                                    Box {
+                                        IconButton(onClick = { showAttachMenu = !showAttachMenu }, enabled = !streaming) {
+                                            Icon(Icons.Default.Add, contentDescription = "添加附件",
+                                                tint = BrandTokens.BrandInk)
+                                        }
+                                        DropdownMenu(
+                                            expanded = showAttachMenu,
+                                            onDismissRequest = { showAttachMenu = false }
+                                        ) {
+                                            DropdownMenuItem(
+                                                text = { Text("添加截图", fontSize = 13.sp) },
+                                                leadingIcon = { Icon(Icons.Default.AddPhotoAlternate, contentDescription = null) },
+                                                onClick = {
+                                                    showAttachMenu = false
+                                                    imagePicker.launch("image/*")
+                                                }
+                                            )
+                                            DropdownMenuItem(
+                                                text = { Text("上传文档", fontSize = 13.sp) },
+                                                leadingIcon = { Icon(Icons.Default.AttachFile, contentDescription = null) },
+                                                onClick = {
+                                                    showAttachMenu = false
+                                                    docPicker.launch(AiDocReader.PICK_MIME)
+                                                }
+                                            )
+                                        }
                                     }
                                     TextField(
                                         value = input,
@@ -462,9 +518,9 @@ fun AiChatScreen(onBack: () -> Unit) {
                             }
                         }
                         Text(
-                            "AI 生成内容仅供参考，法条须经承办律师核对原文",
-                            fontSize = 10.sp, color = Color(0xFFB0B0B0),
-                            modifier = Modifier.fillMaxWidth().padding(bottom = 6.dp),
+                            "AI 生成内容仅供参考 · 法条须经承办律师核对原文",
+                            fontSize = 9.sp, color = Color(0xFFBDBDBD),
+                            modifier = Modifier.fillMaxWidth().padding(bottom = 3.dp),
                             textAlign = TextAlign.Center
                         )
                     }
@@ -714,14 +770,27 @@ private fun ChatMessage(
     format: AiOutputEngine.Format,
     expandedReasoning: Boolean,
     onToggleReasoning: () -> Unit,
+    userExpanded: Boolean,
+    onToggleUser: () -> Unit,
     onCopy: () -> Unit
 ) {
     val isUser = turn.isUser()
     if (isUser) {
+        val isLong = turn.content.length > 200
+        val collapsed = isLong && !userExpanded
+        val shown = if (collapsed) turn.content.take(80).replace("\n", " ") + "…" else turn.content
         Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.End) {
-            Surface(shape = RoundedCornerShape(16.dp, 16.dp, 4.dp, 16.dp), color = Color(0xFFEDE9E1)) {
-                Text(turn.content, fontSize = 14.sp, color = BrandTokens.BrandInk,
-                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp), lineHeight = 21.sp)
+            Surface(shape = RoundedCornerShape(14.dp, 14.dp, 4.dp, 14.dp), color = Color(0xFFF5F3EF)) {
+                Column(Modifier.padding(horizontal = 13.dp, vertical = 9.dp)) {
+                    Text(shown, fontSize = 14.sp, color = BrandTokens.BrandInk, lineHeight = 21.sp)
+                    if (isLong) {
+                        Text(
+                            if (userExpanded) "收起" else "我：粘贴了一段 ${turn.content.length} 字的文书 · 展开",
+                            fontSize = 11.sp, color = BrandTokens.BrandBronze,
+                            modifier = Modifier.padding(top = 4.dp).clickable(onClick = onToggleUser)
+                        )
+                    }
+                }
             }
         }
     } else {
@@ -729,29 +798,29 @@ private fun ChatMessage(
         Column(Modifier.fillMaxWidth()) {
                 if (turn.reasoning.isNotBlank()) {
                     Row(modifier = Modifier.clickable(onClick = onToggleReasoning), verticalAlignment = Alignment.CenterVertically) {
-                        Text("💭 深度思考（${turn.reasoning.length} 字）", fontSize = 11.sp,
-                            color = BrandTokens.BrandBronze)
+                        Text("思考过程 · ${turn.reasoning.length} 字", fontSize = 11.sp,
+                            fontWeight = FontWeight.Light, color = BrandTokens.BrandBronze)
                         Icon(if (expandedReasoning) Icons.Default.ExpandLess else Icons.Default.ExpandMore,
-                            contentDescription = null, modifier = Modifier.size(16.dp), tint = BrandTokens.BrandBronze)
+                            contentDescription = null, modifier = Modifier.size(15.dp), tint = BrandTokens.BrandBronze)
                     }
                     if (expandedReasoning) {
-                        Surface(shape = RoundedCornerShape(8.dp), color = Color(0xFFF7F7F8),
+                        Surface(shape = RoundedCornerShape(8.dp), color = Color(0xFFFAF9F7),
                             modifier = Modifier.fillMaxWidth().padding(top = 6.dp)) {
-                            Text(turn.reasoning, fontSize = 12.sp, color = Color(0xFF777777),
+                            Text(turn.reasoning, fontSize = 12.sp, color = Color(0xFF7A7A7A),
                                 modifier = Modifier.padding(10.dp), lineHeight = 18.sp)
                         }
                     }
-                    Spacer(Modifier.height(6.dp))
+                    Spacer(Modifier.height(4.dp))
                 }
                 AiContent(turn.content, format)
-                Spacer(Modifier.height(6.dp))
+                Spacer(Modifier.height(2.dp))
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    IconButton(onClick = onCopy, modifier = Modifier.size(22.dp)) {
-                        Icon(Icons.Default.ContentCopy, contentDescription = "复制", modifier = Modifier.size(14.dp),
-                            tint = Color(0xFFAAAAAA))
+                    IconButton(onClick = onCopy, modifier = Modifier.size(20.dp)) {
+                        Icon(Icons.Default.ContentCopy, contentDescription = "复制", modifier = Modifier.size(13.dp),
+                            tint = Color(0xFFBBBBBB))
                     }
                     if (turn.usedModel.isNotBlank()) {
-                        Text(turn.usedModel.take(24), fontSize = 10.sp, color = Color(0xFFBBBBBB))
+                        Text(turn.usedModel.take(24), fontSize = 9.sp, color = Color(0xFFC4C4C4))
                     }
                 }
         }
@@ -764,7 +833,8 @@ private fun StreamingMessage(content: String, reasoning: String, expanded: Boole
     Column(Modifier.fillMaxWidth()) {
             if (reasoning.isNotBlank()) {
                 Row(modifier = Modifier.clickable(onClick = onToggleReasoning), verticalAlignment = Alignment.CenterVertically) {
-                    Text("💭 思考中（${reasoning.length} 字）", fontSize = 11.sp, color = BrandTokens.BrandBronze)
+                    Text("思考中 · ${reasoning.length} 字", fontSize = 11.sp,
+                        fontWeight = FontWeight.Light, color = BrandTokens.BrandBronze)
                     Icon(if (expanded) Icons.Default.ExpandLess else Icons.Default.ExpandMore,
                         contentDescription = null, modifier = Modifier.size(16.dp), tint = BrandTokens.BrandBronze)
                 }
