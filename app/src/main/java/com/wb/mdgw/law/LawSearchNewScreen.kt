@@ -10,6 +10,7 @@ import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -28,6 +29,8 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.ContentCopy
+import androidx.compose.material.icons.filled.KeyboardArrowDown
+import androidx.compose.material.icons.filled.KeyboardArrowUp
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Star
 import androidx.compose.material3.Card
@@ -43,6 +46,7 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.PrimaryTabRow
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.Tab
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -80,7 +84,11 @@ private fun tryFindDirect(corpus: NationalLawCorpus, query: String): NationalEnt
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun LawSearchNewScreen(onBack: () -> Unit, embedded: Boolean = false) {
+fun LawSearchNewScreen(
+    onBack: () -> Unit,
+    embedded: Boolean = false,
+    contentPadding: PaddingValues = PaddingValues(0.dp)
+) {
     val context = LocalContext.current
     val entries = remember { LawCorpusStore.entries(context) }
     val checklists = remember { LawCorpusStore.checklists(context) }
@@ -101,6 +109,8 @@ fun LawSearchNewScreen(onBack: () -> Unit, embedded: Boolean = false) {
     var department by remember { mutableStateOf<String?>(null) }
     // 快速定位面板：null=不显示，否则 lawName
     var directoryLaw by remember { mutableStateOf<String?>(null) }
+    // 筛选区折叠：默认收起次要筛选，让首屏直接看到法条
+    var filtersExpanded by remember { mutableStateOf(false) }
 
     val departments = remember(nationalCorpus) {
         nationalCorpus?.let { NationalLawEngine.departments(it) } ?: emptyList()
@@ -137,8 +147,10 @@ fun LawSearchNewScreen(onBack: () -> Unit, embedded: Boolean = false) {
     Scaffold(
         containerColor = if (embedded) Color(0xFFFFFFFF) else BrandTokens.BrandPaper,
         topBar = {
-            Column {
-                if (!embedded) {
+            // 嵌入 AI 助手时外层已有 TopAppBar + TabRow，这里不再画自己的标题栏，
+            // 否则两层 Scaffold 的 topBar 叠在一起会把搜索框顶出可视区。
+            if (!embedded) {
+                Column {
                     TopAppBar(
                         title = { Text("法律查询", style = BrandTokens.BrandTopBarTitleStyle.copy(fontSize = 18.sp)) },
                         navigationIcon = {
@@ -148,17 +160,14 @@ fun LawSearchNewScreen(onBack: () -> Unit, embedded: Boolean = false) {
                         },
                         colors = TopAppBarDefaults.topAppBarColors(containerColor = BrandTokens.BrandPaper)
                     )
-                }
-                PrimaryTabRow(selectedTabIndex = tab, containerColor = if (embedded) Color(0xFFFFFFFF) else BrandTokens.BrandPaper) {
-                    Tab(selected = tab == 0, onClick = { tab = 0 }, text = { Text("法规检索") })
-                    Tab(selected = tab == 1, onClick = { tab = 1 }, text = { Text("引用核验") })
-                    Tab(selected = tab == 2, onClick = { tab = 2 }, text = { Text("核对清单") })
-                    Tab(selected = tab == 3, onClick = { tab = 3 }, text = { Text("说明") })
+                    LawSubTabs(tab, { tab = it }, false)
                 }
             }
         }
     ) { pad ->
-        Column(Modifier.fillMaxSize().padding(pad)) {
+        Column(Modifier.fillMaxSize().padding(pad).padding(contentPadding)) {
+        // 嵌入模式：子 Tab 放进内容区顶部，避免与外层 TabRow 重叠
+        if (embedded) LawSubTabs(tab, { tab = it }, true)
         when (tab) {
             0 -> {
                 // 搜索框固定在顶部；筛选区与结果统一放进下方列表，键盘弹出时不会被挤出屏幕
@@ -184,22 +193,34 @@ fun LawSearchNewScreen(onBack: () -> Unit, embedded: Boolean = false) {
                     verticalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
                     item {
-                        // 数据源切换
-                        Row(
-                            Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
-                            horizontalArrangement = Arrangement.spacedBy(6.dp)
-                        ) {
-                            FilterChip(
-                                selected = !useNational,
-                                onClick = { useNational = false; department = null; directoryLaw = null },
-                                label = { Text("精选 ${entries.size}（含实务提示）", fontSize = 11.sp) }
-                            )
-                            FilterChip(
-                                selected = useNational,
-                                onClick = { useNational = true; directoryLaw = null },
-                                enabled = nationalCorpus != null,
-                                label = { Text("全国法规 ${nationalCorpus?.articleCount ?: 0}", fontSize = 11.sp) }
-                            )
+                        // 数据源切换 + 更多筛选开关（收起次要筛选，首屏直接看到法条）
+                        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                            Row(
+                                Modifier.weight(1f).horizontalScroll(rememberScrollState()),
+                                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                FilterChip(
+                                    selected = !useNational,
+                                    onClick = { useNational = false; department = null; directoryLaw = null },
+                                    label = { Text("精选 ${entries.size}（含实务提示）", fontSize = 11.sp) }
+                                )
+                                FilterChip(
+                                    selected = useNational,
+                                    onClick = { useNational = true; directoryLaw = null },
+                                    enabled = nationalCorpus != null,
+                                    label = { Text("全国法规 ${nationalCorpus?.articleCount ?: 0}", fontSize = 11.sp) }
+                                )
+                            }
+                            TextButton(
+                                onClick = { filtersExpanded = !filtersExpanded },
+                                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp)
+                            ) {
+                                Icon(
+                                    if (filtersExpanded) Icons.Default.KeyboardArrowUp else Icons.Default.KeyboardArrowDown,
+                                    contentDescription = null, modifier = Modifier.size(16.dp)
+                                )
+                                Text(if (filtersExpanded) "收起" else "更多", fontSize = 11.sp)
+                            }
                         }
                     }
 
@@ -228,6 +249,7 @@ fun LawSearchNewScreen(onBack: () -> Unit, embedded: Boolean = false) {
                         }
                     }
 
+                    if (filtersExpanded) {
                     item {
                         // 快速定位：按法律浏览目录
                         Row(
@@ -254,8 +276,9 @@ fun LawSearchNewScreen(onBack: () -> Unit, embedded: Boolean = false) {
                             }
                         }
                     }
+                    }
 
-                    if (!useNational) {
+                    if (filtersExpanded && !useNational) {
                         item {
                             // 分类筛选 chips（精选库）
                             Row(
@@ -400,18 +423,6 @@ fun LawSearchNewScreen(onBack: () -> Unit, embedded: Boolean = false) {
                         )
                     }
 
-                    if (query.isBlank()) {
-                        item {
-                            Text(
-                                "输入法名或关键词开始检索；也可点上方部门法 / 目录浏览逐条查看。",
-                                fontSize = 12.sp, color = MaterialTheme.colorScheme.outline,
-                                modifier = Modifier.fillMaxWidth()
-                                    .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.4f), RoundedCornerShape(8.dp))
-                                    .padding(12.dp)
-                            )
-                        }
-                    }
-
                     if (useNational) {
                         if (query.isNotBlank() && nationalResult.isEmpty() && directHit == null) {
                             item {
@@ -460,6 +471,21 @@ fun LawSearchNewScreen(onBack: () -> Unit, embedded: Boolean = false) {
             3 -> AboutTab(entries.size, dataAsOf, nationalCorpus?.articleCount ?: 0, nationalAsOf)
         }
         }
+    }
+}
+
+/** 法规检索的四个子 Tab（独立出来，便于独立页与嵌入页复用且位置可控） */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun LawSubTabs(selected: Int, onSelect: (Int) -> Unit, embedded: Boolean) {
+    PrimaryTabRow(
+        selectedTabIndex = selected,
+        containerColor = if (embedded) Color(0xFFFFFFFF) else BrandTokens.BrandPaper
+    ) {
+        Tab(selected = selected == 0, onClick = { onSelect(0) }, text = { Text("法规检索") })
+        Tab(selected = selected == 1, onClick = { onSelect(1) }, text = { Text("引用核验") })
+        Tab(selected = selected == 2, onClick = { onSelect(2) }, text = { Text("核对清单") })
+        Tab(selected = selected == 3, onClick = { onSelect(3) }, text = { Text("说明") })
     }
 }
 

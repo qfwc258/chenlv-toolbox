@@ -77,6 +77,12 @@ android {
         }
     }
 
+    // 防止 AGP 把 assets 内的 .gz 自动解压成 .json（解压后文件名变化会导致
+    // NationalLawStore 找不到 national-laws.json.gz，全国法规库显示 0）。
+    androidResources {
+        noCompress += "gz"
+    }
+
     buildTypes {
         release {
             // R8 代码压缩 + 资源收缩，显著减小 APK 体积。

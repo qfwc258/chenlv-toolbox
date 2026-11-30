@@ -15,7 +15,9 @@ import java.util.zip.GZIPInputStream
  */
 object NationalLawStore {
 
-    private const val ASSET = "law/national-laws.json.gz"
+    private const val ASSET_GZ = "law/national-laws.json.gz"
+    // AGP 打包时会自动解压 assets 内的 .gz（变为 .json），故同时兼容未压缩文件名
+    private const val ASSET_JSON = "law/national-laws.json"
     private val json = Json { ignoreUnknownKeys = true; coerceInputValues = true }
 
     @Volatile
@@ -24,12 +26,18 @@ object NationalLawStore {
     private var cachedEntries: List<NationalEntry>? = null
 
     /** 读取 assets（测试环境资产缺失时返回 null，不抛异常） */
-    fun readRaw(context: Context): String? = try {
-        context.assets.open(ASSET).use { input ->
-            GZIPInputStream(input).bufferedReader(Charsets.UTF_8).use { it.readText() }
-        }
-    } catch (e: Exception) {
-        null
+    fun readRaw(context: Context): String? {
+        // 优先读 .gz（源码态 / 加 noCompress 后的包）
+        try {
+            context.assets.open(ASSET_GZ).use { input ->
+                GZIPInputStream(input).bufferedReader(Charsets.UTF_8).use { return it.readText() }
+            }
+        } catch (e: Exception) { /* 继续尝试未压缩文件名 */ }
+        // 兼容 AGP 自动解压后的 .json
+        try {
+            context.assets.open(ASSET_JSON).bufferedReader(Charsets.UTF_8).use { return it.readText() }
+        } catch (e: Exception) { /* 两种文件名都不存在 */ }
+        return null
     }
 
     fun load(context: Context): NationalLawCorpus? {
