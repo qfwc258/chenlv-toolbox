@@ -32,25 +32,22 @@ import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.KeyboardArrowUp
 import androidx.compose.material.icons.filled.Search
-import androidx.compose.material.icons.filled.Star
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.IconButton
-import androidx.compose.material3.Scaffold
-import androidx.compose.material3.TopAppBar
-import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.PrimaryTabRow
-import androidx.compose.material3.TextButton
+import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Tab
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.TopAppBar
+import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -64,8 +61,8 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.wb.mdgw.UI_RADIUS_MD
 import com.wb.mdgw.BrandTokens
+import com.wb.mdgw.UI_RADIUS_MD
 
 /** 尝试把「民法典1254」「刑法 第264条」「民法典第585条」解析为精确直查命中 */
 private fun tryFindDirect(corpus: NationalLawCorpus, query: String): NationalEntry? {
@@ -104,6 +101,9 @@ fun LawSearchNewScreen(
     var directoryLaw by remember { mutableStateOf<String?>(null) }
     // 筛选区折叠：默认收起次要筛选，让首屏直接看到法条
     var filtersExpanded by remember { mutableStateOf(false) }
+    // 全文阅读：null=不显示，否则为法名（含初始章节）
+    data class FullTextTarget(val law: String, val chapter: String?)
+    var fullTextTarget by remember { mutableStateOf<FullTextTarget?>(null) }
 
     val departments = remember(nationalCorpus) {
         nationalCorpus?.let { NationalLawEngine.departments(it) } ?: emptyList()
@@ -128,10 +128,32 @@ fun LawSearchNewScreen(
             tryFindDirect(nationalCorpus, query) else null
     }
 
+    // 目录浏览（竖向）：当前部门法下的全部法律名称
+    val dirLaws = remember(department, nationalCorpus) {
+        nationalCorpus?.laws
+            ?.filter { department == null || it.lawDepartment == department }
+            ?.map { it.lawName to it.articles.size }
+            ?: emptyList()
+    }
+
     fun copyText(text: String) {
         val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
         cm.setPrimaryClip(ClipData.newPlainText("法规引文", text))
         Toast.makeText(context, "已复制到剪贴板", Toast.LENGTH_SHORT).show()
+    }
+
+    // 全文页覆盖整个查询内容区，避免两个 TopAppBar 叠加
+    val target = fullTextTarget
+    if (target != null && nationalCorpus != null) {
+        LawFullTextScreen(
+            corpus = nationalCorpus,
+            law = target.law,
+            onBack = { fullTextTarget = null },
+            embedded = embedded,
+            contentPadding = contentPadding,
+            initialChapter = target.chapter
+        )
+        return
     }
 
     Scaffold(
@@ -185,7 +207,7 @@ fun LawSearchNewScreen(
                     verticalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
                     item {
-                        // 全国法规库库容 + 更多筛选开关（收起目录浏览，首屏直接看到法条）
+                        // 全国法规库库容 + 更多筛选开关
                         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                             Text(
                                 "全国法规库 ${nationalCorpus?.articleCount ?: 0} 条 · ${nationalCorpus?.lawCount ?: 0} 部法律",
@@ -231,28 +253,45 @@ fun LawSearchNewScreen(
 
                     if (filtersExpanded) {
                     item {
-                        // 快速定位：按法律浏览目录
-                        Row(
-                            Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(vertical = 2.dp),
-                            horizontalArrangement = Arrangement.spacedBy(6.dp),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
+                        // 快速定位：按法律浏览目录（竖向列表，显示当前部门全部法律）
+                        Column(Modifier.fillMaxWidth().padding(vertical = 2.dp)) {
                             Text("目录浏览：", fontSize = 11.sp, color = MaterialTheme.colorScheme.outline)
-                            val dirLaws = remember(department, nationalCorpus) {
-                                nationalCorpus?.laws?.filter { department == null || it.lawDepartment == department }
-                                    ?.map { it.lawName } ?: emptyList()
-                            }
                             if (dirLaws.isEmpty()) {
                                 Text("（法规库未加载）", fontSize = 11.sp, color = MaterialTheme.colorScheme.outline)
-                            }
-                            dirLaws.take(30).forEach { lawName ->
-                                Text(
-                                    lawName.removePrefix("中华人民共和国"),
-                                    fontSize = 11.sp, color = MaterialTheme.colorScheme.primary,
-                                    modifier = Modifier.clickable { directoryLaw = lawName }
-                                        .background(MaterialTheme.colorScheme.primaryContainer, RoundedCornerShape(10.dp))
-                                        .padding(horizontal = 8.dp, vertical = 3.dp)
-                                )
+                            } else {
+                                Column(
+                                    Modifier.fillMaxWidth().heightIn(max = 220.dp)
+                                        .background(
+                                            MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.3f),
+                                            RoundedCornerShape(8.dp)
+                                        )
+                                        .verticalScroll(rememberScrollState())
+                                        .padding(4.dp),
+                                    verticalArrangement = Arrangement.spacedBy(2.dp)
+                                ) {
+                                    dirLaws.forEach { (lawName, count) ->
+                                        Row(
+                                            Modifier.fillMaxWidth()
+                                                .background(
+                                                    if (directoryLaw == lawName)
+                                                        MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.7f)
+                                                    else Color.Transparent,
+                                                    RoundedCornerShape(6.dp)
+                                                )
+                                                .clickable { directoryLaw = lawName }
+                                                .padding(horizontal = 8.dp, vertical = 6.dp),
+                                            verticalAlignment = Alignment.CenterVertically
+                                        ) {
+                                            Text(
+                                                lawName.removePrefix("中华人民共和国"),
+                                                fontSize = 11.sp, color = MaterialTheme.colorScheme.primary,
+                                                modifier = Modifier.weight(1f)
+                                            )
+                                            Spacer(Modifier.width(6.dp))
+                                            Text("$count 条", fontSize = 10.sp, color = MaterialTheme.colorScheme.outline)
+                                        }
+                                    }
+                                }
                             }
                         }
                     }
@@ -282,7 +321,7 @@ fun LawSearchNewScreen(
 
                     if (directoryLaw != null && nationalCorpus != null) {
                         item {
-                            // 目录浏览面板
+                            // 章节目录面板
                             val chapters = remember(directoryLaw) {
                                 NationalLawEngine.chapters(nationalCorpus, directoryLaw!!)
                             }
@@ -294,6 +333,15 @@ fun LawSearchNewScreen(
                                     Row(verticalAlignment = Alignment.CenterVertically) {
                                         Text("目录：${directoryLaw!!.removePrefix("中华人民共和国")}",
                                             fontSize = 13.sp, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
+                                        // 全文按钮：直接进全文阅读
+                                        Text(
+                                            "全文", fontSize = 11.sp, color = MaterialTheme.colorScheme.primary,
+                                            modifier = Modifier.clickable {
+                                                fullTextTarget = FullTextTarget(directoryLaw!!, null)
+                                            }.background(MaterialTheme.colorScheme.primaryContainer, RoundedCornerShape(6.dp))
+                                                .padding(horizontal = 8.dp, vertical = 4.dp)
+                                        )
+                                        Spacer(Modifier.width(6.dp))
                                         IconButton(onClick = { directoryLaw = null }, modifier = Modifier.size(24.dp)) {
                                             Icon(Icons.Default.Close, contentDescription = "关闭目录")
                                         }
@@ -302,8 +350,8 @@ fun LawSearchNewScreen(
                                         Text("${ch.name} · 第${ch.firstArticleNo}条起（${ch.articleCount}条）",
                                             fontSize = 11.sp, color = MaterialTheme.colorScheme.onSecondaryContainer,
                                             modifier = Modifier.fillMaxWidth().clickable {
-                                                query = directoryLaw!! + " " + ch.firstArticleNo
-                                                directoryLaw = null
+                                                // 进全文并定位到该章节
+                                                fullTextTarget = FullTextTarget(directoryLaw!!, ch.name)
                                             }.padding(vertical = 4.dp))
                                     }
                                 }
@@ -324,10 +372,19 @@ fun LawSearchNewScreen(
                                     Text("《${directHit.shortName}》${directHit.articleLabel}",
                                         fontSize = 13.sp, fontWeight = FontWeight.Bold)
                                     Text(directHit.text, fontSize = 12.sp, modifier = Modifier.padding(top = 4.dp))
-                                    Text("复制引文", fontSize = 11.sp, color = MaterialTheme.colorScheme.primary,
-                                        modifier = Modifier.clickable {
-                                            copyText("《${directHit.lawName}》${directHit.articleLabel}：\n${directHit.text}")
-                                        }.padding(top = 6.dp))
+                                    Row(modifier = Modifier.padding(top = 6.dp)) {
+                                        Text("复制引文", fontSize = 11.sp, color = MaterialTheme.colorScheme.primary,
+                                            modifier = Modifier.clickable {
+                                                copyText("《${directHit.lawName}》${directHit.articleLabel}：\n${directHit.text}")
+                                            }.background(MaterialTheme.colorScheme.primaryContainer, RoundedCornerShape(6.dp))
+                                                .padding(horizontal = 8.dp, vertical = 4.dp))
+                                        Spacer(Modifier.width(8.dp))
+                                        Text("全文", fontSize = 11.sp, color = MaterialTheme.colorScheme.primary,
+                                            modifier = Modifier.clickable {
+                                                fullTextTarget = FullTextTarget(directHit.lawName, null)
+                                            }.background(MaterialTheme.colorScheme.primaryContainer, RoundedCornerShape(6.dp))
+                                                .padding(horizontal = 8.dp, vertical = 4.dp))
+                                    }
                                 }
                             }
                         }
@@ -353,7 +410,8 @@ fun LawSearchNewScreen(
                             entry = hit.entry,
                             expanded = expandedKey == hit.entry.key,
                             onToggleExpand = { expandedKey = if (expandedKey == hit.entry.key) null else hit.entry.key },
-                            onCopy = { copyText("《${hit.entry.lawName}》${hit.entry.articleLabel}：\n${hit.entry.text}") }
+                            onCopy = { copyText("《${hit.entry.lawName}》${hit.entry.articleLabel}：\n${hit.entry.text}") },
+                            onFullText = { fullTextTarget = FullTextTarget(hit.entry.lawName, null) }
                         )
                     }
                     item { Spacer(Modifier.height(16.dp)) }
@@ -443,13 +501,14 @@ private fun ChecklistsTab(checklists: List<PracticeChecklist>) {
     }
 }
 
-/** 全国法规卡片：展开显示全文，可复制引文 */
+/** 全国法规卡片：展开显示全文（单条），可复制引文、进入整部法律全文 */
 @Composable
 private fun NationalStatuteCard(
     entry: NationalEntry,
     expanded: Boolean,
     onToggleExpand: () -> Unit,
-    onCopy: () -> Unit
+    onCopy: () -> Unit,
+    onFullText: () -> Unit
 ) {
     Column(
         Modifier.fillMaxWidth()
@@ -478,11 +537,17 @@ private fun NationalStatuteCard(
             modifier = Modifier.padding(top = 4.dp)
         )
         if (expanded) {
-            Text("复制引文", fontSize = 11.sp, color = MaterialTheme.colorScheme.primary,
-                modifier = Modifier.clickable(onClick = onCopy)
-                    .background(MaterialTheme.colorScheme.primaryContainer, RoundedCornerShape(6.dp))
-                    .padding(horizontal = 8.dp, vertical = 4.dp)
-                    .padding(top = 2.dp))
+            Row(modifier = Modifier.padding(top = 6.dp)) {
+                Text("复制引文", fontSize = 11.sp, color = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.clickable(onClick = onCopy)
+                        .background(MaterialTheme.colorScheme.primaryContainer, RoundedCornerShape(6.dp))
+                        .padding(horizontal = 8.dp, vertical = 4.dp))
+                Spacer(Modifier.width(8.dp))
+                Text("查看全文", fontSize = 11.sp, color = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.clickable(onClick = onFullText)
+                        .background(MaterialTheme.colorScheme.primaryContainer, RoundedCornerShape(6.dp))
+                        .padding(horizontal = 8.dp, vertical = 4.dp))
+            }
         }
     }
 }
@@ -586,7 +651,8 @@ private fun AboutTab(nationalCount: Int, nationalAsOf: String) {
             "引用核验：粘贴任意文本，自动抽取《法》第N条逐条核验，列出编造或不存在的引用——防止 AI 幻觉。",
             "支持简称：民法典、刑法、消保法、劳动合同法、个保法等 300+ 别名。",
             "支持自然检索式：585、第五百八十五条、民法典第585条、民法典 第1165条 第2款、刑法263条。",
-            "快速定位：按部门法筛选，或点「更多」按法律名称浏览目录章节。",
+            "快速定位：按部门法筛选，或点「更多」按法律名称竖向浏览目录、查看章节、进入全文阅读。",
+            "全文阅读：整部法律按章分组展示全部条文，支持章节导航、条号跳转、复制全文与导出 TXT。",
             "法规以国家法律法规数据库（flk.npc.gov.cn）现行有效文本为准。"
         ).forEach {
             Text("· $it", fontSize = 12.sp, modifier = Modifier.padding(bottom = 8.dp))

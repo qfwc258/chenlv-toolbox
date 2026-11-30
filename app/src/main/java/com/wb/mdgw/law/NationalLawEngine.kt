@@ -114,6 +114,12 @@ object NationalLawEngine {
         return out
     }
 
+    /** 整部法律（含全部有序条文），供全文阅读使用；law 可为简称或全名 */
+    fun fullText(corpus: NationalLawCorpus, law: String): NationalLaw? {
+        val full = resolveLaw(corpus, law) ?: return null
+        return corpus.laws.firstOrNull { it.lawName == full }
+    }
+
     // ---------- 条号解析 ----------
     private val CN_DIGITS = mapOf(
         '零' to 0, '〇' to 0, '一' to 1, '二' to 2, '两' to 2, '三' to 3, '四' to 4,
