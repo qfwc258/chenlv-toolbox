@@ -18,6 +18,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.automirrored.filled.HelpOutline
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -79,6 +80,10 @@ fun ElementFillScreen(
     var showA4Preview by remember { mutableStateOf(false) }
     var showAiFill by remember { mutableStateOf(false) }
     var isDemoSample by remember { mutableStateOf(initialDraft?.caseName == DemoSampleEngine.DEMO_CASE_NAME) }
+    // 附件表说明 / 自动隐藏行的临时展开（让开关在界面上即时可见）
+    var showAttachmentHelp by remember { mutableStateOf(false) }
+    var expandedAutoHidden by remember { mutableStateOf<Set<String>>(emptySet()) }
+    val hasAttachments = template.attachments.isNotEmpty()
 
     /** 把一份草稿整体灌入当前编辑状态（载入示例/恢复草稿/空白表共用） */
     fun applyDraft(d: ElementDraft) {
@@ -92,6 +97,7 @@ fun ElementFillScreen(
         signDate = d.signDate
         includeAttachments = d.includeAttachments
         hideUntouched = d.hideUntouchedPartyRows
+        expandedAutoHidden = emptySet()
         isDemoSample = d.caseName == DemoSampleEngine.DEMO_CASE_NAME
     }
 
@@ -343,6 +349,9 @@ fun ElementFillScreen(
             }
         }
     ) { padding ->
+        // 界面与导出共用同一套自动隐藏判定，避免开关"拨了没反应"
+        val draftForUi = currentDraft()
+        val autoHideState = ElementEngine.partyHideState(template, draftForUi)
         LazyColumn(
             modifier = Modifier.fillMaxSize().padding(padding).padding(horizontal = 12.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp)
@@ -358,28 +367,40 @@ fun ElementFillScreen(
                             modifier = Modifier.fillMaxWidth(),
                             singleLine = true
                         )
-                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            OutlinedTextField(
-                                value = signerName, onValueChange = { signerName = it },
-                                label = { Text("签名人", fontSize = 12.sp) },
-                                modifier = Modifier.weight(1f), singleLine = true,
-                                placeholder = { Text("留空手签/盖章", fontSize = 11.sp) }
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Switch(
+                                checked = includeAttachments && hasAttachments,
+                                enabled = hasAttachments,
+                                onCheckedChange = { includeAttachments = it },
+                                modifier = Modifier.height(24.dp)
                             )
-                            OutlinedTextField(
-                                value = signDate, onValueChange = { signDate = it },
-                                label = { Text("日期", fontSize = 12.sp) },
-                                modifier = Modifier.weight(1f), singleLine = true,
-                                placeholder = { Text("年 月 日", fontSize = 11.sp) }
-                            )
+                            Spacer(Modifier.size(6.dp))
+                            Column(Modifier.weight(1f)) {
+                                Text("附件表", fontSize = 12.sp)
+                                Text(
+                                    if (hasAttachments) "证据清单等附表随 Word 一并生成" else "本模板无附件表",
+                                    fontSize = 10.sp, color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                            IconButton(onClick = { showAttachmentHelp = true }) {
+                                Icon(Icons.AutoMirrored.Filled.HelpOutline, contentDescription = "附件表说明", modifier = Modifier.size(18.dp))
+                            }
                         }
                         Row(verticalAlignment = Alignment.CenterVertically) {
-                            Switch(checked = includeAttachments, onCheckedChange = { includeAttachments = it },
-                                modifier = Modifier.height(28.dp))
-                            Text("附件表", fontSize = 11.sp)
-                            Spacer(Modifier.size(12.dp))
-                            Switch(checked = hideUntouched, onCheckedChange = { hideUntouched = it },
-                                modifier = Modifier.height(28.dp))
-                            Text("隐藏未填当事人行", fontSize = 11.sp)
+                            Switch(
+                                checked = hideUntouched,
+                                onCheckedChange = {
+                                    hideUntouched = it
+                                    if (!it) expandedAutoHidden = emptySet()
+                                },
+                                modifier = Modifier.height(24.dp)
+                            )
+                            Spacer(Modifier.size(6.dp))
+                            Column(Modifier.weight(1f)) {
+                                Text("隐藏未填当事人行", fontSize = 12.sp)
+                                Text("同类填一行后，其余空白行折叠（可点开）",
+                                    fontSize = 10.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            }
                         }
                         TextButton(
                             onClick = { sourceExpanded = !sourceExpanded },
@@ -397,7 +418,8 @@ fun ElementFillScreen(
             }
 
             // 官方原表逐行渲染
-            itemsIndexed(template.rows) { index, row ->
+            itemsIndexed(template.rows) { _, row ->
+                val autoHidden = ElementEngine.shouldAutoHidePartyRow(row, draftForUi, autoHideState)
                 if (row.id in excludedIds) {
                     // 已隐藏：显示恢复条
                     Row(
@@ -408,6 +430,22 @@ fun ElementFillScreen(
                         Icon(Icons.Default.VisibilityOff, contentDescription = null, modifier = Modifier.size(16.dp))
                         Spacer(Modifier.size(6.dp))
                         Text("已隐藏：${row.label.ifBlank { row.kind }}（点击恢复）", fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                } else if (autoHidden && row.id !in expandedAutoHidden) {
+                    // 自动隐藏的未填主体行：折叠显示，点击可临时展开填写
+                    Row(
+                        modifier = Modifier.fillMaxWidth()
+                            .clickable { expandedAutoHidden = expandedAutoHidden + row.id }
+                            .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f), RoundedCornerShape(8.dp))
+                            .padding(10.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Icon(Icons.Default.VisibilityOff, contentDescription = null, modifier = Modifier.size(16.dp))
+                        Spacer(Modifier.size(6.dp))
+                        Text(
+                            "${row.label.ifBlank { row.kind }} · 未填，导出时自动省略（点击展开填写）",
+                            fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
                     }
                 } else {
                     when (row.kind) {
@@ -578,6 +616,31 @@ fun ElementFillScreen(
                 }
             }
 
+            // 落款：排在正文之后、附件之前，与导出 Word 顺序一致；填完正文后一次性签署
+            item {
+                Card(shape = RoundedCornerShape(10.dp), modifier = Modifier.fillMaxWidth()) {
+                    Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Text("落款", fontSize = 13.sp, fontWeight = androidx.compose.ui.text.font.FontWeight.Bold)
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            OutlinedTextField(
+                                value = signerName, onValueChange = { signerName = it },
+                                label = { Text("签名人", fontSize = 12.sp) },
+                                modifier = Modifier.weight(1f), singleLine = true,
+                                placeholder = { Text("留空手签/盖章", fontSize = 11.sp) }
+                            )
+                            OutlinedTextField(
+                                value = signDate, onValueChange = { signDate = it },
+                                label = { Text("日期", fontSize = 12.sp) },
+                                modifier = Modifier.weight(1f), singleLine = true,
+                                placeholder = { Text("年 月 日", fontSize = 11.sp) }
+                            )
+                        }
+                        Text("留空即保留手写签署位置；日期支持 2026-3-1 等写法，导出时自动规范。",
+                            fontSize = 10.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                }
+            }
+
             item { Spacer(Modifier.height(16.dp)) }
         }
     }
@@ -609,6 +672,24 @@ fun ElementFillScreen(
                 }
             },
             confirmButton = { TextButton(onClick = { showAbout = false }) { Text("知道了") } }
+        )
+    }
+
+    if (showAttachmentHelp) {
+        AlertDialog(
+            onDismissRequest = { showAttachmentHelp = false },
+            title = { Text("附件表是什么？") },
+            text = {
+                Column {
+                    Text("部分最高法示范文本（如知识产权、不正当竞争纠纷）在落款之后附有标准化表格，例如《原告证据清单》，按编号、页码逐项列明证据名称、证据来源和拟证明事项。")
+                    Spacer(Modifier.height(8.dp))
+                    Text(
+                        "开启后随 Word 一并生成，关闭则只输出正文。本模板${if (hasAttachments) "含附件表" else "不含附件表，开关已置灰"}。",
+                        fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+            },
+            confirmButton = { TextButton(onClick = { showAttachmentHelp = false }) { Text("知道了") } }
         )
     }
 

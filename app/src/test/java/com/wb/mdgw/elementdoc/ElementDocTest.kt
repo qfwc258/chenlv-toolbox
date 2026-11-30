@@ -200,6 +200,64 @@ class ElementDocTest {
         assertTrue("Word 中缺复制行标题", xml.contains("原告2（自然人）"))
     }
 
+    // ---------- 自动隐藏未填当事人行（界面与导出共用同一判定） ----------
+
+    @Test
+    fun `auto hide party rows only when same kind has a filled row`() {
+        val tpl = corpus().templates.first { it.id == "spc2025_001" }
+        val person = tpl.rows.first { it.roleTag == "plaintiff_person" }
+        val org = tpl.rows.first { it.roleTag == "plaintiff_org" }
+
+        val noneFilled = ElementDraft(templateId = tpl.id, hideUntouchedPartyRows = true)
+        val noneState = ElementEngine.partyHideState(tpl, noneFilled)
+        assertFalse("同类主体均未填时不应隐藏", noneState.hidePlaintiff)
+        assertFalse(ElementEngine.shouldAutoHidePartyRow(person, noneFilled, noneState))
+
+        val oneFilled = ElementDraft(
+            templateId = tpl.id, rowValues = mapOf(org.id to "某某公司"),
+            hideUntouchedPartyRows = true
+        )
+        val state = ElementEngine.partyHideState(tpl, oneFilled)
+        assertTrue(state.hidePlaintiff)
+        assertTrue("未填的原告自然人行应自动隐藏", ElementEngine.shouldAutoHidePartyRow(person, oneFilled, state))
+        assertFalse("已填的原告法人行不应隐藏", ElementEngine.shouldAutoHidePartyRow(org, oneFilled, state))
+
+        val switchedOff = oneFilled.copy(hideUntouchedPartyRows = false)
+        val offState = ElementEngine.partyHideState(tpl, switchedOff)
+        assertFalse("开关关闭时一律不隐藏", ElementEngine.shouldAutoHidePartyRow(person, switchedOff, offState))
+    }
+
+    @Test
+    fun `auto hidden row in UI is also omitted from exported doc`() {
+        val tpl = corpus().templates.first { it.id == "spc2025_001" }
+        val person = tpl.rows.first { it.roleTag == "plaintiff_person" }
+        val org = tpl.rows.first { it.roleTag == "plaintiff_org" }
+        val draft = ElementDraft(
+            templateId = tpl.id, rowValues = mapOf(org.id to "某某公司"),
+            hideUntouchedPartyRows = true
+        )
+        val state = ElementEngine.partyHideState(tpl, draft)
+        assertTrue(ElementEngine.shouldAutoHidePartyRow(person, draft, state))
+        val doc = ElementEngine.buildResolved(tpl, draft)
+        assertFalse("界面折叠的行导出时也必须省略", doc.rows.any { it.id == person.id })
+        assertTrue(doc.rows.any { it.id == org.id })
+    }
+
+    @Test
+    fun `attachment switch affects only templates that really have attachments`() {
+        val noAtt = corpus().templates.first { it.id == "spc2025_001" }
+        assertTrue(noAtt.attachments.isEmpty())
+        assertTrue(ElementEngine.buildResolved(
+            noAtt, ElementDraft(templateId = noAtt.id, includeAttachments = true)
+        ).attachments.isEmpty())
+
+        val withAtt = corpus().templates.first { it.attachments.isNotEmpty() }
+        val off = ElementEngine.buildResolved(withAtt, ElementDraft(templateId = withAtt.id, includeAttachments = false))
+        val on = ElementEngine.buildResolved(withAtt, ElementDraft(templateId = withAtt.id, includeAttachments = true))
+        assertTrue("关闭后不应输出附件表", off.attachments.isEmpty())
+        assertTrue("开启后应输出附件表", on.attachments.isNotEmpty())
+    }
+
     // ---------- docx 版式结构 ----------
 
     private fun unzip(bytes: ByteArray): Map<String, ByteArray> {

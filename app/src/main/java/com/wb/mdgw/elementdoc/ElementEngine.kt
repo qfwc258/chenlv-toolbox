@@ -119,8 +119,39 @@ object ElementEngine {
         return true
     }
 
-    private val PARTY_PERSON = setOf("plaintiff_person", "defendant_person", "third_person")
-    private val PARTY_ORG = setOf("plaintiff_org", "defendant_org", "third_org")
+    private val PLAINTIFF_TAGS = setOf("plaintiff_person", "plaintiff_org")
+    private val DEFENDANT_TAGS = setOf("defendant_person", "defendant_org")
+    private val THIRD_TAGS = setOf("third_person", "third_org")
+
+    /** 主体行自动隐藏状态：同类主体只要有一行已填，其余空白行即可省略（第三人始终可省略） */
+    data class PartyHideState(val hidePlaintiff: Boolean, val hideDefendant: Boolean)
+
+    /**
+     * 供界面与导出共用的自动隐藏判定。
+     * 界面曾只按 excludedRowIds 隐藏、不读 hideUntouchedPartyRows，导致开关"看起来没反应"；
+     * 统一到这里后，界面折叠条与 Word 输出遵循同一规则。
+     */
+    fun partyHideState(tpl: SpcTemplate, draft: ElementDraft): PartyHideState {
+        val hasFilledPlaintiff = tpl.rows.any {
+            it.roleTag in PLAINTIFF_TAGS && !isRowUntouched(it, draft.rowValues[it.id])
+        }
+        val hasFilledDefendant = tpl.rows.any {
+            it.roleTag in DEFENDANT_TAGS && !isRowUntouched(it, draft.rowValues[it.id])
+        }
+        return PartyHideState(hasFilledPlaintiff, hasFilledDefendant)
+    }
+
+    /** 某行是否为"未填的重复主体行"，应被自动隐藏 */
+    fun shouldAutoHidePartyRow(row: SpcRow, draft: ElementDraft, state: PartyHideState): Boolean {
+        if (!draft.hideUntouchedPartyRows || row.kind != "field") return false
+        if (!isRowUntouched(row, draft.rowValues[row.id])) return false
+        return when (row.roleTag) {
+            in PLAINTIFF_TAGS -> state.hidePlaintiff
+            in DEFENDANT_TAGS -> state.hideDefendant
+            in THIRD_TAGS -> true
+            else -> false
+        }
+    }
 
     /**
      * 把草稿注入原表，生成完整已填文档。
@@ -135,16 +166,7 @@ object ElementEngine {
     fun buildResolved(tpl: SpcTemplate, draft: ElementDraft, blankMode: Boolean = false): ResolvedSpcDocument {
         val resolved = mutableListOf<ResolvedRow>()
 
-        val hasFilledPlaintiff = tpl.rows.any {
-            it.roleTag in PARTY_PERSON || it.roleTag in PARTY_ORG
-        } && tpl.rows.any {
-            (it.roleTag == "plaintiff_person" || it.roleTag == "plaintiff_org") &&
-                !isRowUntouched(it, draft.rowValues[it.id])
-        }
-        val hasFilledDefendant = tpl.rows.any {
-            (it.roleTag == "defendant_person" || it.roleTag == "defendant_org") &&
-                !isRowUntouched(it, draft.rowValues[it.id])
-        }
+        val hideState = partyHideState(tpl, draft)
 
         val excluded = if (!blankMode) draft.excludedRowIds else emptySet()
 
@@ -160,13 +182,7 @@ object ElementEngine {
                 addExtrasAfter(r.id)
                 continue
             }
-            if (!blankMode && draft.hideUntouchedPartyRows && r.kind == "field") {
-                if (isRowUntouched(r, draft.rowValues[r.id])) {
-                    if ((r.roleTag == "plaintiff_person" || r.roleTag == "plaintiff_org") && hasFilledPlaintiff) continue
-                    if ((r.roleTag == "defendant_person" || r.roleTag == "defendant_org") && hasFilledDefendant) continue
-                    if (r.roleTag in setOf("third_person", "third_org")) continue
-                }
-            }
+            if (!blankMode && shouldAutoHidePartyRow(r, draft, hideState)) continue
 
             when (r.kind) {
                 "notice", "section" -> resolved.add(ResolvedRow(r.id, r.kind, value = r.templateText))
