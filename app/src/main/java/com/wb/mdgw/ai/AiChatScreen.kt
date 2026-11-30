@@ -470,7 +470,7 @@ fun AiChatScreen(onBack: () -> Unit) {
                     }
                 }
             }
-            1 -> LawSearchNewScreen(onBack = {}, embedded = true)
+            1 -> LawSearchNewScreen(onBack = {}, embedded = true, contentPadding = pad)
         }
     }
 

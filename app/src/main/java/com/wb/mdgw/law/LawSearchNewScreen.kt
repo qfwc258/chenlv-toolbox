@@ -165,7 +165,9 @@ fun LawSearchNewScreen(
             }
         }
     ) { pad ->
-        Column(Modifier.fillMaxSize().padding(pad).padding(contentPadding)) {
+        // embedded：只用外层传进来的 contentPadding（已含状态栏+TopAppBar+TabRow 高度）；
+        // 独立页：用本 Scaffold 的 pad。二者不可叠加，否则顶部会多出一条空白。
+        Column(Modifier.fillMaxSize().padding(if (embedded) contentPadding else pad)) {
         // 嵌入模式：子 Tab 放进内容区顶部，避免与外层 TabRow 重叠
         if (embedded) LawSubTabs(tab, { tab = it }, true)
         when (tab) {
