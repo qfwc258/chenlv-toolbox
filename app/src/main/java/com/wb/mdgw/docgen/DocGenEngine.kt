@@ -189,13 +189,13 @@ object DocGenEngine {
     }
 
     /**
-     * 文件名类型筛选：空集合（全部）恒真；否则按「严格数字前缀」匹配任一选中 code。
-     * 与字段扫描 [TemplateFields.matchesStrictPrefix] 同一口径：文件名以类型码开头、
-     * 且码后不是数字，避免码 `1` 误匹配 `10-xx.docx`。生成与字段联动必须一致，
+     * 文件名类型筛选：空集合（全部）恒真；否则按「首位阿拉伯数字包含」匹配任一选中 code。
+     * 与字段扫描 [TemplateFields.matchesType] 同一口径：取 code 首位数字，文件名包含该数字
+     * 即命中（数字在开头 / 中间 / 末尾均可，Word 与 PDF 一视同仁）。生成与字段联动必须一致，
      * 否则会出现「字段按 1 号模板生成、文书却混入 10 号模板」的错位。
      */
     private fun matchesType(fileName: String, selected: Set<String>): Boolean {
         if (selected.isEmpty()) return true
-        return selected.any { TemplateFields.matchesStrictPrefix(fileName, it) }
+        return selected.any { TemplateFields.matchesType(fileName, it) }
     }
 }

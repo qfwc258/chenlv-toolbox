@@ -49,7 +49,8 @@ fun DocGenAiFillSheet(
     docTypeCode: String,
     caseKey: String,
     doc: FieldDoc,
-    onApply: (List<RuleLine>) -> Unit,
+    /** 回传合并后的字段，以及本次由 AI 填入的 key（供主界面记录角标元数据） */
+    onApply: (List<RuleLine>, Set<String>) -> Unit,
     onDismiss: () -> Unit
 ) {
     val context = LocalContext.current
@@ -73,10 +74,31 @@ fun DocGenAiFillSheet(
     var error by remember { mutableStateOf<String?>(null) }
     var overwrite by remember { mutableStateOf(cached?.overwrite ?: false) }
     var showRaw by remember { mutableStateOf(false) }
-    var selected by remember { mutableStateOf<Set<String>>(emptySet()) }
+    // v5.2.0：重开时用缓存里的勾选态初始化；无缓存时由 parse 结果全选（下方 LaunchedEffect 兜底）
+    var selected by remember { mutableStateOf(cached?.selectedKeys ?: emptySet()) }
     val baseDoc = remember { doc }
     var autoFilledFor by remember { mutableStateOf<String?>(null) }
     var fillNotice by remember { mutableStateOf("") }
+
+    fun persistCache(applied: Set<String> = selected) {
+        // v5.2.0：把应用过的字段值也存进缓存，字段值被清空后可从缓存恢复
+        val parsedNow = DocGenAiFillEngine.parseResponse(rawResult)
+        val valuesSnapshot = parsedNow.values.filterKeys { it in applied }
+        DocGenAiFillCacheStore.save(
+            context,
+            DocGenAiFillCache(
+                docTypeCode = docTypeCode,
+                caseKey = caseKey,
+                mode = mode,
+                instruction = instruction,
+                document = document,
+                rawResult = rawResult,
+                overwrite = overwrite,
+                selectedKeys = applied,
+                appliedValues = valuesSnapshot
+            )
+        )
+    }
 
     // 识别完成或缓存复用时：初始化选中态并自动填入（监听 streaming，流式结束内容可能不再变化）
     LaunchedEffect(rawResult, streaming) {
@@ -87,28 +109,15 @@ fun DocGenAiFillSheet(
                 autoFilledFor = rawResult
                 val merged = DocGenAiFillEngine.merge(baseDoc, p, overwrite)
                 if (merged.appliedKeys.isNotEmpty()) {
-                    onApply(merged.lines)
+                    onApply(merged.lines, merged.appliedKeys.toSet())
                     fillNotice = "已自动填入 ${merged.appliedKeys.size} 项，可勾选微调后重新填入"
+                    // v5.2.0：自动填入后立即固化勾选态与值快照，重开可恢复
+                    persistCache(merged.appliedKeys.toSet())
                 } else {
                     fillNotice = "识别结果未新增字段（已填内容默认保留）"
                 }
             }
         }
-    }
-
-    fun persistCache() {
-        DocGenAiFillCacheStore.save(
-            context,
-            DocGenAiFillCache(
-                docTypeCode = docTypeCode,
-                caseKey = caseKey,
-                mode = mode,
-                instruction = instruction,
-                document = document,
-                rawResult = rawResult,
-                overwrite = overwrite
-            )
-        )
     }
 
     val parsed = remember(rawResult, streaming) {
@@ -339,6 +348,28 @@ fun DocGenAiFillSheet(
                                     modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp))
                             }
                         }
+                        // v5.2.0：缓存里存了 AI 填过的值，当前被清空时可一键恢复
+                        val lostValues = cached?.appliedValues?.filter { (k, v) ->
+                            v.isNotBlank() && baseDoc.lines.firstOrNull { it.isField && it.key == k }?.value.isNullOrBlank()
+                        }.orEmpty()
+                        if (lostValues.isNotEmpty() && !streaming) {
+                            TextButton(
+                                onClick = {
+                                    val restored = baseDoc.lines.map { line ->
+                                        if (line.isField && line.key in lostValues && line.value.isBlank())
+                                            line.copy(value = lostValues[line.key].orEmpty())
+                                        else line
+                                    }
+                                    onApply(restored, lostValues.keys.toSet())
+                                    fillNotice = "已从缓存恢复 ${lostValues.size} 项 AI 填写值"
+                                },
+                                contentPadding = PaddingValues(horizontal = 4.dp, vertical = 2.dp)
+                            ) {
+                                Icon(Icons.Default.Restore, contentDescription = null, modifier = Modifier.size(14.dp))
+                                Spacer(Modifier.width(4.dp))
+                                Text("恢复 ${lostValues.size} 项被清空的 AI 值", fontSize = 11.sp)
+                            }
+                        }
                         if (showRaw) {
                             Text(rawResult, fontSize = 11.sp, color = BrandTokens.BrandInk, lineHeight = 16.sp,
                                 modifier = Modifier.fillMaxWidth().weight(1f).verticalScroll(rememberScrollState())
@@ -394,7 +425,7 @@ fun DocGenAiFillSheet(
                         Spacer(Modifier.weight(1f))
                         Button(
                             onClick = {
-                                onApply(mergeResult.lines)
+                                onApply(mergeResult.lines, mergeResult.appliedKeys.toSet())
                                 fillNotice = "已按勾选重新填入 ${mergeResult.appliedKeys.size} 项"
                             },
                             enabled = mergeResult.appliedKeys.isNotEmpty(),

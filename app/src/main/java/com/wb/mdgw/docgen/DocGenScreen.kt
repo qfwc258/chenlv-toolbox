@@ -92,6 +92,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.wb.mdgw.BrandTokens
 import com.wb.mdgw.FileUtils
 import com.wb.mdgw.SettingsStore
 import com.wb.mdgw.UI_BTN_RADIUS
@@ -196,7 +197,11 @@ fun DocGenScreen(onBack: () -> Unit) {
                 ?: CaseTypeStore.DEFAULT_ID
         )
     }
-    var lines by remember { mutableStateOf(FieldRuleStore.loadOrDefault(context, caseTypeId, selectedType).lines) }
+    val initialDoc = remember { FieldRuleStore.loadOrDefault(context, caseTypeId, selectedType) }
+    var lines by remember { mutableStateOf(initialDoc.lines) }
+    /** v5.2.0：由 AI 填入的字段 key（纯元数据，带角标）；手动编辑对应字段时自动清除 */
+    var aiFilledKeys by remember { mutableStateOf(initialDoc.aiFilledKeys) }
+    var aiFilledAt by remember { mutableStateOf(initialDoc.aiFilledAt) }
     var keyword by remember { mutableStateOf("") }
     var showSearch by remember { mutableStateOf(false) }
     var collapsed by remember { mutableStateOf(emptySet<String>()) }
@@ -269,14 +274,30 @@ fun DocGenScreen(onBack: () -> Unit) {
      */
     fun persistLines(newLines: List<RuleLine>) {
         lines = newLines
-        val doc = FieldDoc(newLines, System.currentTimeMillis())
+        val doc = FieldDoc(newLines, System.currentTimeMillis(), aiFilledKeys, aiFilledAt)
+        FieldRuleStore.save(context, doc)
+        TypeStructureStore.save(context, selectedType, doc)
+    }
+
+    /**
+     * AI 填表专用落盘：写入字段值的同时记录「哪些 key 由 AI 生成」。
+     * 不覆盖用户手动填过的值由引擎 merge 保证；这里只同步角标元数据。
+     */
+    fun persistAiFill(newLines: List<RuleLine>, aiKeys: Set<String>) {
+        lines = newLines
+        aiFilledKeys = aiKeys.toSet()
+        aiFilledAt = System.currentTimeMillis()
+        val doc = FieldDoc(newLines, aiFilledAt, aiFilledKeys, aiFilledAt)
         FieldRuleStore.save(context, doc)
         TypeStructureStore.save(context, selectedType, doc)
     }
 
     fun updateValue(index: Int, value: String) {
         val newLines = lines.toMutableList()
+        val key = newLines[index].key
         newLines[index] = newLines[index].copy(value = value)
+        // 手动改了这个字段 → 去掉 AI 角标（值以此为准）
+        if (key in aiFilledKeys) aiFilledKeys = aiFilledKeys - key
         persistLines(newLines)
     }
 
@@ -349,6 +370,8 @@ fun DocGenScreen(onBack: () -> Unit) {
     /** 清空所有值：会覆盖当前规则，先留一份备份 */
     fun doClearValues() {
         FieldRuleStore.backupCurrent(context)
+        aiFilledKeys = emptySet()
+        aiFilledAt = 0L
         persistLines(lines.map { if (it.isField) it.copy(value = "") else it })
         scope.launch { snackbar.showSnackbar("已清空所有字段值（可用「恢复上一次备份」找回）") }
     }
@@ -373,20 +396,20 @@ fun DocGenScreen(onBack: () -> Unit) {
                     TemplateFields.scanKeysCached(cacheKey, snapshotTemplates, code, snapshotStandardKeys)
                 } else emptyList()
                 val builtin = DefaultFields.lines(context, structId)
-                val fresh = if (scanned.isNotEmpty()) {
-                    TemplateFields.buildStructure(scanned, builtin) { key ->
-                        DefaultFields.effectiveDefault(context, key, overrides, structId)
-                    }
-                } else {
-                    DefaultFields.applyUserDefaults(context, builtin, overrides, structId)
+                val valueOf: (String) -> String = { key ->
+                    DefaultFields.effectiveDefault(context, key, overrides, structId)
                 }
+                // v5.2.0：重置后字段集合严格 = 模板占位符；扫不到则留空（与常规入口同口径）
+                val (fresh, _) = TemplateFields.resolveForType(null, scanned, builtin, valueOf)
                 val doc = FieldDoc(fresh)
                 TypeStructureStore.save(context, code, doc)
                 doc to scanned.isNotEmpty()
             }
             val (doc, fromTemplate) = result
+            aiFilledKeys = emptySet()
+            aiFilledAt = 0L
             persistLines(doc.lines)
-            fieldSource = if (fromTemplate) "template" else "builtin"
+            fieldSource = if (fromTemplate) "template" else "empty"
             collapsed = emptySet()
             snackbar.showSnackbar(
                 "已重置「$typeLabel」的${if (fromTemplate) "模板预留字段" else "内置"}结构，已填内容一并清除（可用「恢复上一次备份」找回）"
@@ -402,6 +425,8 @@ fun DocGenScreen(onBack: () -> Unit) {
                 snackbar.showSnackbar("没有可恢复的备份")
             } else {
                 // 走 persistLines 同步写入当前类型快照，恢复后切类型不丢
+                aiFilledKeys = doc.aiFilledKeys
+                aiFilledAt = doc.aiFilledAt
                 persistLines(doc.lines)
                 collapsed = emptySet()
                 snackbar.showSnackbar("已恢复到上一次清空 / 重置之前")
@@ -426,28 +451,40 @@ fun DocGenScreen(onBack: () -> Unit) {
         val label = typeList.firstOrNull { it.code == code }?.label ?: code
         // 在切协程前快照当前状态，避免扫描期间用户编辑造成读到的 lines / 默认值错位
         val baseLines = lines
+        val baseAiKeys = aiFilledKeys
+        val baseAiAt = aiFilledAt
         val snapshotTemplates = templates
         val snapshotAccess = hasAccess
         val snapshotDir = templateDir
         val snapshotStandardKeys = standardKeys
         val structId = structIdOf(code)
 
+        data class Built(val lines: List<RuleLine>, val source: String,
+                         val overrides: Map<String, String>, val aiKeys: Set<String>, val aiAt: Long)
+
         scope.launch {
             val built = withContext(Dispatchers.IO) {
                 // 切走前留存旧类型当前内容（兜底；编辑时 persistLines 已实时写过）
                 if (!forceFromTemplate && previousCode != code && baseLines.isNotEmpty()) {
-                    TypeStructureStore.save(context, previousCode, FieldDoc(baseLines))
+                    TypeStructureStore.save(context, previousCode,
+                        FieldDoc(baseLines, aiFilledKeys = baseAiKeys, aiFilledAt = baseAiAt))
                 }
                 if (forceFromTemplate) TypeStructureStore.clear(context, code)
 
                 val overrides = DefaultValueStore.load(context, code)
-                var restored = if (!forceFromTemplate) TypeStructureStore.load(context, code)?.lines else null
+                val restoredDoc = if (!forceFromTemplate) TypeStructureStore.load(context, code) else null
+                var restored = restoredDoc?.lines
+                var restoredAiKeys = restoredDoc?.aiFilledKeys.orEmpty()
+                var restoredAiAt = restoredDoc?.aiFilledAt ?: 0L
 
                 // 老数据迁移：首次进入某类型（非跨类型切换）且无快照，把全局镜像内容归到该类型。
                 // 关键条件 previousCode == code——切换场景下 baseLines 是上一个类型的内容，绝不能迁移。
                 if (restored.isNullOrEmpty() && previousCode == code && baseLines.isNotEmpty()) {
-                    TypeStructureStore.save(context, code, FieldDoc(baseLines))
+                    TypeStructureStore.save(context, code,
+                        FieldDoc(baseLines, aiFilledKeys = baseAiKeys, aiFilledAt = baseAiAt))
                     restored = baseLines
+                    restoredAiKeys = baseAiKeys
+                    restoredAiAt = baseAiAt
                 }
 
                 val cacheKey = TemplateFields.signature(snapshotDir, code, snapshotTemplates)
@@ -460,10 +497,14 @@ fun DocGenScreen(onBack: () -> Unit) {
                 }
                 // 决策交给纯函数：有快照恢复该类型内容，无快照生成干净表单，绝不并入其他类型
                 val (finalLines, source) = TemplateFields.resolveForType(restored, scanned, builtin, valueOf)
-                Triple(finalLines, source, overrides)
+                // AI 角标只保留最终字段集合里仍存在的 key（模板占位符可能已变化）
+                val presentKeys = finalLines.filter { it.isField }.map { it.key }.toSet()
+                Built(finalLines, source, overrides, restoredAiKeys intersect presentKeys, restoredAiAt)
             }
-            val (finalLines, source, overrides) = built
+            val (finalLines, source, overrides, finalAiKeys, finalAiAt) = built
             // persistLines 实时写「当前类型」快照（此时 selectedType 已 == code），无需在此重复落盘
+            aiFilledKeys = finalAiKeys
+            aiFilledAt = finalAiAt
             persistLines(finalLines)
             caseTypeId = structId
             SettingsStore.saveDocgenCaseType(context, structId)
@@ -473,9 +514,9 @@ fun DocGenScreen(onBack: () -> Unit) {
             if (announce) {
                 snackbar.showSnackbar(
                     when (source) {
-                        "snapshot" -> "已回到「$label」：该类型结构与已填内容独立保留，模板新增字段已补入"
-                        "template" -> "已按「$label」模板预留字段生成表单（该类型首次使用，未带入其他类型内容）"
-                        else -> "「$label」暂无可用模板字段，已回退内置结构（该类型首次使用）"
+                        "snapshot" -> "已回到「$label」：按模板占位符重建字段，已填内容已归位"
+                        "template" -> "已按「$label」模板占位符生成表单（未带入其他类型内容）"
+                        else -> "「$label」未扫到模板占位符，请检查 /sdcard/pylaw/mb 目录"
                     }
                 )
             }
@@ -972,12 +1013,14 @@ fun DocGenScreen(onBack: () -> Unit) {
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             Text(
                                 when (fieldSource) {
-                                    "snapshot" -> "已调整结构"
+                                    "snapshot" -> "来自 ${selectedType} 号模板 · 已填内容已归位"
                                     "template" -> "来自 ${selectedType} 号模板"
+                                    "empty" -> "未扫到占位符"
                                     else -> "内置结构"
                                 },
                                 fontSize = 10.sp,
-                                color = if (fieldSource == "builtin") MaterialTheme.colorScheme.outline
+                                color = if (fieldSource == "empty") MaterialTheme.colorScheme.error
+                                        else if (fieldSource == "builtin") MaterialTheme.colorScheme.outline
                                         else MaterialTheme.colorScheme.primary,
                                 modifier = Modifier.weight(1f),
                                 maxLines = 1,
@@ -1008,6 +1051,20 @@ fun DocGenScreen(onBack: () -> Unit) {
                                 Icon(Icons.Default.FileDownload, contentDescription = null, modifier = Modifier.size(13.dp))
                                 Spacer(Modifier.size(2.dp))
                                 Text("导出", fontSize = 11.sp)
+                            }
+                        }
+                        if (fieldSource == "empty") {
+                            Surface(
+                                shape = UI_RADIUS_MD,
+                                color = MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.5f),
+                                modifier = Modifier.fillMaxWidth().padding(top = 6.dp)
+                            ) {
+                                Text(
+                                    "未扫到模板占位符：请确认 /sdcard/pylaw/mb 目录已放入 ${selectedType} 号 Word 模板（.docx），" +
+                                        "且模板正文含字母占位符。放好后点右侧「重建」重试。",
+                                    fontSize = 11.sp, color = MaterialTheme.colorScheme.onErrorContainer,
+                                    modifier = Modifier.padding(10.dp)
+                                )
                             }
                         }
                         AnimatedVisibility(visible = showSearch) {
@@ -1046,7 +1103,8 @@ fun DocGenScreen(onBack: () -> Unit) {
                                     line = line,
                                     onChange = { v -> updateValue(idx, v) },
                                     onEdit = { editIndex = idx },
-                                    onDelete = { deleteField(idx) }
+                                    onDelete = { deleteField(idx) },
+                                    isAiFilled = line.key in aiFilledKeys
                                 )
                             }
                         } else {
@@ -1134,7 +1192,8 @@ fun DocGenScreen(onBack: () -> Unit) {
                                                             canMoveUp = DefaultFields.canMoveField(lines, r.index, true),
                                                             canMoveDown = DefaultFields.canMoveField(lines, r.index, false),
                                                             onMoveUp = { moveField(r.index, true) },
-                                                            onMoveDown = { moveField(r.index, false) }
+                                                            onMoveDown = { moveField(r.index, false) },
+                                                            isAiFilled = line.key in aiFilledKeys
                                                         )
                                                     }
                                                 }
@@ -1541,11 +1600,13 @@ fun DocGenScreen(onBack: () -> Unit) {
 
     // AI 填表浮层：识别完成/缓存复用自动填入，逐条勾选可微调
     if (showAiFill) {
+        // v5.2.0：caseKey 用「类型码 + 委托人值」稳定标识，字段结构随模板变化时缓存仍命中
+        val caseAnchor = FieldDoc(lines).toMap()["weitr"].orEmpty().trim()
         DocGenAiFillSheet(
             docTypeCode = selectedType,
-            caseKey = lines.filter { it.isField }.joinToString("|") { it.key },
-            doc = FieldDoc(lines),
-            onApply = { newLines -> persistLines(newLines) },
+            caseKey = caseAnchor.ifBlank { "default" },
+            doc = FieldDoc(lines, aiFilledKeys = aiFilledKeys, aiFilledAt = aiFilledAt),
+            onApply = { newLines, aiKeys -> persistAiFill(newLines, aiKeys) },
             onDismiss = { showAiFill = false }
         )
     }
@@ -1779,12 +1840,13 @@ private fun FieldRow(
     canMoveUp: Boolean = false,
     canMoveDown: Boolean = false,
     onMoveUp: (() -> Unit)? = null,
-    onMoveDown: (() -> Unit)? = null
+    onMoveDown: (() -> Unit)? = null,
+    isAiFilled: Boolean = false
 ) {
     var menuOpen by remember { mutableStateOf(false) }
     val movable = onMoveUp != null && onMoveDown != null
     Row(verticalAlignment = Alignment.CenterVertically) {
-        Box(Modifier.weight(1f)) { FieldInput(line, onChange) }
+        Box(Modifier.weight(1f)) { FieldInput(line, onChange, isAiFilled) }
         Box {
             IconButton(
                 onClick = { menuOpen = true },
@@ -1834,7 +1896,7 @@ private fun FieldRow(
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun FieldInput(line: RuleLine, onChange: (String) -> Unit) {
+private fun FieldInput(line: RuleLine, onChange: (String) -> Unit, isAiFilled: Boolean = false) {
     val display = FieldLabels.displayName(line.key, line.alias)
     val isLong = FieldLabels.isLong(line.key)
     OutlinedTextField(
@@ -1849,11 +1911,20 @@ private fun FieldInput(line: RuleLine, onChange: (String) -> Unit) {
             lineHeight = 18.sp
         ),
         label = {
-            Text(
-                if (display == line.key) line.key else "$display（${line.key}）",
-                maxLines = 1, overflow = TextOverflow.Ellipsis,
-                fontSize = 12.sp
-            )
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    if (display == line.key) line.key else "$display（${line.key}）",
+                    maxLines = 1, overflow = TextOverflow.Ellipsis,
+                    fontSize = 12.sp
+                )
+                if (isAiFilled) {
+                    Spacer(Modifier.width(4.dp))
+                    Surface(shape = RoundedCornerShape(4.dp), color = BrandTokens.BrandRed.copy(alpha = 0.12f)) {
+                        Text("AI", fontSize = 9.sp, color = BrandTokens.BrandRed,
+                            modifier = Modifier.padding(horizontal = 4.dp))
+                    }
+                }
+            }
         },
         singleLine = !isLong,
         minLines = if (isLong) 3 else 1,

@@ -55,7 +55,15 @@ data class RuleLine(
 @Serializable
 data class FieldDoc(
     val lines: List<RuleLine> = emptyList(),
-    val updatedAt: Long = System.currentTimeMillis()
+    val updatedAt: Long = System.currentTimeMillis(),
+    /**
+     * 由 AI 填表生成（或最近一次重新填入）的字段 key 集合（v5.2.0）。
+     * 纯 App 内元数据：不写进 shared_text.txt、不参与模板替换，仅供 UI 显示「AI」角标、重开可追溯。
+     * 旧数据反序列化时取默认空集，兼容升级。
+     */
+    val aiFilledKeys: Set<String> = emptySet(),
+    /** 最近一次 AI 填入的时间戳（0 = 从未 AI 填过） */
+    val aiFilledAt: Long = 0L
 ) {
     /** 仅取出 key::value 字段，供替换引擎使用（保持文件顺序） */
     fun fieldLines(): List<RuleLine> = lines.filter { it.isField }
@@ -65,6 +73,9 @@ data class FieldDoc(
         LinkedHashMap<String, String>().apply {
             fieldLines().forEach { put(it.key, it.value) }
         }
+
+    /** 该 key 的值是否由 AI 填入（用于 UI 角标） */
+    fun isAiFilled(key: String): Boolean = key in aiFilledKeys
 }
 
 /**

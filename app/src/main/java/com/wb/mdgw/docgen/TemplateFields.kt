@@ -22,20 +22,30 @@ object TemplateFields {
     const val TEMPLATE_GROUP = "模板字段"
 
     /**
-     * 严格数字前缀匹配：文件名（去掉扩展名后）以 [code] 开头，且紧跟码的字符不是数字。
-     * 例：code=1 时 `1-委托书.docx`/`1委托书.docx` 命中，`10-委托书.docx`/`x1.docx` 不命中。
+     * 取类型 code 中的首位阿拉伯数字（v5.2.0）。
+     * 例：`1`→'1'、`民事1`→'1'、`8`→'8'；无数字返回 null，由调用方回退原 code 匹配。
      */
-    fun matchesStrictPrefix(fileName: String, code: String): Boolean {
+    fun firstDigit(code: String): Char? = code.firstOrNull { it in '0'..'9' }
+
+    /**
+     * 文件名类型匹配（v5.2.0 新口径）：取 [code] 的首位阿拉伯数字，**文件名包含该数字即命中**，
+     * 不再要求数字在开头 —— 数字出现在中间或末尾的模板也能纳入（Word / PDF 一视同仁）。
+     *
+     * - code 含数字（如 `1`）→ 文件名包含该数字即命中；
+     * - code 无数字（如自定义 `A`）→ 回退用原 code 做包含匹配（忽略大小写）；
+     * - code 为空 → 不命中。
+     *
+     * 例：code=1 时 `1-委托书.docx`/`10-委托书.docx`/`民事起诉状1.docx`/`附件1.pdf` 均命中。
+     */
+    fun matchesType(fileName: String, code: String): Boolean {
         if (code.isEmpty()) return false
-        val stem = fileName.substringBeforeLast('.', fileName)
-        if (!stem.startsWith(code)) return false
-        if (stem.length == code.length) return true
-        return !stem[code.length].isDigit()
+        val digit = firstDigit(code)
+        return if (digit != null) fileName.contains(digit) else fileName.contains(code, ignoreCase = true)
     }
 
-    /** 按严格前缀筛出某类型的模板（仅 docx 含占位符，pdf 原样复制不参与字段扫描） */
+    /** 按首位数字包含筛出某类型的模板（仅 docx 含占位符，pdf 原样复制不参与字段扫描） */
     fun pickTemplates(templates: List<DocTemplateFile>, code: String): List<DocTemplateFile> =
-        templates.filter { it.isDocx && matchesStrictPrefix(it.fileName, code) }
+        templates.filter { it.isDocx && matchesType(it.fileName, code) }
 
     /** 模板集合签名：目录 + 类型码 + 文件名/大小/修改时间，供缓存失效 */
     fun signature(dir: String, code: String, templates: List<DocTemplateFile>): String =
@@ -184,12 +194,16 @@ object TemplateFields {
     }
 
     /**
-     * 类型切换时的字段决策（纯函数，可单测）：
-     *  - [restored] 该类型已有快照 → 原样恢复其结构与已填值，只补模板新增字段（source="snapshot"）；
-     *  - 无快照 → 按 [scannedKeys] + [builtinLines] 生成该类型的干净表单，绝不并入别的类型内容
-     *    （source="template" / "builtin"）。
+     * 类型切换时的字段决策（纯函数，可单测）。v5.2.0 起字段集合**严格等于模板扫描到的占位符**：
+     *  - 模板占位符（字母 / 字母+数字）是唯一字段来源；内置结构、历史快照里模板没有的 key 一律剔除；
+     *  - [restored] 快照只按 key 提供「已填值 + 中文别名」，不决定字段集合与结构；
+     *  - 扫描不到占位符（无模板 / 无权限 / 模板无占位符）→ 返回空列表 + source="empty"，
+     *    由 UI 提示「未扫到模板占位符」，不再回退内置全套（v5.2.0 变更）。
      *
-     * 这是「各类型各自保持」的核心：切换路径不接收上一个类型的 lines，天然不会串内容。
+     * 结构沿用内置分组 / 注释 / 顺序：扫描到的 key 在内置里出现过就用其分组和默认值，
+     * 否则归入 [TEMPLATE_GROUP]；空分组连带删除。各类型各自按 key 取自己的快照值，天然不串内容。
+     *
+     * @return Pair(字段结构, source)：source ∈ {"snapshot", "template", "empty"}
      */
     fun resolveForType(
         restored: List<RuleLine>?,
@@ -197,14 +211,22 @@ object TemplateFields {
         builtinLines: List<RuleLine>,
         valueOf: (String) -> String
     ): Pair<List<RuleLine>, String> {
-        if (!restored.isNullOrEmpty()) {
-            return restoreSnapshot(restored, scannedKeys, valueOf) to "snapshot"
+        if (scannedKeys.isEmpty()) return emptyList<RuleLine>() to "empty"
+
+        // 快照按 key 建索引：只取其中的值与别名，绝不作为字段集合来源
+        val snapshotByKey = restored.orEmpty().filter { it.isField }.associateBy { it.key }
+        val valueWithSnapshot: (String) -> String = { key ->
+            snapshotByKey[key]?.value?.takeIf { it.isNotBlank() } ?: valueOf(key)
         }
-        val clean = if (scannedKeys.isNotEmpty()) {
-            buildStructure(scannedKeys, builtinLines, valueOf)
-        } else {
-            builtinLines.map { l -> if (l.isField) l.copy(value = valueOf(l.key)) else l }
+        val aliasWithSnapshot: (String) -> String = { key ->
+            snapshotByKey[key]?.alias.orEmpty()
         }
-        return clean to (if (scannedKeys.isNotEmpty()) "template" else "builtin")
+        val source = if (snapshotByKey.isEmpty()) "template" else "snapshot"
+        val built = buildStructure(scannedKeys, builtinLines, valueWithSnapshot)
+        // 后处理：把快照里的中文别名按 key 贴回去（buildStructure 只负责结构 / 值）
+        val withAlias = built.map { line ->
+            if (line.isField) line.copy(alias = aliasWithSnapshot(line.key)) else line
+        }
+        return withAlias to source
     }
 }

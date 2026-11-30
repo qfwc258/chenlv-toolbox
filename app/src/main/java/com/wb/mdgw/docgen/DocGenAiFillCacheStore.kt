@@ -26,6 +26,10 @@ data class DocGenAiFillCache(
     val document: String = "",
     val rawResult: String = "",
     val overwrite: Boolean = false,
+    /** v5.2.0：上次勾选应用的字段 key（重开恢复勾选态，避免重算） */
+    val selectedKeys: Set<String> = emptySet(),
+    /** v5.2.0：上次 AI 填入的字段值快照——字段值被手动清空后可从缓存恢复 */
+    val appliedValues: Map<String, String> = emptyMap(),
     val updatedAt: Long = System.currentTimeMillis()
 ) {
     val hasResult: Boolean get() = rawResult.isNotBlank()

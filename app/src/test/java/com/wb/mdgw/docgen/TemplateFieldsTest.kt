@@ -11,35 +11,49 @@ import org.junit.Test
 
 /**
  * 文书类型 ↔ 主要字段联动的纯逻辑校验：
- *  1. 严格数字前缀匹配（码 1 不能误吃 10/11，前缀必须在文件名开头）；
- *  2. 由扫描到的占位符 key + 内置结构生成字段表单（模板为准、内置兜底）。
+ *  1. 首位阿拉伯数字「包含」匹配（v5.2.0：数字在开头/中间/末尾均可，Word/PDF 一视同仁）；
+ *  2. 由扫描到的占位符 key + 内置结构生成字段表单（模板为准）。
  */
 class TemplateFieldsTest {
 
-    // ---------- 严格前缀 ----------
+    // ---------- 首位数字包含匹配 ----------
 
     @Test
-    fun `strict prefix matches only leading code with non digit boundary`() {
-        assertTrue(TemplateFields.matchesStrictPrefix("1-民事委托书.docx", "1"))
-        assertTrue(TemplateFields.matchesStrictPrefix("1委托书.docx", "1"))
-        assertTrue(TemplateFields.matchesStrictPrefix("9-法援.dto.docx", "9"))
-        assertTrue(TemplateFields.matchesStrictPrefix("1.docx", "1")) // 码后到末尾
-        // 码后紧跟数字：不算命中，避免 1 吃 10/11
-        assertFalse(TemplateFields.matchesStrictPrefix("10-委托书.docx", "1"))
-        assertFalse(TemplateFields.matchesStrictPrefix("11-委托书.docx", "1"))
-        // 前缀不在开头：不算命中
-        assertFalse(TemplateFields.matchesStrictPrefix("民事-1委托书.docx", "1"))
-        assertFalse(TemplateFields.matchesStrictPrefix("x1-委托书.docx", "1"))
-        // 空码永远不命中
-        assertFalse(TemplateFields.matchesStrictPrefix("1-委托书.docx", ""))
+    fun `first digit extracts leading arabic digit or null`() {
+        assertEquals('1', TemplateFields.firstDigit("1"))
+        assertEquals('1', TemplateFields.firstDigit("民事1"))
+        assertEquals('8', TemplateFields.firstDigit("8"))
+        assertEquals('9', TemplateFields.firstDigit("9-法援"))
+        assertEquals(null, TemplateFields.firstDigit("A"))
+        assertEquals(null, TemplateFields.firstDigit(""))
     }
 
     @Test
-    fun `prefix code is compared against stem not extension`() {
-        // 扩展名里的数字不应参与匹配：文件名主体是 report，码 1 不命中
-        assertFalse(TemplateFields.matchesStrictPrefix("report.1.docx", "1"))
-        // 主体是 1 时命中（substringBeforeLast('.') 取到 "1-委托书"）
-        assertTrue(TemplateFields.matchesStrictPrefix("1-委托书.v2.docx", "1"))
+    fun `matches type by first digit anywhere in file name`() {
+        // 数字在开头
+        assertTrue(TemplateFields.matchesType("1-民事委托书.docx", "1"))
+        assertTrue(TemplateFields.matchesType("9-法援.dto.docx", "9"))
+        // 数字在中间 / 末尾
+        assertTrue(TemplateFields.matchesType("民事起诉状1.docx", "1"))
+        assertTrue(TemplateFields.matchesType("委托书-1终稿.docx", "1"))
+        // 含首位数字即命中（含 10/11 —— 新口径不再排除）
+        assertTrue(TemplateFields.matchesType("10-委托书.docx", "1"))
+        assertTrue(TemplateFields.matchesType("11-委托书.docx", "1"))
+        // PDF 一视同仁
+        assertTrue(TemplateFields.matchesType("附件1.pdf", "1"))
+        assertTrue(TemplateFields.matchesType("9-法援材料.pdf", "9"))
+        // 不含该数字 → 不命中
+        assertFalse(TemplateFields.matchesType("2-调查.docx", "1"))
+        assertFalse(TemplateFields.matchesType("民事起诉状.docx", "1"))
+        // 空码不命中
+        assertFalse(TemplateFields.matchesType("1-委托书.docx", ""))
+    }
+
+    @Test
+    fun `matches type falls back to raw code when no digit`() {
+        assertTrue(TemplateFields.matchesType("A-授权.docx", "A"))
+        assertTrue(TemplateFields.matchesType("x-授权a.docx", "a")) // 忽略大小写
+        assertFalse(TemplateFields.matchesType("B-授权.docx", "A"))
     }
 
     // ---------- 结构生成 ----------
@@ -118,10 +132,10 @@ class TemplateFieldsTest {
     }
 
     @Test
-    fun `scanKeys reads only strict-prefix templates and finds placeholders`() {
+    fun `scanKeys reads first-digit-containing templates and finds placeholders`() {
         val dir = kotlin.io.path.createTempDirectory("docgen-scan").toFile()
         val t1 = File(dir, "1-委托书.docx").also { writeDocx(it, "委托人", "weitr", "leib") }
-        val t10 = File(dir, "10-委托书.docx").also { writeDocx(it, "cbdw") } // 码 1 不应吃 10
+        val t10 = File(dir, "10-委托书.docx").also { writeDocx(it, "cbdw") } // 首位数字 1 → 码 1 命中
         val t9 = File(dir, "9-法援.docx").also { writeDocx(it, "anhao") }
         val pdf = File(dir, "1-附件.pdf").also { it.writeText("not a docx") } // pdf 不参与扫描
         val files = DocTemplateDir.scan(dir.path)
@@ -130,11 +144,11 @@ class TemplateFieldsTest {
         val standard = listOf("leib", "weitr", "cbdw", "anhao")
         val keys1 = TemplateFields.scanKeys(files, "1", standard)
         assertTrue("1 号模板的占位符应被扫到", "weitr" in keys1 && "leib" in keys1)
-        assertFalse("不能混入 10 号模板的 cbdw", "cbdw" in keys1)
-        assertFalse("不能混入 9 号模板的 anhao", "anhao" in keys1)
+        assertTrue("首位数字 1，10 号模板的 cbdw 也命中", "cbdw" in keys1)
+        assertFalse("9 号模板不含 1，不命中", "anhao" in keys1)
 
         val keys10 = TemplateFields.scanKeys(files, "10", standard)
-        assertTrue("10 号模板独立扫描", "cbdw" in keys10)
+        assertTrue("10 号模板独立扫描（首位数字 1）", "cbdw" in keys10)
 
         // pickTemplates 只取 docx；pdf 排除
         assertTrue(TemplateFields.pickTemplates(files, "1").all { it.isDocx })
@@ -216,21 +230,31 @@ class TemplateFieldsTest {
     // ---------- 类型隔离决策：各类型各自保持 ----------
 
     @Test
-    fun `resolve for type restores own snapshot with its filled values`() {
-        // 该类型的快照：改过字段名、调过顺序、填了值
+    fun `resolve for type keeps own snapshot values but rebuilds structure from template keys`() {
+        // 快照：改过字段名、调过顺序、填了值，还有一个模板已不存在的旧字段 oldfield
         val snapshot = listOf(
             RuleLine.group("我的分组"),
             RuleLine.field("weitr", "类型A张三", "委托人"),
-            RuleLine.field("leib", "类型A民事")
+            RuleLine.field("leib", "类型A民事"),
+            RuleLine.field("oldfield", "已删字段的值")
         )
-        val (lines, source) = TemplateFields.resolveForType(snapshot, listOf("weitr", "leib"), builtin) {
-            "默认值-$it" // 这个 valueOf 代表「别的类型」的默认值，绝不能被套用
-        }
+        // 模板只扫到 weitr / leib；模板新增 unknownkey（内置没有）
+        val (lines, source) = TemplateFields.resolveForType(
+            snapshot, listOf("weitr", "leib", "unknownkey"), builtin
+        ) { "默认值-$it" }
         assertEquals("snapshot", source)
-        assertEquals("我的分组", lines.first { it.isGroup }.text)
+        // 字段集合严格 = 模板扫描 key（顺序沿用内置结构 leib→weitr，新 key 追加末尾）；
+        // 快照里模板没有的 oldfield 被剔除
+        assertEquals(setOf("weitr", "leib", "unknownkey"), lines.filter { it.isField }.map { it.key }.toSet())
+        assertEquals(3, lines.count { it.isField })
+        assertFalse(lines.any { it.key == "oldfield" })
+        // 值和别名从快照按 key 取
         assertEquals("类型A张三", lines.first { it.key == "weitr" }.value)
         assertEquals("委托人", lines.first { it.key == "weitr" }.alias)
         assertEquals("类型A民事", lines.first { it.key == "leib" }.value)
+        // 结构按内置分组重建（不再是快照的「我的分组」）；新 key 用默认值
+        assertTrue(lines.any { it.isGroup && it.text == "委托授权" })
+        assertEquals("默认值-unknownkey", lines.first { it.key == "unknownkey" }.value)
     }
 
     @Test
@@ -248,11 +272,20 @@ class TemplateFieldsTest {
     }
 
     @Test
-    fun `resolve for type with no template falls back to builtin defaults`() {
+    fun `resolve for type with no scanned keys returns empty for UI hint`() {
+        // v5.2.0：扫不到占位符 → 空列表 + source=empty，UI 提示，不再回退内置
         val (lines, source) = TemplateFields.resolveForType(null, emptyList(), builtin) { "兜底-$it" }
-        assertEquals("builtin", source)
-        assertEquals("兜底-weitr", lines.first { it.key == "weitr" }.value)
-        // 分组 / 注释结构原样保留
-        assertTrue(lines.any { it.isComment && it.text == "#案件情况" })
+        assertEquals("empty", source)
+        assertTrue(lines.isEmpty())
+    }
+
+    @Test
+    fun `resolve for type filters builtin fields not present in template`() {
+        // 仅内置有、模板没有的字段（jied / cbdw / anhao）一律剔除；空分组连带删除
+        val (lines, source) = TemplateFields.resolveForType(null, listOf("weitr"), builtin) { "默认-$it" }
+        assertEquals("template", source)
+        assertEquals(listOf("weitr"), lines.filter { it.isField }.map { it.key })
+        assertFalse(lines.any { it.isGroup && it.text == "结案信息" }) // 空分组删除
+        assertFalse(lines.any { it.isComment && it.text == "#案件情况" }) // 空分组的注释一并删除
     }
 }
