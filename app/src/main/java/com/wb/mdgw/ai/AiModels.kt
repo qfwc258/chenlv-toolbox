@@ -78,6 +78,15 @@ data class AiImageAttachment(
     val sizeKb: Int = 0
 )
 
+/** 文档附件：name 文件名，text 已提取的正文（截断至 20000 字） */
+@Serializable
+data class AiDocAttachment(
+    val id: String = "",
+    val name: String = "",
+    val text: String = "",
+    val sizeKb: Int = 0
+)
+
 /** 专家场景预设选项 */
 data class PresetOption(val group: String, val label: String, val value: String)
 

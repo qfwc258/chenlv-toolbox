@@ -71,6 +71,7 @@ fun AiChatScreen(onBack: () -> Unit) {
     var turns by remember { mutableStateOf(AiSettingsStore.history(context)) }
     var input by remember { mutableStateOf("") }
     var pendingImages by remember { mutableStateOf<List<AiImageAttachment>>(emptyList()) }
+    var pendingDocs by remember { mutableStateOf<List<AiDocAttachment>>(emptyList()) }
     var streaming by remember { mutableStateOf(false) }
     var streamContent by remember { mutableStateOf("") }
     var streamReasoning by remember { mutableStateOf("") }
@@ -130,6 +131,28 @@ fun AiChatScreen(onBack: () -> Unit) {
         }
     }
 
+    // 文档附件选择器（txt/md/json/csv/docx）
+    val docPicker = rememberLauncherForActivityResult(
+        ActivityResultContracts.GetContent()
+    ) { uri ->
+        if (uri != null) {
+            scope.launch {
+                when (val r = AiDocReader.read(context, uri)) {
+                    is AiDocReader.Result -> if (r.ok) {
+                        pendingDocs = pendingDocs + AiDocAttachment(
+                            id = UUID.randomUUID().toString(),
+                            name = AiDocReader.displayName(context, uri),
+                            text = r.text,
+                            sizeKb = r.text.length / 1024
+                        )
+                    } else {
+                        Toast.makeText(context, r.error, Toast.LENGTH_LONG).show()
+                    }
+                }
+            }
+        }
+    }
+
     LaunchedEffect(turns.size, streamContent.length, streamReasoning.length) {
         if (turns.isNotEmpty() || streaming) {
             runCatching { listState.animateScrollToItem(listState.layoutInfo.totalItemsCount - 1) }
@@ -140,7 +163,7 @@ fun AiChatScreen(onBack: () -> Unit) {
 
     fun send() {
         val text = input.trim()
-        if ((text.isEmpty() && pendingImages.isEmpty()) || streaming) return
+        if ((text.isEmpty() && pendingImages.isEmpty() && pendingDocs.isEmpty()) || streaming) return
         if (provider.apiKey.isBlank()) {
             errorMsg = "请先在「设置」中填入 API Key（密钥只保存在本机）"
             showConfig = true
@@ -149,12 +172,21 @@ fun AiChatScreen(onBack: () -> Unit) {
 
         errorMsg = null
         val imageMarks = pendingImages.joinToString("") { "[图片:${it.name}]${it.dataUrl}[/图片]" }
-        val userContent = text + if (imageMarks.isEmpty()) "" else "\n$imageMarks"
+        val docBlock = if (pendingDocs.isEmpty()) "" else buildString {
+            append("\n\n【上传的文档】\n")
+            pendingDocs.forEach { d ->
+                append("——《${d.name}》——\n")
+                append(d.text)
+                append("\n")
+            }
+        }
+        val userContent = text + (if (imageMarks.isEmpty()) "" else "\n$imageMarks") + docBlock
         val userTurn = ChatTurn("user", userContent, timestamp = System.currentTimeMillis())
         val baseTurns = turns + userTurn
         turns = baseTurns
         input = ""
         pendingImages = emptyList()
+        pendingDocs = emptyList()
         persist()
 
         streaming = true
@@ -351,6 +383,24 @@ fun AiChatScreen(onBack: () -> Unit) {
                                 }
                             }
                         }
+                        if (pendingDocs.isNotEmpty()) {
+                            Row(
+                                Modifier.fillMaxWidth().horizontalScroll(rememberScrollState())
+                                    .padding(horizontal = 12.dp, vertical = 4.dp),
+                                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                pendingDocs.forEach { doc ->
+                                    InputChip(
+                                        selected = true,
+                                        onClick = { pendingDocs = pendingDocs - doc },
+                                        label = { Text("📄 ${doc.name} ${doc.sizeKb}KB", fontSize = 10.sp) },
+                                        trailingIcon = {
+                                            Icon(Icons.Default.Close, contentDescription = "移除", modifier = Modifier.size(14.dp))
+                                        }
+                                    )
+                                }
+                            }
+                        }
                         Row(
                             Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp),
                             verticalAlignment = Alignment.Bottom
@@ -363,6 +413,10 @@ fun AiChatScreen(onBack: () -> Unit) {
                                 Row(verticalAlignment = Alignment.Bottom) {
                                     IconButton(onClick = { imagePicker.launch("image/*") }, enabled = !streaming) {
                                         Icon(Icons.Default.AddPhotoAlternate, contentDescription = "添加截图",
+                                            tint = BrandTokens.BrandInk)
+                                    }
+                                    IconButton(onClick = { docPicker.launch(AiDocReader.PICK_MIME) }, enabled = !streaming) {
+                                        Icon(Icons.Default.AttachFile, contentDescription = "上传文档",
                                             tint = BrandTokens.BrandInk)
                                     }
                                     TextField(
@@ -396,7 +450,7 @@ fun AiChatScreen(onBack: () -> Unit) {
                             } else {
                                 FilledIconButton(
                                     onClick = { send() },
-                                    enabled = input.isNotBlank() || pendingImages.isNotEmpty(),
+                                    enabled = input.isNotBlank() || pendingImages.isNotEmpty() || pendingDocs.isNotEmpty(),
                                     shape = CircleShape,
                                     modifier = Modifier.size(44.dp),
                                     colors = IconButtonDefaults.filledIconButtonColors(

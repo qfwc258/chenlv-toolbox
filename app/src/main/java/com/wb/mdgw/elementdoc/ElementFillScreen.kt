@@ -77,6 +77,7 @@ fun ElementFillScreen(
     var showDraftsDialog by remember { mutableStateOf(false) }
     var drafts by remember { mutableStateOf<List<ElementDraft>>(emptyList()) }
     var showA4Preview by remember { mutableStateOf(false) }
+    var showAiFill by remember { mutableStateOf(false) }
     var isDemoSample by remember { mutableStateOf(initialDraft?.caseName == DemoSampleEngine.DEMO_CASE_NAME) }
 
     /** 把一份草稿整体灌入当前编辑状态（载入示例/恢复草稿/空白表共用） */
@@ -251,6 +252,9 @@ fun ElementFillScreen(
                     IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "返回") }
                 },
                 actions = {
+                    IconButton(onClick = { showAiFill = true }) {
+                        Icon(Icons.Default.AutoAwesome, contentDescription = "AI填写要素")
+                    }
                     IconButton(onClick = { showA4Preview = true }) {
                         Icon(Icons.Default.Print, contentDescription = "A4预览")
                     }
@@ -625,6 +629,14 @@ fun ElementFillScreen(
         )
     }
     } // end else
+    if (showAiFill) {
+        ElementAiFillSheet(
+            template = template,
+            draft = currentDraft(),
+            onApply = { merged -> applyDraft(merged) },
+            onDismiss = { showAiFill = false }
+        )
+    }
     } // end Box
 }
 
