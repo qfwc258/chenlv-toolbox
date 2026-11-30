@@ -72,14 +72,29 @@ fun ElementAiFillSheet(
     var error by remember { mutableStateOf<String?>(null) }
     var overwrite by remember { mutableStateOf(cached?.overwrite ?: false) }
     var showRaw by remember { mutableStateOf(false) }
-    var applied by remember { mutableStateOf(false) }
     var selected by remember { mutableStateOf<Set<String>>(emptySet()) }
+    // 进入浮层时的草稿快照：自动填入与逐条微调都基于它，避免 onApply 后草稿变化导致重复叠加
+    val baseDraft = remember { draft }
+    // 已自动填入对应的 rawResult，防止重组时重复填入
+    var autoFilledFor by remember { mutableStateOf<String?>(null) }
+    var fillNotice by remember { mutableStateOf("") }
 
-    // 有缓存结果时默认全部选中，供逐条勾选填入
-    LaunchedEffect(rawResult) {
+    // 识别完成或缓存复用时：初始化选中态并自动填入。
+    // 必须监听 streaming——流式结束时 rawResult 内容可能不再变化，只靠 rawResult 触发会导致首次识别不填入。
+    LaunchedEffect(rawResult, streaming) {
         if (!streaming && rawResult.isNotBlank()) {
-            val keys = ElementAiFillEngine.parseResponse(rawResult).values.keys
-            selected = keys.toSet()
+            val p = ElementAiFillEngine.parseResponse(rawResult)
+            selected = p.values.keys.toSet()
+            if (autoFilledFor != rawResult) {
+                autoFilledFor = rawResult
+                val merged = ElementAiFillEngine.merge(template, baseDraft, p, overwrite)
+                if (merged.appliedKeys.isNotEmpty()) {
+                    onApply(merged.draft)
+                    fillNotice = "已自动填入 ${merged.appliedKeys.size} 项，可勾选微调后重新填入"
+                } else {
+                    fillNotice = "识别结果未新增字段（已填内容默认保留）"
+                }
+            }
         }
     }
 
@@ -106,8 +121,8 @@ fun ElementAiFillSheet(
     val selectedResult = remember(parsed, selected) {
         parsed?.copy(values = parsed.values.filterKeys { it in selected })
     }
-    val mergeResult = remember(selectedResult, overwrite) {
-        selectedResult?.let { ElementAiFillEngine.merge(template, draft, it, overwrite) }
+    val mergeResult = remember(selectedResult, overwrite, baseDraft) {
+        selectedResult?.let { ElementAiFillEngine.merge(template, baseDraft, it, overwrite) }
     }
     val canReuse = cached?.hasResult == true && !streaming
 
@@ -125,7 +140,8 @@ fun ElementAiFillSheet(
         error = null
         rawResult = ""
         selected = emptySet()
-        applied = false
+        autoFilledFor = null
+        fillNotice = ""
         streaming = true
         client.reset()
         val (system, userMsg) = if (mode == 0) {
@@ -230,7 +246,8 @@ fun ElementAiFillSheet(
                             rawResult = ""
                             instruction = prompts[mode]
                             selected = emptySet()
-                            applied = false
+                            autoFilledFor = null
+                            fillNotice = ""
                             error = null
                             Toast.makeText(context, "缓存已清空", Toast.LENGTH_SHORT).show()
                         }.padding(horizontal = 6.dp, vertical = 4.dp))
@@ -342,6 +359,14 @@ fun ElementAiFillSheet(
                     Column(Modifier.padding(10.dp)) {
                         Text("AI 返回${if (streaming) " · 生成中…" else " · 已缓存"}", fontSize = 11.sp,
                             fontWeight = FontWeight.Bold, color = BrandTokens.BrandBronze)
+                        if (fillNotice.isNotBlank() && !streaming) {
+                            Surface(shape = RoundedCornerShape(8.dp),
+                                color = BrandTokens.BrandRed.copy(alpha = 0.08f),
+                                modifier = Modifier.fillMaxWidth().padding(top = 3.dp)) {
+                                Text("✓ $fillNotice", fontSize = 10.sp, color = BrandTokens.BrandRed,
+                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp))
+                            }
+                        }
                         if (showRaw) {
                             Text(rawResult, fontSize = 11.sp, color = BrandTokens.BrandInk,
                                 lineHeight = 16.sp,
@@ -355,7 +380,7 @@ fun ElementAiFillSheet(
                             val appliedKeys = mergeResult?.appliedKeys ?: emptyList()
                             val skippedCount = mergeResult?.skippedKeys?.size ?: 0
                             Text(
-                                "将填入 ${appliedKeys.size} 项 · 跳过 $skippedCount 项已填（点字段可取消勾选）",
+                                "当前勾选 ${appliedKeys.size} 项 · 跳过 $skippedCount 项已填（点字段可取消勾选后重填）",
                                 fontSize = 11.sp, color = BrandTokens.BrandInk, modifier = Modifier.padding(top = 4.dp)
                             )
                             Column(Modifier.fillMaxWidth().weight(1f).verticalScroll(rememberScrollState())) {
@@ -400,8 +425,8 @@ fun ElementAiFillSheet(
                     }
                 }
 
-                // 操作区：覆盖勾选 + 醒目确认按钮
-                if (!streaming && mergeResult != null && mergeResult.appliedKeys.isNotEmpty()) {
+                // 操作区：覆盖勾选 + 微调后重新填入（识别完成已自动填入，这里用于取消部分勾选后重填）
+                if (!streaming && mergeResult != null) {
                     Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(top = 8.dp)) {
                         Checkbox(checked = overwrite, onCheckedChange = {
                             overwrite = it
@@ -411,19 +436,16 @@ fun ElementAiFillSheet(
                         Spacer(Modifier.weight(1f))
                         Button(
                             onClick = {
-                                if (!applied) {
-                                    onApply(mergeResult.draft)
-                                    applied = true
-                                    Toast.makeText(context, "已填入 ${mergeResult.appliedKeys.size} 个字段", Toast.LENGTH_SHORT).show()
-                                    onDismiss()
-                                }
+                                onApply(mergeResult.draft)
+                                fillNotice = "已按勾选重新填入 ${mergeResult.appliedKeys.size} 项"
                             },
+                            enabled = mergeResult.appliedKeys.isNotEmpty(),
                             colors = ButtonDefaults.buttonColors(containerColor = BrandTokens.BrandRed),
                             modifier = Modifier.height(42.dp).defaultMinSize(minWidth = 150.dp)
                         ) {
-                            Icon(Icons.Default.Check, contentDescription = null, modifier = Modifier.size(18.dp))
+                            Icon(Icons.Default.Refresh, contentDescription = null, modifier = Modifier.size(18.dp))
                             Spacer(Modifier.width(6.dp))
-                            Text("确认填入 ${mergeResult.appliedKeys.size} 项", fontSize = 13.sp, fontWeight = FontWeight.Bold)
+                            Text("按勾选重填 ${mergeResult.appliedKeys.size} 项", fontSize = 12.sp, fontWeight = FontWeight.Bold)
                         }
                     }
                 }

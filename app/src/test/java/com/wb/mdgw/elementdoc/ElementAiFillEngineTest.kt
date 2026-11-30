@@ -296,4 +296,39 @@ class ElementAiFillEngineTest {
         assertEquals(row.templateText.count { it == '□' || it == '☑' },
             result.count { it == '□' || it == '☑' })
     }
+
+    // ---------- 自动填入 / 逐条微调 ----------
+
+    @Test
+    fun merge_autoFill_allValuesAppliedAtOnce() {
+        val t = template()
+        // 取两个可填行，构造"识别后完整结果"
+        val rows = t.rows.filter { it.kind == "field" || it.kind == "guide" || it.kind == "full_input" }.take(2)
+        if (rows.size < 2) return
+        val values = rows.associate { "${ElementAiFillEngine.ROW_PREFIX}${it.id}" to "自动填值-${it.id}" }
+        val result = ElementAiFillEngine.AiFillResult(values = values)
+        val merged = ElementAiFillEngine.merge(t, ElementDraft(templateId = t.id), result)
+        // 自动填入：所有识别字段一次性进入草稿
+        assertEquals(2, merged.appliedKeys.size)
+        rows.forEach { assertEquals("自动填值-${it.id}", merged.draft.rowValues[it.id]) }
+    }
+
+    @Test
+    fun merge_subsetFromBaseDraft_onlySelectedApplied() {
+        val t = template()
+        val rows = t.rows.filter { it.kind == "field" || it.kind == "guide" || it.kind == "full_input" }.take(2)
+        if (rows.size < 2) return
+        val k1 = "${ElementAiFillEngine.ROW_PREFIX}${rows[0].id}"
+        val k2 = "${ElementAiFillEngine.ROW_PREFIX}${rows[1].id}"
+        // baseDraft：进入浮层时的草稿（两行都为空）
+        val baseDraft = ElementDraft(templateId = t.id)
+        // AI 识别结果含两项，但用户只勾选了第一项
+        val fullResult = ElementAiFillEngine.AiFillResult(values = mapOf(k1 to "值一", k2 to "值二"))
+        val selected = fullResult.copy(values = fullResult.values.filterKeys { it == k1 })
+        val merged = ElementAiFillEngine.merge(t, baseDraft, selected)
+        // 只填入勾选的第一项；未勾选的第二项保持 baseDraft 的空值
+        assertEquals(1, merged.appliedKeys.size)
+        assertEquals("值一", merged.draft.rowValues[rows[0].id])
+        assertFalse(merged.draft.rowValues.containsKey(rows[1].id))
+    }
 }
