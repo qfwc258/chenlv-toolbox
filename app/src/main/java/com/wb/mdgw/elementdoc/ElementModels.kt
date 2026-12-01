@@ -57,7 +57,9 @@ data class SpcRow(
     val cells: List<String> = emptyList(),
     @SerialName("vMergeContinue") val vMergeContinue: Boolean = false,
     @SerialName("roleTag") val roleTag: String = "",
-    val repeatable: Boolean = false
+    val repeatable: Boolean = false,
+    /** 行尾连续空格按官方原表加下划线横线（仅空格，长度原样保留） */
+    @SerialName("underlineTail") val underlineTail: Boolean = false
 )
 
 /** 签名后的附件表（如证据清单、质证表） */
@@ -116,7 +118,8 @@ data class ResolvedRow(
     val value: String = "",
     val cells: List<String> = emptyList(),
     val vMergeContinue: Boolean = false,
-    val roleTag: String = ""
+    val roleTag: String = "",
+    val underlineTail: Boolean = false
 )
 
 data class ResolvedAttachment(

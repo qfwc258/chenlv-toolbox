@@ -39,7 +39,11 @@ object ElementAiFillEngine {
             "6) 用户已填内容的字段保持原样，不要改写；" +
             "7) 极重要：每个字段的 hint 是官方原表原文骨架，你必须原样保留其中的分行、同行多个要素、" +
             "空格占位和 □/☑ 勾选框，只在空白处填入内容、把你选中的 □ 改成 ☑；" +
-            "绝不把原表同一行的多个要素拆成多行，也不得增删 □ 勾选框。"
+            "绝不把原表同一行的多个要素拆成多行，也不得增删 □ 勾选框。" +
+            "8)【带□的填写行必须在空白处写内容】像「本金□：」「一般债务利息□：」「行为执行□」" +
+            "「交付特定物□」这类行，□只表示是否选择；原文或指令提供了金额、标的物、履行方式的，" +
+            "必须在 □/冒号后写明，不能只改勾选框就交差；没提供的留空并写入 missingChecklist，不得编造。" +
+            "申请执行事项下的金钱给付、本金、利息、其他费用、行为执行、交付特定物、其他必须逐行返回，不得合并成一行。"
 
     /**
      * 「粘贴法律文书 → 拆解要素」专用系统提示词。
@@ -70,7 +74,10 @@ object ElementAiFillEngine {
             "改用 repeatedRows：key 用该主体行的 row_xxx，值是按原文顺序每个主体一项的完整行文本数组，" +
             "同时把 values 里该 key 留空；只有 1 个主体时仍走 values。" +
             "10)【防遗漏】逐行通扫字段清单，尤其是长勾选项（权利种类/侵权方式/请求事项/是否类），" +
-            "原文有提及就必须在该行体现；材料未提供的重要缺口写入 missingChecklist 数组提醒律师补填。"
+            "原文有提及就必须在该行体现；材料未提供的重要缺口写入 missingChecklist 数组提醒律师补填。" +
+            "11)【带□填写行必须在空白处写事实】像「本金□：」「一般债务利息□：」「行为执行□」" +
+            "「交付特定物□」这类行，□只表示是否选择，原文写了金额/标的物/履行方式就必须填在 □/冒号后，" +
+            "不能只点亮勾选框；申请执行事项的各子项必须逐行返回，不得合并成一行。"
 
     /** AI 回填指令（快捷提示） */
     val QUICK_PROMPTS = listOf(
@@ -308,7 +315,7 @@ object ElementAiFillEngine {
 
     /** 取一行的中文标签关键词（第一个「：」前的内容），用于把 AI 行匹配回骨架行 */
     private fun lineLabel(line: String): String =
-        (line.substringBefore('：').substringBefore(':').replace(Regex("[□☑\\s]"), ""))
+        (line.substringBefore('：').substringBefore(':').replace(Regex("[□☑\\s　]"), ""))
             .take(24)
 
     /**
@@ -322,12 +329,26 @@ object ElementAiFillEngine {
         if (skeleton.isBlank()) return ai
         if (ai.isBlank()) return skeleton
         if (!shouldReflow(skeleton)) return ai
-        // AI 值若完全不带骨架特征（既无勾选框，也不含骨架标签），视为纯文本直接返回，
-        // 避免强行套骨架反而丢失 AI 填入的内容
         val skelLines = skeleton.replace("\r\n", "\n").split('\n')
         val aiHasStructure = ai.contains('□') || ai.contains('☑') ||
             skelLines.any { l -> val lab = lineLabel(l); lab.isNotBlank() && ai.contains(lab) }
-        if (!aiHasStructure) return ai
+        if (!aiHasStructure) {
+            // 兜底：AI 只给了逐项内容（如「100万元\n80万元」）且行数与骨架一致时，按序回填，
+            // 否则整行覆盖会丢掉官方骨架（申请执行事项一类的多项要素尤其常见）。
+            val aiSeq = ai.split('\n').map { it.trim() }.filter { it.isNotBlank() }
+            val skelCount = skelLines.count { it.isNotBlank() }
+            if (skelCount >= 2 && aiSeq.size == skelCount) {
+                var i = 0
+                return skelLines.joinToString("\n") { skel ->
+                    if (skel.isBlank()) skel
+                    else {
+                        val content = aiSeq.getOrNull(i++).orEmpty()
+                        if (content.isBlank()) skel else skel.trimEnd() + " " + content
+                    }
+                }
+            }
+            return ai
+        }
 
         val aiLines = ai.split('\n').map { it.trim() }.filter { it.isNotBlank() }
         val checked = alignCheckboxesToSkeleton(ai, skeleton)
@@ -335,23 +356,44 @@ object ElementAiFillEngine {
 
         return skelLines.mapIndexed { idx, skelLine ->
             if (skelLine.isBlank()) return@mapIndexed ""
-            var line = checkedLines.getOrNull(idx) ?: skelLine
+            val checkedLine = checkedLines.getOrNull(idx) ?: skelLine
             val label = lineLabel(skelLine)
-            if (label.isNotBlank()) {
-                // 在 AI 行里找同一标签的行：优先同名，其次包含该标签
-                val aiLine = aiLines.firstOrNull { lineLabel(it) == label }
-                    ?: aiLines.firstOrNull { it.contains(label) }
-                if (aiLine != null && ElementEngine.parseCheckboxTokens(skelLine).isEmpty()) {
-                    // 无勾选框的纯文本行：用 AI 的填写内容（去标签）替换骨架占位
-                    val aiText = aiLine.substringAfter('：').substringAfter(':').trim()
-                    val skelLabelEnd = skelLine.indexOf('：').let { if (it >= 0) it else skelLine.indexOf(':') }
-                    line = if (skelLabelEnd >= 0 && aiText.isNotBlank()) {
-                        skelLine.substring(0, skelLabelEnd + 1) + " " + aiText
-                    } else skelLine
-                }
-            }
-            line
+            if (label.isBlank()) return@mapIndexed checkedLine
+            // 在 AI 行里找同一标签的行：优先同名，其次包含该标签
+            val aiLine = aiLines.firstOrNull { lineLabel(it) == label }
+                ?: aiLines.firstOrNull { it.contains(label) }
+                ?: return@mapIndexed checkedLine
+            val filled = extractFilledContent(aiLine, skelLine, label)
+            if (filled.isEmpty()) return@mapIndexed checkedLine
+            // 骨架已含该文字（如「代理权限：一般授权☑」）→ 勾选状态已由 alignCheckboxes 处理，不重复追加
+            if (skeletonCompact(skelLine).contains(filled)) return@mapIndexed checkedLine
+            // 带勾选框的行同样要写入 AI 填的具体内容（金额、事项等），
+            // 不能只回写勾选状态——这是「申请执行事项」此前解析失败的根因。
+            checkedLine.trimEnd() + " " + filled
         }.joinToString("\n")
+    }
+
+    /** 去掉空格、全角缩进与勾选框后的紧凑文本，用于比对骨架固定文字 */
+    private fun skeletonCompact(s: String): String = s.replace(Regex("[\\s　□☑]"), "")
+
+    /**
+     * 从 AI 对应行中取出「真正填入的内容」：
+     *  - AI 保留了骨架 → 去掉骨架固定文字，剩余即填入值；
+     *  - AI 只写了「标签：值」→ 去掉标签与冒号；
+     *  - 其余情况取冒号后内容。
+     */
+    private fun extractFilledContent(aiLine: String, skelLine: String, label: String): String {
+        val skelCompact = skeletonCompact(skelLine)
+        val aiCompact = skeletonCompact(aiLine)
+        val rest = when {
+            aiCompact.startsWith(skelCompact) -> aiCompact.removePrefix(skelCompact)
+            label.isNotBlank() && aiCompact.startsWith(label) ->
+                aiCompact.removePrefix(label).removePrefix("：").removePrefix(":")
+            aiCompact.contains('：') -> aiCompact.substringAfter('：')
+            aiCompact.contains(':') -> aiCompact.substringAfter(':')
+            else -> ""
+        }
+        return rest.trim().trimStart('　').removePrefix("：").removePrefix(":").trim().take(160)
     }
 
     // ---------------- 同类主体行拆分 / 复制 ----------------

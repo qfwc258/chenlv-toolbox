@@ -37,6 +37,8 @@ object ElementDocHtmlBuilder {
         append(".notice p{margin:2px 0;}.notice .star{font-family:'SimSun','宋体',serif;font-weight:400;}")
         append(".section{font-family:'SimSun','宋体',serif;font-size:15px;font-weight:700;text-align:center;margin:8px 0;}")
         append(".guide{white-space:pre-line;}")
+        // 官方原表行尾横线：下划线格式套在尾部空格上，需 pre-wrap 保留空格宽度
+        append(".ul{text-decoration:underline;}")
         // 具状人/日期：右对齐并距右边距缩进 4 字符（4em≈4 个 16px 汉字）
         append(".signer{text-align:right;padding-right:4em;margin-top:28px;font-family:'SimSun','宋体',serif;font-size:16px;}")
         append(".date{text-align:right;padding-right:4em;margin-top:6px;font-family:'SimSun','宋体',serif;font-size:16px;}")
@@ -103,7 +105,9 @@ object ElementDocHtmlBuilder {
                 else -> {
                     val leftCls = if (doc.templateId == "spc2025_075" || labelAlign(r.label)) "label left" else "label"
                     append("<tr><td colspan='${grid.two[0]}' class='$leftCls'>${esc(r.label)}</td>")
-                    append("<td colspan='${grid.two[1]}'>${esc(r.value)}</td></tr>")
+                    val valueHtml = if (r.underlineTail) escWithUnderlineTail(r.value) else esc(r.value)
+                    val preStyle = if (r.underlineTail) " style='white-space:pre-wrap'" else ""
+                    append("<td colspan='${grid.two[1]}'$preStyle>$valueHtml</td></tr>")
                 }
             }
         }
@@ -153,6 +157,14 @@ object ElementDocHtmlBuilder {
         val t = label.trimStart()
         return Regex("^\\d+\\s*[.．、]").containsMatchIn(t) || t.contains("调解") || t.contains("纠纷解决方式")
     }
+
+    /** 行尾连续半角空格包进下划线 span，与 Word 的 <w:u> 横线对应 */
+    private fun escWithUnderlineTail(raw: String): String = raw.split('\n')
+        .joinToString("<br/>") { line ->
+            val trail = line.takeLastWhile { it == ' ' }
+            if (trail.isEmpty()) esc(line)
+            else esc(line.dropLast(trail.length)) + "<span class='ul'>$trail</span>"
+        }
 
     private fun esc(raw: String): String = buildString(raw.length + 8) {
         for (ch in raw) {

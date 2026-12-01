@@ -120,7 +120,8 @@ object SpcDocxBuilder {
                         spaceBefore = 20, spaceAfter = 20, line = 280))
                     val rightXml = spcCell(grid.cols[1], twoSpans[1], contentXml = paragraph(
                         r.value, align = "left", size = 21, font = "仿宋",
-                        spaceBefore = 20, spaceAfter = 20, line = 290))
+                        spaceBefore = 20, spaceAfter = 20, line = 290,
+                        underlineTail = r.underlineTail))
                     val trPr = if (r.value.length < 320) "<w:trPr><w:cantSplit/></w:trPr>" else ""
                     trs.append("<w:tr>").append(trPr).append(leftXml).append(rightXml).append("</w:tr>")
                 }
@@ -210,7 +211,8 @@ object SpcDocxBuilder {
         spaceAfter: Int = 40,
         line: Int = 300,
         keepNext: Boolean = false,
-        rightIndent: Int = 0
+        rightIndent: Int = 0,
+        underlineTail: Boolean = false
     ): String {
         val cjk = canonicalFont(font)
         val boldXml = if (bold) "<w:b/><w:bCs/>" else ""
@@ -218,11 +220,31 @@ object SpcDocxBuilder {
         val rPr = "<w:rPr><w:rFonts w:hint=\"eastAsia\" w:ascii=\"Times New Roman\" w:hAnsi=\"Times New Roman\" w:eastAsia=\"$cjk\" w:cs=\"Times New Roman\"/>$boldXml<w:sz w:val=\"$size\"/><w:szCs w:val=\"$size\"/><w:lang w:val=\"en-US\" w:eastAsia=\"zh-CN\"/></w:rPr>"
         val boxRPr = "<w:rPr><w:rFonts w:hint=\"eastAsia\" w:ascii=\"SimSun\" w:hAnsi=\"SimSun\" w:eastAsia=\"SimSun\" w:cs=\"SimSun\"/>$boldXml<w:sz w:val=\"$size\"/><w:szCs w:val=\"$size\"/><w:lang w:val=\"en-US\" w:eastAsia=\"zh-CN\"/></w:rPr>"
 
+        // 官方原表的横线是 <w:u> 加在尾部空格上的下划线格式，不是下划线字符。
+        // 仅对标记了 underlineTail 的行，把每段文本末尾的连续半角空格单独输出成带下划线的 run。
+        val uRPr = rPr.replace("</w:rPr>", "<w:u w:val=\"single\"/></w:rPr>")
         val runs = StringBuilder()
+        fun emitSeg(seg: String, prop: String = rPr) {
+            if (seg.isEmpty()) return
+            if (!underlineTail) {
+                runs.append("<w:r>$prop<w:t xml:space=\"preserve\">${escapeXml(seg)}</w:t></w:r>")
+                return
+            }
+            val trail = seg.takeLastWhile { it == ' ' }
+            if (trail.isEmpty()) {
+                runs.append("<w:r>$prop<w:t xml:space=\"preserve\">${escapeXml(seg)}</w:t></w:r>")
+            } else {
+                val head = seg.dropLast(trail.length)
+                if (head.isNotEmpty()) {
+                    runs.append("<w:r>$prop<w:t xml:space=\"preserve\">${escapeXml(head)}</w:t></w:r>")
+                }
+                runs.append("<w:r>$uRPr<w:t xml:space=\"preserve\">${escapeXml(trail)}</w:t></w:r>")
+            }
+        }
         text.split('\n').forEachIndexed { idx, lineText ->
             if (idx > 0) runs.append("<w:r>$rPr<w:br/></w:r>")
             if (!lineText.contains('☑') && !lineText.contains('□')) {
-                runs.append("<w:r>$rPr<w:t xml:space=\"preserve\">${escapeXml(lineText)}</w:t></w:r>")
+                emitSeg(lineText)
             } else {
                 // 按勾选符切分，逐段生成 run。
                 // 注意：TS 原版用 split(/([☑□])/g) 带捕获组会保留分隔符；
@@ -239,8 +261,7 @@ object SpcDocxBuilder {
                 }
                 if (segBuf.isNotEmpty()) segs.add(segBuf.toString())
                 for (seg in segs) {
-                    val isBox = seg == "☑" || seg == "□"
-                    runs.append("<w:r>${if (isBox) boxRPr else rPr}<w:t xml:space=\"preserve\">${escapeXml(seg)}</w:t></w:r>")
+                    emitSeg(seg, if (seg == "☑" || seg == "□") boxRPr else rPr)
                 }
             }
         }

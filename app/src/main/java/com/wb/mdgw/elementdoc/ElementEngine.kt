@@ -197,11 +197,11 @@ object ElementEngine {
                 "grid" -> {
                     val cells = if (blankMode) r.cells
                     else draft.gridValues[r.id] ?: r.cells
-                    resolved.add(ResolvedRow(r.id, "grid", cells = cells, vMergeContinue = r.vMergeContinue, roleTag = r.roleTag))
+                    resolved.add(ResolvedRow(r.id, "grid", cells = cells, vMergeContinue = r.vMergeContinue, roleTag = r.roleTag, underlineTail = r.underlineTail))
                 }
                 else -> {
                     val v = if (blankMode) r.templateText else draft.rowValues[r.id] ?: r.templateText
-                    resolved.add(ResolvedRow(r.id, "field", r.label, v, roleTag = r.roleTag))
+                    resolved.add(ResolvedRow(r.id, "field", r.label, v, roleTag = r.roleTag, underlineTail = r.underlineTail))
                 }
             }
             addExtrasAfter(r.id)

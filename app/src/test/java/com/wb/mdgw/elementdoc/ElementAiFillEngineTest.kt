@@ -331,4 +331,82 @@ class ElementAiFillEngineTest {
         assertEquals("值一", merged.draft.rowValues[rows[0].id])
         assertFalse(merged.draft.rowValues.containsKey(rows[1].id))
     }
+
+    private fun enforcementItems(): String = corpus().templates
+        .first { it.id == "spc2025_075" }.rows.first { it.id == "r16" }.templateText
+
+    @Test
+    fun reflow_enforcementItems_fillsCheckedBoxRows() {
+        // AI 保留了骨架并填入金额：带 □ 的行也必须把内容写回去，不能只剩勾选状态
+        val skeleton = enforcementItems()
+        val ai = """
+            金钱给付☑：
+            　　　　本金☑：100万元
+            　　　　一般债务利息□：
+            　　　　迟延履行利息□：
+            　　　　其他费用□：
+            行为执行□
+            交付特定物□
+            其他□
+        """.trimIndent()
+        val out = ElementAiFillEngine.reflowToTemplate(ai, skeleton)
+        assertEquals(8, out.lines().size)
+        assertTrue(out.contains("金钱给付☑"))
+        assertTrue(out.lines()[1].contains("本金☑") && out.lines()[1].contains("100万元"))
+        assertTrue(out.contains("一般债务利息□"))
+        assertEquals(8, out.count { it == '□' || it == '☑' })
+    }
+
+    @Test
+    fun reflow_enforcementItems_fillsPlainLabelRows() {
+        // AI 只写「标签：值」而不带 □ 时，也要能把值并入骨架行
+        val skeleton = enforcementItems()
+        val ai = """
+            金钱给付：100万元
+            本金：80万元
+            一般债务利息：5万元
+            迟延履行利息：待核对
+            其他费用：诉讼费
+            行为执行：交付房屋
+            交付特定物：车辆一台
+            其他：无
+        """.trimIndent()
+        val out = ElementAiFillEngine.reflowToTemplate(ai, skeleton)
+        assertEquals(8, out.lines().size)
+        assertTrue(out.lines()[0].contains("100万元"))
+        assertTrue(out.lines()[1].contains("80万元"))
+        assertTrue(out.lines()[2].contains("5万元"))
+        assertTrue(out.contains("待核对"))
+        assertTrue(out.contains("诉讼费"))
+        assertTrue(out.contains("交付房屋"))
+        assertTrue(out.contains("车辆一台"))
+        assertTrue(out.lines().all { it.contains('□') || it.contains('☑') })
+    }
+
+    @Test
+    fun reflow_enforcementItems_bareValuesByOrder() {
+        // AI 完全丢掉骨架只给逐项值时，按骨架行序回填，避免整行覆盖导致要素全丢
+        val skeleton = enforcementItems()
+        val ai = "100万元\n80万元\n5万元\n待核对\n诉讼费\n交付房屋\n车辆一台\n无"
+        val out = ElementAiFillEngine.reflowToTemplate(ai, skeleton)
+        assertEquals(8, out.lines().size)
+        assertTrue(out.contains("100万元"))
+        assertTrue(out.contains("交付房屋"))
+        assertTrue(out.lines().all { it.contains('□') || it.contains('☑') })
+    }
+
+    @Test
+    fun merge_enforcementItems_valueSurvivesReflow() {
+        val t = corpus().templates.first { it.id == "spc2025_075" }
+        val skeleton = t.rows.first { it.id == "r16" }.templateText
+        val ai = skeleton.lines().mapIndexed { i, line ->
+            if (i == 1) line.replace("□", "☑").trimEnd() + "100万元" else line
+        }.joinToString("\n")
+        val result = ElementAiFillEngine.AiFillResult(
+            values = mapOf("${ElementAiFillEngine.ROW_PREFIX}r16" to ai)
+        )
+        val merged = ElementAiFillEngine.merge(t, ElementDraft(templateId = t.id), result)
+        assertTrue(merged.draft.rowValues["r16"]!!.contains("100万元"))
+        assertTrue(merged.draft.rowValues["r16"]!!.lines()[1].contains("本金☑"))
+    }
 }

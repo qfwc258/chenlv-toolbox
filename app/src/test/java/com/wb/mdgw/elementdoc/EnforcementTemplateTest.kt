@@ -188,4 +188,28 @@ class EnforcementTemplateTest {
         assertTrue(xml.contains("<w:ind w:right=\"2800\"/>"))
         assertTrue(xml.contains("<w:sz w:val=\"28\"/>"))
     }
+
+    @Test
+    fun `官方横线按下划线格式渲染且保留原空格长度`() {
+        val t = template()
+        assertEquals(
+            listOf("r04", "r03", "r04b", "r06", "r08", "r16"),
+            t.rows.filter { it.underlineTail }.map { it.id }
+        )
+        val tail = t.row("r16").templateText.lines().last().takeLastWhile { it == ' ' }.length
+        assertEquals(59, tail)
+
+        val doc = ElementEngine.buildResolved(t, ElementDraft())
+        assertTrue(doc.rows.first { it.id == "r16" }.underlineTail)
+        val xml = docxXml(SpcDocxBuilder.build(doc), "word/document.xml")
+        assertTrue(xml.contains("<w:u w:val=\"single\"/>"))
+        val pattern = Regex("<w:u w:val=\"single\"/></w:rPr><w:t xml:space=\"preserve\">( *)</w:t>")
+        val lens = pattern.findAll(xml).map { it.groupValues[1].length }.toList()
+        assertTrue("应保留原表横线长度", lens.contains(tail))
+
+        val html = ElementDocHtmlBuilder.build(doc)
+        assertTrue(html.contains(".ul{text-decoration:underline;}"))
+        assertTrue(html.contains("<span class='ul'>"))
+        assertTrue(html.contains("white-space:pre-wrap"))
+    }
 }
