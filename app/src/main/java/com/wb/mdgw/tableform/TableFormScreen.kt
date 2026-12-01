@@ -417,7 +417,37 @@ fun TableFormScreen(onBack: () -> Unit, showTopBar: Boolean = true) {
                 }
                 TfPhase.FILL -> {
                     val t = curTable()
-                    if (t != null) FillArea(
+                    if (t != null) Column(Modifier.fillMaxSize()) {
+                        // 嵌入证据中心时顶栏被隐藏，AI / 更多入口下沉到内容顶部
+                        if (!showTopBar) {
+                            com.wb.mdgw.InlineActionBar(
+                                hint = "表格填报 · 可粘贴文书由 AI 拆解填表",
+                                actions = {
+                                    IconButton(onClick = { showAiFill = true }) {
+                                        Icon(Icons.Default.AutoAwesome, contentDescription = "AI 填表",
+                                            tint = com.wb.mdgw.BrandTokens.BrandRed)
+                                    }
+                                    Box {
+                                        IconButton(onClick = { menuOpen = true }) {
+                                            Icon(Icons.Default.MoreVert, contentDescription = "更多")
+                                        }
+                                        DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
+                                            DropdownMenuItem(
+                                                text = { Text("重新导入") },
+                                                leadingIcon = { Icon(Icons.Default.FileUpload, null) },
+                                                onClick = { menuOpen = false; picker.launch(arrayOf(FileUtils.DOCX_MIME, "application/octet-stream", "*/*")) }
+                                            )
+                                            DropdownMenuItem(
+                                                text = { Text("清空已填") },
+                                                leadingIcon = { Icon(Icons.Default.DeleteSweep, null) },
+                                                onClick = { menuOpen = false; confirmClear = true }
+                                            )
+                                        }
+                                    }
+                                }
+                            )
+                        }
+                        FillArea(
                         t = t,
                         mode = mode,
                         headerRow = headerRow,
@@ -452,6 +482,7 @@ fun TableFormScreen(onBack: () -> Unit, showTopBar: Boolean = true) {
                         paraValues = paraValues,
                         onParaChange = { idx, v -> paraValues = paraValues + (idx to v) }
                     )
+                    }
                 }
             }
         }

@@ -77,7 +77,9 @@ object DocGenEngine {
         context: Context,
         selectedTypes: Set<String>,
         fieldDoc: FieldDoc,
-        templates: List<DocTemplateFile>
+        templates: List<DocTemplateFile>,
+        /** 批量生成时的外层目录前缀（如「批量_生成文书_时间戳」）；空串保持单案行为 */
+        dirPrefix: String = ""
     ): GenOutput {
         // 1) 全部案件类型的默认字段并集补空；2) 用户值覆盖。
         //    用并集而非当前类型的 key：模板可能是另一种类型的文书，漏补会残留英文占位符。
@@ -104,7 +106,8 @@ object DocGenEngine {
             }
         }
 
-        val caseDir = caseDirName(fieldDoc)
+        val caseDir = if (dirPrefix.isBlank()) caseDirName(fieldDoc)
+                      else "$dirPrefix/${caseDirName(fieldDoc)}"
 
         val results = mutableListOf<GenResult>()
         data class Out(val name: String, val bytes: ByteArray, val mime: String)

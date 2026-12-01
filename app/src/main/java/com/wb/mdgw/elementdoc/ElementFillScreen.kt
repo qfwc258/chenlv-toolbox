@@ -105,6 +105,7 @@ fun ElementFillScreen(
     var drafts by remember { mutableStateOf<List<ElementDraft>>(emptyList()) }
     var showA4Preview by remember { mutableStateOf(false) }
     var showAiFill by remember { mutableStateOf(false) }
+    var showBatch by remember { mutableStateOf(false) }
     var isDemoSample by remember { mutableStateOf(initialDraft?.caseName == DemoSampleEngine.DEMO_CASE_NAME) }
     // 附件表说明 / 自动隐藏行的临时展开（让开关在界面上即时可见）
     var showAttachmentHelp by remember { mutableStateOf(false) }
@@ -284,6 +285,9 @@ fun ElementFillScreen(
                     IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "返回") }
                 },
                 actions = {
+                    IconButton(onClick = { showBatch = true }) {
+                        Icon(Icons.Default.LinearScale, contentDescription = "批量生成")
+                    }
                     IconButton(onClick = { showAiFill = true }) {
                         Icon(Icons.Default.AutoAwesome, contentDescription = "AI填写要素")
                     }
@@ -743,6 +747,23 @@ fun ElementFillScreen(
         )
     }
     } // end else
+    if (showBatch) {
+        com.wb.mdgw.batch.BatchSheet(
+            config = com.wb.mdgw.batch.BatchSheetConfig(
+                kind = com.wb.mdgw.batch.Batch.KIND_ELEMENT,
+                title = "要素式文书",
+                currentSnapshot = { ElementBatchBridge.snapshot(template.id, currentDraft()) },
+                suggestName = { ElementBatchBridge.suggestName(it) },
+                generateOne = { case, subDir ->
+                    ElementBatchBridge.generate(context, case, subDir) { id ->
+                        if (id == template.id) template else null
+                    }
+                },
+                snapshotOfColumns = { ElementBatchBridge.columnsToSnapshot(template.id)(it) }
+            ),
+            onDismiss = { showBatch = false }
+        )
+    }
     if (showAiFill) {
         ElementAiFillSheet(
             template = template,

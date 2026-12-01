@@ -42,6 +42,7 @@ import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.ArrowDropDown
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.LinearScale
 import androidx.compose.material.icons.filled.CreateNewFolder
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Description
@@ -241,6 +242,7 @@ fun DocGenScreen(onBack: () -> Unit) {
     var showNewGroup by remember { mutableStateOf(false) }
     // AI 填表浮层（两种模式：粘贴文书拆解 / 指令补全）
     var showAiFill by remember { mutableStateOf(false) }
+    var showBatch by remember { mutableStateOf(false) }
 
     /** 保存类型列表；当前选中项被删掉时落到第一项，并清理被删类型码的默认值 */
     fun persistTypeList(newList: List<DocTypeItem>) {
@@ -717,6 +719,9 @@ fun DocGenScreen(onBack: () -> Unit) {
                         }
                     },
                     actions = {
+                        IconButton(onClick = { showBatch = true }) {
+                            Icon(Icons.Default.LinearScale, contentDescription = "批量生成")
+                        }
                         IconButton(onClick = { showAiFill = true }) {
                             Icon(Icons.Default.AutoAwesome, contentDescription = "AI 填表")
                         }
@@ -1601,6 +1606,27 @@ fun DocGenScreen(onBack: () -> Unit) {
                     TextButton(onClick = { output = null }) { Text("关闭") }
                 }
             }
+        )
+    }
+
+    // 批量生成浮层：多案件逐案套用模板生成
+    if (showBatch) {
+        com.wb.mdgw.batch.BatchSheet(
+            config = com.wb.mdgw.batch.BatchSheetConfig(
+                kind = com.wb.mdgw.batch.Batch.KIND_DOCGEN,
+                title = "生成文书",
+                currentSnapshot = {
+                    DocGenBatchBridge.snapshot(selectedType, FieldDoc(lines).toMap())
+                },
+                suggestName = { DocGenBatchBridge.suggestName(it) },
+                generateOne = { case, subDir ->
+                    DocGenBatchBridge.generate(context, case, subDir) {
+                        DocTemplateDir.scan(templateDir)
+                    }
+                },
+                snapshotOfColumns = { DocGenBatchBridge.columnsToSnapshot(it) }
+            ),
+            onDismiss = { showBatch = false }
         )
     }
 

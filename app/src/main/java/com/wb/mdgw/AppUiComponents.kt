@@ -169,6 +169,36 @@ fun SubtleText(
         overflow = TextOverflow.Ellipsis)
 }
 
+/**
+ * 内嵌操作条 —— 当子屏被父级聚合页嵌入（showTopBar=false）时，顶栏入口不可用，
+ * 用本组件在内容区顶部提供等价的精简入口（AI 填表 / 清空等）。
+ *
+ * 紧凑单行：左侧说明文字 + 右侧操作图标按钮（44dp 热区，符合规范）。
+ */
+@Composable
+fun InlineActionBar(
+    hint: String,
+    modifier: Modifier = Modifier,
+    actions: @Composable RowScope.() -> Unit
+) {
+    Surface(
+        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f),
+        shape = UI_RADIUS_MD,
+        modifier = modifier.fillMaxWidth()
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth().height(UI_TOUCH_TARGET).padding(horizontal = UI_SPACE_MD),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween
+        ) {
+            Text(hint, style = BrandTokens.AUX_STYLE,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.weight(1f, fill = false))
+            Row(verticalAlignment = Alignment.CenterVertically, content = actions)
+        }
+    }
+}
+
 /** 统一章节标题：16sp 加粗 */
 @Composable
 fun SectionTitle(

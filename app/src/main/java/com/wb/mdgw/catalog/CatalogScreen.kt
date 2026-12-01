@@ -18,6 +18,7 @@ import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.KeyboardArrowUp
+import androidx.compose.material.icons.filled.LinearScale
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Share
@@ -104,6 +105,7 @@ private fun EvidenceScreen(onBack: () -> Unit, showTopBar: Boolean = true) {
     var result by remember { mutableStateOf<CatalogResult?>(null) }
     var confirmClear by remember { mutableStateOf(false) }
     var showAiFill by remember { mutableStateOf(false) }
+    var showBatch by remember { mutableStateOf(false) }
 
     // 输入停顿 0.5 秒自动保存草稿（含全部证据条目）
     LaunchedEffect(title, submitter, date, minRows, items) {
@@ -184,6 +186,10 @@ private fun EvidenceScreen(onBack: () -> Unit, showTopBar: Boolean = true) {
                 title = "证据目录",
                 onBack = onBack,
                 actions = {
+                    IconButton(onClick = { showBatch = true }) {
+                        Icon(Icons.Default.LinearScale, contentDescription = "批量生成",
+                            tint = com.wb.mdgw.BrandTokens.BrandBronze)
+                    }
                     IconButton(onClick = { showAiFill = true }) {
                         Icon(Icons.Default.AutoAwesome, contentDescription = "AI 填表",
                             tint = com.wb.mdgw.BrandTokens.BrandRed)
@@ -211,6 +217,27 @@ private fun EvidenceScreen(onBack: () -> Unit, showTopBar: Boolean = true) {
             verticalArrangement = Arrangement.spacedBy(UI_SPACE_CARD),
             contentPadding = PaddingValues(vertical = UI_SPACE_CARD)
         ) {
+            // 嵌入证据中心时顶栏被隐藏，AI/清空入口下沉到内容顶部，避免入口消失
+            if (!showTopBar) {
+                item {
+                    com.wb.mdgw.InlineActionBar(
+                        hint = "证据目录 · 可粘贴文书由 AI 拆解填表",
+                        actions = {
+                            IconButton(onClick = { showBatch = true }) {
+                                Icon(Icons.Default.LinearScale, contentDescription = "批量生成",
+                                    tint = com.wb.mdgw.BrandTokens.BrandBronze)
+                            }
+                            IconButton(onClick = { showAiFill = true }) {
+                                Icon(Icons.Default.AutoAwesome, contentDescription = "AI 填表",
+                                    tint = com.wb.mdgw.BrandTokens.BrandRed)
+                            }
+                            IconButton(onClick = { confirmClear = true }) {
+                                Icon(Icons.Default.Delete, contentDescription = "清空重填")
+                            }
+                        }
+                    )
+                }
+            }
             // 公共设置
             item {
                 Card(
@@ -275,6 +302,21 @@ private fun EvidenceScreen(onBack: () -> Unit, showTopBar: Boolean = true) {
     }
 
     result?.let { CatalogResultDialog(it, onDismiss = { result = null }) }
+
+    if (showBatch) {
+        val currentForm = EvidenceForm(title, submitter, date, minRows.toIntOrNull() ?: 10, items)
+        com.wb.mdgw.batch.BatchSheet(
+            config = com.wb.mdgw.batch.BatchSheetConfig(
+                kind = com.wb.mdgw.batch.Batch.KIND_EVIDENCE,
+                title = "证据目录",
+                currentSnapshot = { CatalogBatchBridge.snapshot(currentForm, minRows) },
+                suggestName = { CatalogBatchBridge.suggestName(it) },
+                generateOne = { case, subDir -> CatalogBatchBridge.generate(context, case, subDir) },
+                snapshotOfColumns = { CatalogBatchBridge.columnsToSnapshot(it) }
+            ),
+            onDismiss = { showBatch = false }
+        )
+    }
 
     if (showAiFill) {
         EvidenceAiFillSheet(
