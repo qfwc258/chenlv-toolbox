@@ -162,7 +162,12 @@ object PartyFillEngine {
                 text = text.replace(Regex("(银行账号：)[^\\n]*"), "\$1${data.bankAccount.trim()}")
             }
             if (data.bankHolder.isNotBlank()) {
-                text = text.replace(Regex("(开户名：)[^\\n]*"), "\$1${data.bankHolder.trim()}")
+                // 官方原表把「开户名：        开户行：」放在同一行，
+                // 只替换到「开户行」之前，避免把同行开户行标签一起吞掉。
+                text = text.replace(
+                    Regex("(开户名：)[^\\n]*?(?= *开户行：|\\n|$)"),
+                    "\$1${data.bankHolder.trim()}"
+                )
             }
             if (data.bankName.isNotBlank()) {
                 text = text.replace(Regex("(开户行：)[^\\n]*"), "\$1${data.bankName.trim()}")
