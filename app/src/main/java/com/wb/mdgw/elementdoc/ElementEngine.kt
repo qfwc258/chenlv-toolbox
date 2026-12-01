@@ -257,17 +257,24 @@ object ElementEngine {
     }
 
     /**
+     * 全部同类主体称谓（供 AI 填表兜底拆解与复制行标题共用）。
+     * 顺序：长的在前，避免「申请执行人」被「申请人」前缀截断。
+     */
+    val PARTY_PREFIXES: List<String> = listOf(
+        "委托诉讼代理人", "申请执行人", "被申请人", "被执行人", "答辩人", "自诉人",
+        "上诉人", "被上诉人", "再审申请人", "再审被申请人", "起诉人", "应诉人",
+        "案外人", "利害关系人", "第三人", "原告", "被告", "申请人",
+        "债权人", "债务人", "当事人", "法定代表人", "负责人", "诉讼代表人"
+    ).distinct().sortedByDescending { it.length }
+
+    /**
      * 按最高法《说明》第4条复制主体行时的新标题：
      * 原告→原告2、原告（自然人）→原告2（自然人）；非主体行发「标题（2）」。
      * @param count 已复制出的同源代码行数，第一次复制为 0
      */
     fun nextDuplicateLabel(baseLabel: String, count: Int): String {
         val base = baseLabel.replace("\n", "").trim()
-        val partyPrefixes = listOf(
-            "委托诉讼代理人", "申请执行人", "被申请人", "被执行人", "答辩人", "自诉人",
-            "第三人", "原告", "被告", "申请人"
-        )
-        val prefix = partyPrefixes.firstOrNull { base.startsWith(it) }
+        val prefix = PARTY_PREFIXES.firstOrNull { base.startsWith(it) }
         val n = count + 2
         return if (prefix != null) base.replaceFirst(prefix, "$prefix$n") else "$base（$n）"
     }

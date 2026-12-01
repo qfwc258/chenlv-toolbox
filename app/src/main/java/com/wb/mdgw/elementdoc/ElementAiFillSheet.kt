@@ -34,18 +34,29 @@ fun ElementAiFillSheet(
             override fun fields(): List<AiFillCore.FillField> =
                 ElementAiFillEngine.coreFields(template, draftState.value)
 
+            var applyNotice = ""
+
             override fun apply(
                 result: AiFillCore.AiFillResult,
                 selectedKeys: Set<String>,
                 overwrite: Boolean
             ): Set<String> {
-                val filtered = result.copy(values = result.values.filterKeys { it in selectedKeys })
+                val filtered = result.copy(
+                    values = result.values.filterKeys { it in selectedKeys },
+                    // 多主体行跟随原行勾选：原行未勾选时不生成复制行
+                    repeatedRows = result.repeatedRows.filterKeys { it in selectedKeys }
+                )
                 val merged = ElementAiFillEngine.merge(
                     template, draftState.value, ElementAiFillEngine.fromCore(filtered), overwrite
                 )
+                applyNotice = if (merged.duplicatedRows > 0) {
+                    "已自动复制 ${merged.duplicatedRows} 个同类主体行，一人一行"
+                } else ""
                 applyState.value(merged.draft)
                 return merged.appliedKeys.toSet()
             }
+
+            override fun lastApplyNotice(): String = applyNotice
 
             override fun isFieldBlank(key: String): Boolean {
                 val d = draftState.value

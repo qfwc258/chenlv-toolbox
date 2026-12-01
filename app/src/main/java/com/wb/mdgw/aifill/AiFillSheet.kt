@@ -102,15 +102,18 @@ fun AiFillSheet(
     LaunchedEffect(rawResult, streaming, adapter) {
         if (!streaming && rawResult.isNotBlank()) {
             val p = AiFillCore.parseResponse(rawResult)
-            selected = p.values.keys.toSet()
+            selected = (p.values.keys + p.repeatedRows.keys).toSet()
             if (autoFilledFor != rawResult) {
                 autoFilledFor = rawResult
                 val applied = adapter.apply(p, selected, overwrite)
+                val extraNotice = adapter.lastApplyNotice()
                 if (applied.isNotEmpty()) {
-                    fillNotice = "已自动填入 ${applied.size} 项，可勾选微调后重新填入"
+                    fillNotice = "已自动填入 ${applied.size} 项，可勾选微调后重新填入" +
+                        if (extraNotice.isNotBlank()) "；$extraNotice" else ""
                     persistCache(applied)
                 } else {
-                    fillNotice = "识别结果未新增字段（已填内容默认保留）"
+                    fillNotice = if (extraNotice.isNotBlank()) extraNotice
+                        else "识别结果未新增字段（已填内容默认保留）"
                 }
             }
         }
@@ -366,9 +369,13 @@ fun AiFillSheet(
                             Text("当前勾选 ${outcome?.appliedKeys?.size ?: 0} 项 · 跳过 ${outcome?.skippedKeys?.size ?: 0} 项已填（点字段可取消勾选后重填）",
                                 fontSize = 11.sp, color = BrandTokens.BrandInk, modifier = Modifier.padding(top = 4.dp))
                             Column(Modifier.fillMaxWidth().weight(1f).verticalScroll(rememberScrollState())) {
-                                parsed?.values?.keys?.forEach { key ->
+                                val displayKeys = (parsed?.values?.keys.orEmpty() + parsed?.repeatedRows?.keys.orEmpty()).distinct()
+                                displayKeys.forEach { key ->
                                     val label = fields.firstOrNull { it.key == key }?.label ?: key
-                                    val valText = parsed.values[key].orEmpty()
+                                    val repeated = parsed?.repeatedRows?.get(key)
+                                    val valText = if (repeated != null)
+                                        "${repeated.size} 个同类主体：" + repeated.joinToString(" / ") { it.replace("\n", " ").take(20) }
+                                    else parsed?.values?.get(key).orEmpty()
                                     val willApply = key in selected
                                     Row(Modifier.fillMaxWidth().clickable {
                                         selected = if (key in selected) selected - key else selected + key
@@ -376,7 +383,8 @@ fun AiFillSheet(
                                         Checkbox(checked = willApply, onCheckedChange = null, modifier = Modifier.size(20.dp))
                                         Spacer(Modifier.width(4.dp))
                                         Column(Modifier.weight(1f)) {
-                                            Text(label, fontSize = 11.sp, fontWeight = FontWeight.Medium,
+                                            Text(if (repeated != null) "$label（多人分行）" else label,
+                                                fontSize = 11.sp, fontWeight = FontWeight.Medium,
                                                 color = if (willApply) BrandTokens.BrandInk else Color(0xFFAAAAAA))
                                             Text(valText.replace("\n", " ").take(70), fontSize = 10.sp, color = Color(0xFF888888))
                                         }
@@ -408,7 +416,9 @@ fun AiFillSheet(
                         Button(
                             onClick = {
                                 val applied = adapter.apply(selectedResult, selected, overwrite)
-                                fillNotice = "已按勾选重新填入 ${applied.size} 项"
+                                val extraNotice = adapter.lastApplyNotice()
+                                fillNotice = "已按勾选重新填入 ${applied.size} 项" +
+                                    if (extraNotice.isNotBlank()) "；$extraNotice" else ""
                                 persistCache(applied)
                             },
                             enabled = outcome?.appliedKeys?.isNotEmpty() == true,

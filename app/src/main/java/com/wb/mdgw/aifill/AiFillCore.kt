@@ -36,10 +36,16 @@ object AiFillCore {
         val signerName: String = "",
         val signDate: String = "",
         val values: Map<String, String> = emptyMap(),
+        /**
+         * 可重复主体行：key = 主体行 id（如 `row_被执行人法人`），value = 按原文顺序的
+         * 每个主体完整行文本数组。第 1 项回填原行，第 2 项起由 Adapter 自动复制成 extraRows。
+         * 仅要素式文书（Flavor.ELEMENT）使用，其它模块忽略。
+         */
+        val repeatedRows: Map<String, List<String>> = emptyMap(),
         val missingChecklist: List<String> = emptyList(),
         val summary: String = ""
     ) {
-        val hasValues: Boolean get() = values.any { it.value.isNotBlank() }
+        val hasValues: Boolean get() = values.any { it.value.isNotBlank() } || repeatedRows.any { it.value.any { s -> s.isNotBlank() } }
     }
 
     /** 统一字段描述。hint 可放官方原表骨架，供 AI 保格式回填。 */
@@ -100,7 +106,16 @@ object AiFillCore {
             append("\n【要素式文书专用·极重要】每个字段的 hint 是官方原表原文骨架，")
             append("你必须原样保留其中的分行、同行多个要素、空格占位和 □/☑ 勾选框，")
             append("只在空白处填入内容、把你选中的 □ 改成 ☑；")
-            append("绝不把原表同一行的多个要素拆成多行，也不得增删 □ 勾选框。")
+            append("绝不把原表『同一行内的多个要素』拆成多行，也不得增删 □ 勾选框。")
+            append("\n【多个同类主体——必须用 repeatedRows，严禁合并塞进一行】")
+            append("原文出现两个及以上同类当事人（原告、被告、第三人、申请执行人、被执行人、上诉人、被上诉人、")
+            append("再审申请人、委托诉讼代理人、债权人、债务人、申请人、被申请人、答辩人、自诉人等任何一类）时，")
+            append("不许用『原告一：…；原告二：…』『被执行人一：…；被执行人二：…』这类前缀把多人拼进 values 的同一个值；")
+            append("必须在 repeatedRows 里用该主体行的 key（如 row_被执行人法人）输出一个数组，")
+            append("按原文出现顺序每个主体一项，每项都是保留官方骨架、只填该主体自己信息、")
+            append("并按该主体情况点亮 □ 的完整行文本；同时把 values 里该 key 留空，避免重复填入。")
+            append("只有原文确有 2 个及以上同类主体时才用 repeatedRows；只有 1 个主体时仍走 values。")
+            append("输出格式追加字段：\"repeatedRows\":{\"row_xxx\":[\"主体1完整行\",\"主体2完整行\"]}。")
         }
     }
 
@@ -151,7 +166,7 @@ object AiFillCore {
 
     private val json = Json { ignoreUnknownKeys = true; isLenient = true }
     private val META_KEYS = setOf(
-        "caseName", "signerName", "signDate", "values", "missingChecklist", "summary",
+        "caseName", "signerName", "signDate", "values", "repeatedRows", "missingChecklist", "summary",
         "docTitle", "courtName"
     )
 
@@ -170,25 +185,38 @@ object AiFillCore {
         val text = extractJson(raw) ?: return AiFillResult()
         return runCatching {
             val r = json.decodeFromString<AiFillResult>(text)
-            if (r.values.isNotEmpty()) return r
+            // 标准结构：values 或 repeatedRows 任一非空即视为有效结果
+            if (r.values.isNotEmpty() || r.repeatedRows.isNotEmpty()) return r
             val obj = json.parseToJsonElement(text) as? JsonObject ?: return r
             val flat = flatValues(obj)
             r.copy(
                 caseName = r.caseName.ifBlank { obj["caseName"]?.stringValue().orEmpty() },
                 signerName = r.signerName.ifBlank { obj["signerName"]?.stringValue().orEmpty() },
                 signDate = r.signDate.ifBlank { obj["signDate"]?.stringValue().orEmpty() },
-                values = flat
+                values = flat,
+                repeatedRows = r.repeatedRows.ifEmpty { parseRepeatedRows(obj) }
             )
         }.getOrElse {
             runCatching {
                 val obj = json.parseToJsonElement(text) as? JsonObject ?: return@runCatching AiFillResult()
-                AiFillResult(values = flatValues(obj))
+                AiFillResult(values = flatValues(obj), repeatedRows = parseRepeatedRows(obj))
             }.getOrDefault(AiFillResult())
         }
     }
 
     private fun flatValues(obj: JsonObject): Map<String, String> =
         obj.filterKeys { it !in META_KEYS }.mapValues { (_, v) -> v.stringValue() }
+
+    /** 容错解析 repeatedRows：值应是字符串数组，单个字符串也兼容为单元素数组 */
+    private fun parseRepeatedRows(obj: JsonObject): Map<String, List<String>> {
+        val node = obj["repeatedRows"] as? JsonObject ?: return emptyMap()
+        return node.mapValues { (_, v) ->
+            when (v) {
+                is kotlinx.serialization.json.JsonArray -> v.map { it.stringValue() }.filter { it.isNotBlank() }
+                else -> listOf(v.stringValue()).filter { it.isNotBlank() }
+            }
+        }.filterValues { it.isNotEmpty() }
+    }
 
     private fun JsonElement.stringValue(): String = (this as? kotlinx.serialization.json.JsonPrimitive)
         ?.content?.trim().orEmpty()

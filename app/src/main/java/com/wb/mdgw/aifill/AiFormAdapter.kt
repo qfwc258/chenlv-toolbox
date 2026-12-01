@@ -39,4 +39,10 @@ interface AiFormAdapter {
 
     /** 恢复被清空的 AI 值（只填空的字段） */
     fun restore(values: Map<String, String>, keys: Set<String>)
+
+    /**
+     * apply 之后的一次性提示（如「已自动复制 2 个被执行人行」），默认空。
+     * 浮层在每次 apply 后读取并展示，用于给用户操作反馈。
+     */
+    fun lastApplyNotice(): String = ""
 }

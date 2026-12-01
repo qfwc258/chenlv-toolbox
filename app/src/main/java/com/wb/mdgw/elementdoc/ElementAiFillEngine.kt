@@ -64,7 +64,12 @@ object ElementAiFillEngine {
             "完整行文本】，你只把提取到的事实填入空白处、把原文命中的 □ 改为 ☑（未命中的保持 □）；" +
             "绝不能只填孤立的值、绝不能把同一行的多个要素拆成多行、绝不能增删勾选框。" +
             "你可以自行判断勾选哪一项。" +
-            "9)【防遗漏】逐行通扫字段清单，尤其是长勾选项（权利种类/侵权方式/请求事项/是否类），" +
+            "9)【同类当事人多主体——绝不合并塞一行】原文有 2 个及以上同类当事人（原告/被告/第三人/" +
+            "申请执行人/被执行人/上诉人/被上诉人/委托诉讼代理人等任一类）时，" +
+            "禁止用『当事人一：…；当事人二：…』前缀把多人拼进 values 的同一个值；" +
+            "改用 repeatedRows：key 用该主体行的 row_xxx，值是按原文顺序每个主体一项的完整行文本数组，" +
+            "同时把 values 里该 key 留空；只有 1 个主体时仍走 values。" +
+            "10)【防遗漏】逐行通扫字段清单，尤其是长勾选项（权利种类/侵权方式/请求事项/是否类），" +
             "原文有提及就必须在该行体现；材料未提供的重要缺口写入 missingChecklist 数组提醒律师补填。"
 
     /** AI 回填指令（快捷提示） */
@@ -89,6 +94,8 @@ object ElementAiFillEngine {
         val signerName: String = "",
         val signDate: String = "",
         val values: Map<String, String> = emptyMap(),
+        /** 可重复主体行：主体行 key -> 按原文顺序的各主体完整行文本数组 */
+        val repeatedRows: Map<String, List<String>> = emptyMap(),
         /** 材料未提供、建议人工补填的缺口要素（参照官方批量转写引擎） */
         val missingChecklist: List<String> = emptyList(),
         /** 一句话概述本次填入 */
@@ -100,7 +107,9 @@ object ElementAiFillEngine {
     data class MergeResult(
         val draft: ElementDraft,
         val appliedKeys: List<String>,
-        val skippedKeys: List<String>
+        val skippedKeys: List<String>,
+        /** 本次自动复制出的同类主体行数（第 2 个及以后的主体） */
+        val duplicatedRows: Int = 0
     )
 
     /** 字段 key 前缀 */
@@ -232,8 +241,11 @@ object ElementAiFillEngine {
     /** 解析 AI 响应（委托全 App 统一内核，含平坦 map 兼容与元字段散落） */
     fun parseResponse(raw: String): AiFillResult {
         val core = AiFillCore.parseResponse(raw)
-        return AiFillResult(core.caseName, core.signerName, core.signDate,
-            core.values, core.missingChecklist, core.summary)
+        return AiFillResult(
+            caseName = core.caseName, signerName = core.signerName, signDate = core.signDate,
+            values = core.values, repeatedRows = core.repeatedRows,
+            missingChecklist = core.missingChecklist, summary = core.summary
+        )
     }
 
     /** 把本引擎字段收集结果映射为通用内核字段（供统一浮层展示） */
@@ -244,8 +256,9 @@ object ElementAiFillEngine {
 
     /** 把统一内核解析结果转为本引擎结果（供统一浮层调用 merge） */
     fun fromCore(core: AiFillCore.AiFillResult): AiFillResult = AiFillResult(
-        core.caseName, core.signerName, core.signDate,
-        core.values, core.missingChecklist, core.summary
+        caseName = core.caseName, signerName = core.signerName, signDate = core.signDate,
+        values = core.values, repeatedRows = core.repeatedRows,
+        missingChecklist = core.missingChecklist, summary = core.summary
     )
 
     // ---------------- 骨架回填（保原格式 + 勾选对齐） ----------------
@@ -341,6 +354,75 @@ object ElementAiFillEngine {
         }.joinToString("\n")
     }
 
+    // ---------------- 同类主体行拆分 / 复制 ----------------
+
+    /** 主体称谓前缀：与复制行标题共用 ElementEngine 的统一清单（覆盖所有当事人类型） */
+    private val PARTY_NAME_WORDS = ElementEngine.PARTY_PREFIXES
+    private val ORDINAL_CN = "一二三四五六七八九十"
+    /** 匹配「被执行人一：」「原告二:」等：称谓 + 中文序号 + 冒号 */
+    private val MERGED_PARTY_MARKER = Regex(
+        "(?:${PARTY_NAME_WORDS.joinToString("|")})\\s*[$ORDINAL_CN]\\s*[：:]"
+    )
+
+    /**
+     * 兜底：把一个值里「被执行人一：…；被执行人二：…」式的多主体合并文本拆成 N 份完整行文本。
+     * 只做保守判断：必须出现 ≥2 个「称谓+序号+冒号」标记才拆；否则返回 null（走原逻辑）。
+     *
+     * 切分策略：用标记在文本中的位置切成 N 段，每段以该标记为首；对每份文本，
+     * 用官方骨架把它 reflow 成完整行（保骨架/勾选框）。
+     */
+    fun splitMergedPartyValue(value: String, skeleton: String): List<String>? {
+        val matches = MERGED_PARTY_MARKER.findAll(value).toList()
+        if (matches.size < 2) return null
+        // 标记前若有导语（如「名称：」），并入第一段
+        val parts = mutableListOf<String>()
+        val prefix = value.substring(0, matches.first().range.first).trim()
+        matches.forEachIndexed { i, m ->
+            val start = m.range.first
+            val end = if (i + 1 < matches.size) matches[i + 1].range.first else value.length
+            var seg = value.substring(start, end).trim().trimEnd('；', ';', '。', ' ')
+            if (i == 0 && prefix.isNotBlank()) seg = "$prefix $seg".trim()
+            parts += seg
+        }
+        val cleaned = parts.filter { it.isNotBlank() }
+        if (cleaned.size < 2) return null
+        return cleaned.map { seg ->
+            if (shouldReflow(skeleton)) reflowToTemplate(seg, skeleton) else stripPartyOrdinal(seg)
+        }
+    }
+
+    /** 去掉段首的「被执行人一：」序号标记，保留主体称谓（如「被执行人：贵州…公司」） */
+    private fun stripPartyOrdinal(seg: String): String =
+        seg.replace(Regex("^((?:${PARTY_NAME_WORDS.joinToString("|")}))\\s*[$ORDINAL_CN]\\s*[：:]\\s*"), "$1：")
+
+    /**
+     * 为 repeatedRows 的某个主体行生成复制行：第 1 项回填原行，第 2 项起生成 ExtraRow。
+     */
+    fun buildDuplicateExtraRows(
+        template: SpcTemplate,
+        sourceKey: String,
+        bodyTexts: List<String>,
+        now: Long = System.currentTimeMillis()
+    ): List<ElementDraft.ExtraRow> {
+        if (!sourceKey.startsWith(ROW_PREFIX)) return emptyList()
+        val sourceId = sourceKey.removePrefix(ROW_PREFIX)
+        val row = template.rows.firstOrNull { it.id == sourceId } ?: return emptyList()
+        val skeleton = row.templateText
+        return bodyTexts.drop(1).mapIndexed { i, text ->
+            val value = if (shouldReflow(skeleton)) reflowToTemplate(text, skeleton) else stripPartyOrdinal(text.trim())
+            ElementDraft.ExtraRow(
+                uid = "extra_${sourceId}_ai_${now}_${i}",
+                sourceRowId = sourceId,
+                label = ElementEngine.nextDuplicateLabel(row.label, i),
+                value = value,
+                roleTag = row.roleTag
+            )
+        }
+    }
+
+    /** AI 自动复制行的 uid 特征（用于重填时清理旧行，避免重复叠加） */
+    private fun isAiDuplicate(uid: String): Boolean = uid.contains("_ai_")
+
     // ---------------- 合并 ----------------
 
     /**
@@ -357,10 +439,27 @@ object ElementAiFillEngine {
         val newRows = draft.rowValues.toMutableMap()
         val newGrid = draft.gridValues.toMutableMap()
         val newAtt = draft.attachmentRows.toMutableMap()
+        val newExtras = draft.extraRows.toMutableList()
         val applied = mutableListOf<String>()
         val skipped = mutableListOf<String>()
+        var duplicated = 0
+
+        // 归一：把 result.repeatedRows 与「values 里命中兜底模式的多主体行」合并成统一的 repeatedRows
+        val allRepeated = LinkedHashMap<String, List<String>>()
+        result.repeatedRows.forEach { (k, list) ->
+            val cleaned = list.map { it.trim() }.filter { it.isNotBlank() }
+            if (cleaned.size >= 2 && k in validKeys) allRepeated[k] = cleaned
+        }
+        for ((key, value) in result.values) {
+            if (key !in allRepeated && key.startsWith(ROW_PREFIX)) {
+                val skeleton = templateDefaultValue(template, key).orEmpty()
+                splitMergedPartyValue(value.trim(), skeleton)?.let { allRepeated[key] = it }
+            }
+        }
 
         for ((key, value) in result.values) {
+            // 已被判定为多主体行的 key 由下方 repeatedRows 统一处理，跳过普通回填
+            if (key in allRepeated) { applied += key; continue }
             val v = value.trim()
             if (key !in validKeys) { skipped += key; continue }
             if (v.isBlank()) { skipped += key; continue }
@@ -404,6 +503,28 @@ object ElementAiFillEngine {
             applied += key
         }
 
+        // 统一处理多主体行：第 1 项回填原行，第 2 项起复制成 ExtraRow（一人一行）
+        for ((key, texts) in allRepeated) {
+            val first = texts.first()
+            val old = currentValue(template, draft, key)
+            val templateDefault = templateDefaultValue(template, key)
+            val isPlaceholder = old.isBlank() || old == templateDefault
+            if (!overwriteExisting && !isPlaceholder && old.isNotBlank()) {
+                // 原行已由用户填写：不覆盖原行，但仍复制第 2 项起的主体
+            } else {
+                val skeleton = templateDefaultValue(template, key).orEmpty()
+                newRows[key.removePrefix(ROW_PREFIX)] =
+                    if (shouldReflow(skeleton)) reflowToTemplate(first, skeleton) else stripPartyOrdinal(first.trim())
+            }
+            val sourceId = key.removePrefix(ROW_PREFIX)
+            // 幂等：先移除本行由 AI 生成的旧复制行（重填时不叠加），保留用户手动复制的行
+            newExtras.removeAll { it.sourceRowId == sourceId && isAiDuplicate(it.uid) }
+            val extras = buildDuplicateExtraRows(template, key, texts)
+            newExtras += extras
+            duplicated += extras.size
+            applied += key
+        }
+
         val mergeMeta = { ai: String, old: String ->
             if (ai.isNotBlank() && (overwriteExisting || old.isBlank())) ai else old
         }
@@ -413,9 +534,10 @@ object ElementAiFillEngine {
             signDate = mergeMeta(result.signDate.trim(), draft.signDate),
             rowValues = newRows,
             gridValues = newGrid,
-            attachmentRows = newAtt
+            attachmentRows = newAtt,
+            extraRows = newExtras
         )
-        return MergeResult(merged, applied, skipped)
+        return MergeResult(merged, applied, skipped, duplicated)
     }
 
     /** 构建给 AI 的完整用户消息（系统提示词单独传） */
