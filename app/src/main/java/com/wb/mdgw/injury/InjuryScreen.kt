@@ -1,5 +1,9 @@
 package com.wb.mdgw.injury
 
+import com.wb.mdgw.UI_SPACE_MD
+
+import com.wb.mdgw.UI_SPACE_CARD
+
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
@@ -326,7 +330,7 @@ fun InjuryScreen() {
                                 val nid = (fees.maxOfOrNull { it.id } ?: 0L) + 1L
                                 fees = fees + FeeDraft(nid, "", "")
                             }
-                            .padding(vertical = 10.dp),
+                            .padding(vertical = UI_SPACE_CARD),
                         horizontalArrangement = Arrangement.Center,
                         verticalAlignment = Alignment.CenterVertically
                     ) {
@@ -348,7 +352,7 @@ fun InjuryScreen() {
                 // ---------- 一次性总额 ----------
                 Card(shape = MaterialTheme.shapes.large) {
                     Column(
-                        Modifier.fillMaxWidth().padding(14.dp),
+                        Modifier.fillMaxWidth().padding(UI_SPACE_MD),
                         horizontalAlignment = Alignment.CenterHorizontally
                     ) {
                         Text("一次性赔偿总额", fontSize = 12.sp,
@@ -359,10 +363,10 @@ fun InjuryScreen() {
                             fontSize = 28.sp, fontWeight = FontWeight.Bold,
                             color = com.wb.mdgw.BrandTokens.BrandRed
                         )
-                        Spacer(Modifier.height(10.dp))
+                        Spacer(Modifier.height(UI_SPACE_CARD))
                         Row(
                             Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(10.dp)
+                            horizontalArrangement = Arrangement.spacedBy(UI_SPACE_CARD)
                         ) {
                             OutlinedButton(
                                 onClick = {
@@ -420,7 +424,7 @@ fun InjuryScreen() {
         Surface(tonalElevation = 3.dp) {
             Row(
                 Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp),
-                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                horizontalArrangement = Arrangement.spacedBy(UI_SPACE_CARD),
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 OutlinedButton(
@@ -536,7 +540,7 @@ fun InjuryScreen() {
                         Modifier
                             .weight(1f)
                             .verticalScroll(rememberScrollState())
-                            .padding(14.dp),
+                            .padding(UI_SPACE_MD),
                         verticalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
                         when (panel) {
@@ -769,7 +773,7 @@ private fun MonthlyResultCard(title: String, items: Map<String, Float>) {
 private fun ModeTabs(mode: Mode, onSelect: (Mode) -> Unit) {
     Row(
         Modifier.fillMaxWidth().padding(12.dp),
-        horizontalArrangement = Arrangement.spacedBy(10.dp)
+        horizontalArrangement = Arrangement.spacedBy(UI_SPACE_CARD)
     ) {
         ModeTab("残疾赔偿", mode == Mode.DISABILITY, Modifier.weight(1f)) { onSelect(Mode.DISABILITY)}
         ModeTab("死亡赔偿", mode == Mode.DEATH, Modifier.weight(1f)) { onSelect(Mode.DEATH)}
@@ -788,7 +792,7 @@ private fun ModeTab(label: String, selected: Boolean, modifier: Modifier, onClic
     ) {
         Text(
             label,
-            Modifier.fillMaxWidth().padding(vertical = 10.dp),
+            Modifier.fillMaxWidth().padding(vertical = UI_SPACE_CARD),
             textAlign = TextAlign.Center,
             fontSize = 16.sp,
             fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,

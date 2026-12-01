@@ -1,5 +1,9 @@
 package com.wb.mdgw.pptx
 
+import com.wb.mdgw.UI_ELEVATION_MED
+
+import com.wb.mdgw.UI_SPACE_CARD
+
 import android.content.Context
 import android.net.Uri
 import androidx.activity.compose.BackHandler
@@ -663,7 +667,7 @@ private fun PptxTopBar(
     Row(
         Modifier
             .fillMaxWidth()
-            .padding(horizontal = 10.dp, vertical = 6.dp),
+            .padding(horizontal = UI_SPACE_CARD, vertical = 6.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
         // 左侧：色调选择器（最多占 80% 宽，超出横滑；不占满，保证右侧按钮有足够且完整的点击区）
@@ -677,7 +681,7 @@ private fun PptxTopBar(
             ColorPalette(tone) { onTone(it) }
         }
 
-        Spacer(Modifier.width(10.dp))
+        Spacer(Modifier.width(UI_SPACE_CARD))
 
         // 唯一交互按钮 = 设置（展开全部控件弹窗）。使用 FilledTonalIconButton，与 Word tab 一致。
         FilledTonalIconButton(onClick = onSettings, modifier = Modifier.size(38.dp)) {
@@ -704,10 +708,10 @@ private fun PptxActionBar(
 ) {
     var importMenuOpen by remember { mutableStateOf(false) }
     Surface(
-        tonalElevation = 3.dp, shadowElevation = 6.dp, color = MaterialTheme.colorScheme.surface,
-        shape = UI_CARD_RADIUS, modifier = Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 8.dp)
+        tonalElevation = 3.dp, shadowElevation = UI_ELEVATION_MED, color = MaterialTheme.colorScheme.surface,
+        shape = UI_CARD_RADIUS, modifier = Modifier.fillMaxWidth().padding(horizontal = UI_SPACE_CARD, vertical = 8.dp)
     ) {
-        Row(Modifier.fillMaxWidth().padding(8.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+        Row(Modifier.fillMaxWidth().padding(8.dp), horizontalArrangement = Arrangement.spacedBy(UI_SPACE_CARD)) {
             val btnMod = Modifier.weight(1f).height(UI_ACTION_HEIGHT)
             val btnPad = PaddingValues(horizontal = 6.dp, vertical = 0.dp)
             Button(onClick = onExport, shape = UI_BTN_RADIUS, modifier = btnMod, contentPadding = btnPad) {
@@ -899,7 +903,7 @@ private fun PreviewPager(
             Surface(
                 color = MaterialTheme.colorScheme.primaryContainer,
                 shape = UI_BTN_RADIUS,
-                modifier = Modifier.padding(horizontal = 10.dp)
+                modifier = Modifier.padding(horizontal = UI_SPACE_CARD)
             ) {
                 Text(
                     "${current + 1} / ${slides.size}",

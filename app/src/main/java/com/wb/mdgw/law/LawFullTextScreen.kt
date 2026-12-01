@@ -1,5 +1,7 @@
 package com.wb.mdgw.law
 
+import com.wb.mdgw.UI_SPACE_CARD
+
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
@@ -179,15 +181,15 @@ fun LawFullTextScreen(
                 Text(
                     "复制", fontSize = 12.sp, color = MaterialTheme.colorScheme.primary,
                     modifier = Modifier.clickable { copyAll() }
-                        .background(MaterialTheme.colorScheme.primaryContainer, RoundedCornerShape(8.dp))
-                        .padding(horizontal = 10.dp, vertical = 6.dp)
+                        .background(MaterialTheme.colorScheme.primaryContainer, UI_RADIUS_MD)
+                        .padding(horizontal = UI_SPACE_CARD, vertical = 6.dp)
                 )
                 Spacer(Modifier.width(6.dp))
                 Text(
                     "导出", fontSize = 12.sp, color = MaterialTheme.colorScheme.primary,
                     modifier = Modifier.clickable { exportTxt() }
-                        .background(MaterialTheme.colorScheme.primaryContainer, RoundedCornerShape(8.dp))
-                        .padding(horizontal = 10.dp, vertical = 6.dp)
+                        .background(MaterialTheme.colorScheme.primaryContainer, UI_RADIUS_MD)
+                        .padding(horizontal = UI_SPACE_CARD, vertical = 6.dp)
                 )
             }
 
@@ -261,7 +263,7 @@ fun LawFullTextScreen(
                                 "【$name】",
                                 fontSize = 13.sp, fontWeight = FontWeight.Bold,
                                 color = BrandTokens.BrandRed,
-                                modifier = Modifier.fillMaxWidth().padding(top = 10.dp, bottom = 2.dp)
+                                modifier = Modifier.fillMaxWidth().padding(top = UI_SPACE_CARD, bottom = 2.dp)
                             )
                         }
                         itemsIndexed(arts, key = { _, a -> "art:${a.no}" }) { _, a ->
@@ -271,7 +273,7 @@ fun LawFullTextScreen(
                                     containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.35f)
                                 )
                             ) {
-                                Column(Modifier.padding(10.dp)) {
+                                Column(Modifier.padding(UI_SPACE_CARD)) {
                                     Text(a.label, fontSize = 12.sp, fontWeight = FontWeight.Bold,
                                         color = MaterialTheme.colorScheme.primary)
                                     Text(a.text, fontSize = 12.sp, modifier = Modifier.padding(top = 3.dp))

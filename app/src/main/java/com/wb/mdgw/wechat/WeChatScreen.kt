@@ -1,5 +1,11 @@
 package com.wb.mdgw.wechat
 
+import com.wb.mdgw.UI_ELEVATION_MED
+
+import com.wb.mdgw.UI_TOUCH_TARGET
+
+import com.wb.mdgw.UI_SPACE_CARD
+
 import android.content.Context
 import android.net.Uri
 import android.print.PrintAttributes
@@ -451,7 +457,7 @@ private fun ThemeToolbar(
         }
         IconButton(
             onClick = onEditCss,
-            modifier = Modifier.size(34.dp)
+            modifier = Modifier.size(UI_TOUCH_TARGET)
         ) {
             Icon(
                 Icons.Default.Edit,
@@ -462,7 +468,7 @@ private fun ThemeToolbar(
         IconButton(
             onClick = onReset,
             enabled = customized,
-            modifier = Modifier.size(34.dp)
+            modifier = Modifier.size(UI_TOUCH_TARGET)
         ) {
             Icon(
                 Icons.Default.RestartAlt,
@@ -485,10 +491,10 @@ private fun ActionBar(
     onImportExchange: () -> Unit
 ) {
     Surface(
-        tonalElevation = 3.dp, shadowElevation = 6.dp, color = MaterialTheme.colorScheme.surface,
-        shape = UI_CARD_RADIUS, modifier = Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 8.dp)
+        tonalElevation = 3.dp, shadowElevation = UI_ELEVATION_MED, color = MaterialTheme.colorScheme.surface,
+        shape = UI_CARD_RADIUS, modifier = Modifier.fillMaxWidth().padding(horizontal = UI_SPACE_CARD, vertical = 8.dp)
     ) {
-        Row(Modifier.fillMaxWidth().padding(8.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+        Row(Modifier.fillMaxWidth().padding(8.dp), horizontalArrangement = Arrangement.spacedBy(UI_SPACE_CARD)) {
             val btnMod = Modifier.weight(1f).height(UI_ACTION_HEIGHT)
             val btnPad = PaddingValues(horizontal = 4.dp, vertical = 0.dp)
             Button(onClick = onCopy, shape = UI_BTN_RADIUS, modifier = btnMod, contentPadding = btnPad) {

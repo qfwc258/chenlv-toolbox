@@ -1,5 +1,11 @@
 package com.wb.mdgw.pptx
 
+import com.wb.mdgw.UI_TOUCH_TARGET
+
+import com.wb.mdgw.UI_SPACE_MD
+
+import com.wb.mdgw.UI_SPACE_CARD
+
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -117,7 +123,7 @@ internal fun PptxSettingsDialog(
                     Icon(Icons.Default.Tune, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(22.dp))
                     Spacer(Modifier.width(8.dp))
                     Text("设置", fontWeight = FontWeight.Bold, fontSize = 16.sp, modifier = Modifier.weight(1f))
-                    IconButton(onClick = onDismiss, modifier = Modifier.size(30.dp)) {
+                    IconButton(onClick = onDismiss, modifier = Modifier.size(UI_TOUCH_TARGET)) {
                         Icon(Icons.Filled.Close, "关闭", Modifier.size(18.dp))
                     }
                 }
@@ -141,7 +147,7 @@ internal fun PptxSettingsDialog(
                         Icons.Default.Height, null, Modifier.size(20.dp),
                         tint = MaterialTheme.colorScheme.primary
                     )
-                    Spacer(Modifier.width(10.dp))
+                    Spacer(Modifier.width(UI_SPACE_CARD))
                     Column(Modifier.weight(1f)) {
                         Text("版式间距", fontSize = 14.sp)
                         Text(
@@ -160,7 +166,7 @@ internal fun PptxSettingsDialog(
                     shape = UI_RADIUS_MD,
                     modifier = Modifier.fillMaxWidth()
                 ) {
-                    Column(Modifier.padding(horizontal = 14.dp, vertical = 10.dp)) {
+                    Column(Modifier.padding(horizontal = UI_SPACE_MD, vertical = 10.dp)) {
                         Text(
                             "波浪参数（100% = 出厂效果）",
                             fontSize = 12.sp, fontWeight = FontWeight.Medium,
@@ -181,7 +187,7 @@ internal fun PptxSettingsDialog(
                     shape = UI_RADIUS_MD,
                     modifier = Modifier.fillMaxWidth()
                 ) {
-                    Column(Modifier.padding(horizontal = 14.dp, vertical = 10.dp)) {
+                    Column(Modifier.padding(horizontal = UI_SPACE_MD, vertical = 10.dp)) {
                         Row(
                             Modifier.fillMaxWidth(),
                             verticalAlignment = Alignment.CenterVertically,
@@ -217,7 +223,7 @@ internal fun PptxSettingsDialog(
                     shape = UI_RADIUS_MD,
                     modifier = Modifier.fillMaxWidth()
                 ) {
-                    Column(Modifier.padding(horizontal = 14.dp, vertical = 10.dp)) {
+                    Column(Modifier.padding(horizontal = UI_SPACE_MD, vertical = 10.dp)) {
                         Text(
                             "Logo 参数（右下角 · 在版式组合中逐页开关）",
                             fontSize = 12.sp, fontWeight = FontWeight.Medium,
@@ -277,7 +283,7 @@ internal fun PptxSettingsDialog(
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Icon(Icons.Default.Palette, null, Modifier.size(20.dp), tint = MaterialTheme.colorScheme.primary)
-                    Spacer(Modifier.width(10.dp))
+                    Spacer(Modifier.width(UI_SPACE_CARD))
                     Column(Modifier.weight(1f)) {
                         Text("自定义样式 (CSS)", fontSize = 14.sp)
                         Text("行距 / 颜色 / 字体 / 字号…", fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -311,7 +317,7 @@ internal fun SectionLabel(text: String) {
         text, fontSize = 12.sp, fontWeight = FontWeight.SemiBold,
         color = MaterialTheme.colorScheme.primary,
         letterSpacing = 0.6.sp,
-        modifier = Modifier.padding(top = 10.dp, bottom = 2.dp)
+        modifier = Modifier.padding(top = UI_SPACE_CARD, bottom = 2.dp)
     )
 }
 
@@ -366,7 +372,7 @@ internal fun SettingToggleRow(
         verticalAlignment = Alignment.CenterVertically
     ) {
         Icon(icon, null, Modifier.size(20.dp), tint = MaterialTheme.colorScheme.primary)
-        Spacer(Modifier.width(10.dp))
+        Spacer(Modifier.width(UI_SPACE_CARD))
         Column(Modifier.weight(1f)) {
             Text(title, fontSize = 14.sp)
             Text(desc, fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -425,14 +431,14 @@ internal fun PptxStyleDialog(
                     .fillMaxWidth()
                     .verticalScroll(rememberScrollState())
                     .padding(18.dp),
-                verticalArrangement = Arrangement.spacedBy(10.dp)
+                verticalArrangement = Arrangement.spacedBy(UI_SPACE_CARD)
             ) {
                 // 标题栏
                 Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(bottom = 2.dp)) {
                     Icon(Icons.Default.Palette, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(22.dp))
                     Spacer(Modifier.width(8.dp))
                     Text("自定义样式（CSS）", fontWeight = FontWeight.Bold, fontSize = 16.sp, modifier = Modifier.weight(1f))
-                    IconButton(onClick = onDismiss, modifier = Modifier.size(30.dp)) {
+                    IconButton(onClick = onDismiss, modifier = Modifier.size(UI_TOUCH_TARGET)) {
                         Icon(Icons.Filled.Close, "关闭", Modifier.size(18.dp))
                     }
                 }
@@ -527,7 +533,7 @@ internal fun CompositionSelector(
     Surface(
         color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f),
         shape = UI_CARD_RADIUS,
-        modifier = Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 4.dp)
+        modifier = Modifier.fillMaxWidth().padding(horizontal = UI_SPACE_CARD, vertical = 4.dp)
     ) {
         Column(Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 6.dp)) {
             // 顶部行：版式标题 + 右侧「全部应用」（预览区有空间，各轴选项直接展开）

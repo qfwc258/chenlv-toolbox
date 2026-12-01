@@ -1,5 +1,9 @@
 package com.wb.mdgw.notes
 
+import com.wb.mdgw.UI_RADIUS_SM
+import com.wb.mdgw.UI_RADIUS_MD
+import com.wb.mdgw.UI_RADIUS_LG
+
 import android.annotation.SuppressLint
 import android.graphics.Color
 import android.webkit.JavascriptInterface
@@ -166,7 +170,7 @@ fun RichTextToolbar(
     )
     Row(
         modifier.fillMaxWidth().horizontalScroll(rememberScrollState())
-            .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.4f), RoundedCornerShape(8.dp))
+            .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.4f), UI_RADIUS_MD)
             .padding(horizontal = 4.dp, vertical = 2.dp)
     ) {
         tools.forEach { (label, spec) ->

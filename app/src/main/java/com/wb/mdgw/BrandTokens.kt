@@ -47,6 +47,42 @@ object BrandTokens {
     const val TYPE_BADGE_SP = 10
 
     // ----------------------------------------------------------------
+    // 语义化 TextStyle：字号 / 行高 / 字重 / 字距 一次配齐（APP UI 设计规范）
+    // 字号沿用上面 6 档不动；行高按 1.3~1.5 倍、字距 0.2~0.5sp，正文克制、标题突出。
+    // 调用方只需 `style = BrandTokens.BODY_STYLE`，不再逐个堆 fontSize/lineHeight。
+    // ----------------------------------------------------------------
+    /** 页标题 20 / 行高 28 / SemiBold / 字距 0.5 */
+    val TITLE_STYLE = TextStyle(
+        fontSize = TYPE_TITLE_SP.sp, lineHeight = 28.sp,
+        fontWeight = FontWeight.SemiBold, letterSpacing = 0.5.sp
+    )
+    /** 章节标题 16 / 行高 24 / SemiBold / 字距 0.3 */
+    val SECTION_STYLE = TextStyle(
+        fontSize = TYPE_SECTION_SP.sp, lineHeight = 24.sp,
+        fontWeight = FontWeight.SemiBold, letterSpacing = 0.3.sp
+    )
+    /** 正文 14 / 行高 20 / Normal / 字距 0.2 */
+    val BODY_STYLE = TextStyle(
+        fontSize = TYPE_BODY_SP.sp, lineHeight = 20.sp,
+        fontWeight = FontWeight.Normal, letterSpacing = 0.2.sp
+    )
+    /** 字段标签 13 / 行高 18 / Normal / 字距 0.2 */
+    val LABEL_STYLE = TextStyle(
+        fontSize = TYPE_LABEL_SP.sp, lineHeight = 18.sp,
+        fontWeight = FontWeight.Normal, letterSpacing = 0.2.sp
+    )
+    /** 辅助说明 11 / 行高 16 / Normal / 字距 0.2 */
+    val AUX_STYLE = TextStyle(
+        fontSize = TYPE_AUX_SP.sp, lineHeight = 16.sp,
+        fontWeight = FontWeight.Normal, letterSpacing = 0.2.sp
+    )
+    /** 角标 10 / 行高 14 / Normal / 字距 0.1 */
+    val BADGE_STYLE = TextStyle(
+        fontSize = TYPE_BADGE_SP.sp, lineHeight = 14.sp,
+        fontWeight = FontWeight.Normal, letterSpacing = 0.1.sp
+    )
+
+    // ----------------------------------------------------------------
     // 颜色：语义色（与 MaterialTheme.colorScheme 互补，针对品牌场景）
     // ----------------------------------------------------------------
 

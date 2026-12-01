@@ -1,5 +1,9 @@
 package com.wb.mdgw.elementdoc
 
+import com.wb.mdgw.UI_RADIUS_SM
+import com.wb.mdgw.UI_RADIUS_MD
+import com.wb.mdgw.UI_RADIUS_LG
+
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
@@ -178,7 +182,7 @@ private fun DomainList(onSelect: (String) -> Unit, context: android.content.Cont
         }
         item {
             Card(
-                shape = RoundedCornerShape(12.dp),
+                shape = UI_RADIUS_MD,
                 modifier = Modifier.fillMaxWidth().clickable { onSelect("popular") },
                 colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primaryContainer)
             ) {
@@ -194,7 +198,7 @@ private fun DomainList(onSelect: (String) -> Unit, context: android.content.Cont
             }
         }
         items(domains) { d ->
-            Card(shape = RoundedCornerShape(12.dp), modifier = Modifier.fillMaxWidth().clickable { onSelect(d.id) }) {
+            Card(shape = UI_RADIUS_MD, modifier = Modifier.fillMaxWidth().clickable { onSelect(d.id) }) {
                 Row(Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
                     Icon(Icons.Default.Gavel, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
                     Spacer(Modifier.size(12.dp))
@@ -235,7 +239,7 @@ private fun TemplateList(
                     color = MaterialTheme.colorScheme.primary, modifier = Modifier.padding(top = 8.dp, start = 4.dp))
             }
             items(group.templates) { t ->
-                Card(shape = RoundedCornerShape(12.dp), modifier = Modifier.fillMaxWidth().clickable { onSelect(t) }) {
+                Card(shape = UI_RADIUS_MD, modifier = Modifier.fillMaxWidth().clickable { onSelect(t) }) {
                     Row(Modifier.padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
                         Column(Modifier.weight(1f)) {
                             Text(t.displayName, fontSize = 13.sp, fontWeight = FontWeight.Medium)

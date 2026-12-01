@@ -200,7 +200,7 @@ fun MdEditorPane(
                 modifier = Modifier
                     .fillMaxSize()
                     .verticalScroll(rememberScrollState())
-                    .padding(horizontal = 12.dp, vertical = 10.dp),
+                    .padding(horizontal = 12.dp, vertical = UI_SPACE_CARD),
                 textStyle = TextStyle(
                     fontFamily = FontFamily.Monospace,
                     fontSize = fontSize.sp,
@@ -234,7 +234,7 @@ fun MdEditorPane(
                                 fontSize = 12.sp, lineHeight = 18.sp, textAlign = TextAlign.Center,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.75f)
                             )
-                            Spacer(Modifier.height(14.dp))
+                            Spacer(Modifier.height(UI_SPACE_MD))
                             Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                                 MarkdownSnippets.HINT_SNIPPETS.forEach { s ->
                                     Surface(

@@ -1,5 +1,9 @@
 package com.wb.mdgw.ftp
 
+import com.wb.mdgw.UI_SPACE_MD
+
+import com.wb.mdgw.UI_SPACE_CARD
+
 import android.content.ClipData
 import com.wb.mdgw.UI_RADIUS_SM
 import android.content.ClipboardManager
@@ -160,8 +164,8 @@ fun FtpScreen(onBack: () -> Unit) {
                 .fillMaxSize()
                 .padding(pad)
                 .verticalScroll(rememberScrollState())
-                .padding(14.dp),                     // P1：与 SimpleScreenFrame 默认 14dp 对齐
-            verticalArrangement = Arrangement.spacedBy(10.dp)
+                .padding(UI_SPACE_MD),                     // P1：与 SimpleScreenFrame 默认 14dp 对齐
+            verticalArrangement = Arrangement.spacedBy(UI_SPACE_CARD)
         ) {
             // ---------- 状态 + 开关：紧凑横条（不再垂直居中占用整张卡片） ----------
             Card(
@@ -171,7 +175,7 @@ fun FtpScreen(onBack: () -> Unit) {
                 )
             ) {
                 Row(
-                    Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 12.dp),
+                    Modifier.fillMaxWidth().padding(horizontal = UI_SPACE_MD, vertical = 12.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     // 状态点：8x8dp 朱砂红 / 灰
@@ -184,7 +188,7 @@ fun FtpScreen(onBack: () -> Unit) {
                                 CircleShape
                             )
                     )
-                    Spacer(Modifier.width(10.dp))
+                    Spacer(Modifier.width(UI_SPACE_CARD))
                     Column(Modifier.weight(1f)) {
                         Text(
                             if (running) "运行中" else "已停止",
@@ -233,7 +237,7 @@ fun FtpScreen(onBack: () -> Unit) {
                     containerColor = com.wb.mdgw.BrandTokens.BrandParchment
                 )
             ) {
-                Column(Modifier.fillMaxWidth().padding(14.dp)) {
+                Column(Modifier.fillMaxWidth().padding(UI_SPACE_MD)) {
                     Text(
                         "连接设置",
                         fontFamily = FontFamily.Serif,
@@ -290,7 +294,7 @@ fun FtpScreen(onBack: () -> Unit) {
                     containerColor = com.wb.mdgw.BrandTokens.BrandParchment
                 )
             ) {
-                Column(Modifier.fillMaxWidth().padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Column(Modifier.fillMaxWidth().padding(UI_SPACE_MD), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     Text(
                         "使用说明",
                         fontFamily = FontFamily.Serif,
@@ -344,7 +348,7 @@ private fun QuickDir(label: String, path: String, running: Boolean, onClick: (St
     OutlinedButton(
         onClick = { onClick(path) },
         enabled = !running,
-        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 0.dp)
+        contentPadding = PaddingValues(horizontal = UI_SPACE_CARD, vertical = 0.dp)
     ) {
         Text(label, fontSize = 12.sp, maxLines = 1)
     }

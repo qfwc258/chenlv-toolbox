@@ -1,5 +1,11 @@
 package com.wb.mdgw.docgen
 
+import com.wb.mdgw.UI_TOUCH_TARGET
+
+import com.wb.mdgw.UI_SPACE_MD
+
+import com.wb.mdgw.UI_SPACE_CARD
+
 import android.content.Intent
 import android.net.Uri
 import android.provider.Settings
@@ -764,7 +770,7 @@ fun DocGenScreen(onBack: () -> Unit) {
                     shape = UI_RADIUS_LG,
                     colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant)
                 ) {
-                    Column(Modifier.padding(horizontal = 10.dp, vertical = 5.dp)) {
+                    Column(Modifier.padding(horizontal = UI_SPACE_CARD, vertical = 5.dp)) {
                         // 折叠状态条压成一行：图标 + 标题 + 状态 + 扫描 + 展开
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             Icon(
@@ -827,7 +833,7 @@ fun DocGenScreen(onBack: () -> Unit) {
                                 )
 
                                 if (!hasAccess) {
-                                    Spacer(Modifier.height(10.dp))
+                                    Spacer(Modifier.height(UI_SPACE_CARD))
                                     Button(onClick = { requestStorageAccess() }, modifier = Modifier.fillMaxWidth()) {
                                         Icon(Icons.Default.Folder, contentDescription = null, modifier = Modifier.size(18.dp))
                                         Spacer(Modifier.size(6.dp))
@@ -899,7 +905,7 @@ fun DocGenScreen(onBack: () -> Unit) {
             // ---------- 类型（原「案件类型 + 文书类型」合并，只能择一） ----------
             item {
                 Card(shape = UI_RADIUS_LG, modifier = Modifier.fillMaxWidth()) {
-                    Column(Modifier.padding(horizontal = 10.dp, vertical = 6.dp)) {
+                    Column(Modifier.padding(horizontal = UI_SPACE_CARD, vertical = 6.dp)) {
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             Text("类型", fontWeight = FontWeight.SemiBold, fontSize = 13.sp, modifier = Modifier.weight(1f))
                             TextButton(
@@ -938,7 +944,7 @@ fun DocGenScreen(onBack: () -> Unit) {
             // ---------- 主要字段（工具条 + 分组字段合并为一个卡片） ----------
             item {
                 Card(shape = UI_RADIUS_LG, modifier = Modifier.fillMaxWidth()) {
-                    Column(Modifier.padding(horizontal = 10.dp, vertical = 6.dp)) {
+                    Column(Modifier.padding(horizontal = UI_SPACE_CARD, vertical = 6.dp)) {
                         // 标题行
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             Text("主要字段", fontWeight = FontWeight.SemiBold, fontSize = 14.sp, modifier = Modifier.weight(1f))
@@ -1063,7 +1069,7 @@ fun DocGenScreen(onBack: () -> Unit) {
                                     "未扫到模板占位符：请确认 /sdcard/pylaw/mb 目录已放入 ${selectedType} 号 Word 模板（.docx），" +
                                         "且模板正文含字母占位符。放好后点右侧「重建」重试。",
                                     fontSize = 11.sp, color = MaterialTheme.colorScheme.onErrorContainer,
-                                    modifier = Modifier.padding(10.dp)
+                                    modifier = Modifier.padding(UI_SPACE_CARD)
                                 )
                             }
                         }
@@ -1239,7 +1245,7 @@ fun DocGenScreen(onBack: () -> Unit) {
                                 Text("添加办案过程分组")
                             }
                         }
-                        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        Row(horizontalArrangement = Arrangement.spacedBy(UI_SPACE_CARD)) {
                             OutlinedButton(
                                 onClick = { newGroupAfter = null; showNewGroup = true },
                                 modifier = Modifier.weight(1f),
@@ -1509,7 +1515,7 @@ fun DocGenScreen(onBack: () -> Unit) {
                     // 成功文件逐份列出，可直接打开核对内容（律师生成后第一需求）
                     val succeeded = out.results.filter { it.success }
                     if (succeeded.isNotEmpty()) {
-                        Spacer(Modifier.height(10.dp))
+                        Spacer(Modifier.height(UI_SPACE_CARD))
                         Text("点击文件名可直接打开核对：", fontSize = 12.sp, fontWeight = FontWeight.Medium)
                         succeeded.forEach { r ->
                             TextButton(
@@ -1630,7 +1636,7 @@ private fun TypeChip(
         border = if (selected) null else BorderStroke(1.dp, MaterialTheme.colorScheme.outline)
     ) {
         Row(
-            modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
+            modifier = Modifier.padding(horizontal = UI_SPACE_CARD, vertical = 4.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
             if (selected) {
@@ -1850,7 +1856,7 @@ private fun FieldRow(
         Box {
             IconButton(
                 onClick = { menuOpen = true },
-                modifier = Modifier.size(30.dp)
+                modifier = Modifier.size(UI_TOUCH_TARGET)
             ) {
                 Icon(
                     Icons.Default.MoreVert,
@@ -1919,7 +1925,7 @@ private fun FieldInput(line: RuleLine, onChange: (String) -> Unit, isAiFilled: B
                 )
                 if (isAiFilled) {
                     Spacer(Modifier.width(4.dp))
-                    Surface(shape = RoundedCornerShape(8.dp), color = BrandTokens.BrandRed.copy(alpha = 0.12f)) {
+                    Surface(shape = UI_RADIUS_MD, color = BrandTokens.BrandRed.copy(alpha = 0.12f)) {
                         Text("AI", fontSize = BrandTokens.TYPE_BADGE_SP.sp, color = BrandTokens.BrandRed,
                             modifier = Modifier.padding(horizontal = 4.dp))
                     }
@@ -1952,7 +1958,7 @@ private fun ProcessGroupCard(
         border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
         modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp)
     ) {
-        Column(Modifier.padding(10.dp)) {
+        Column(Modifier.padding(UI_SPACE_CARD)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(
                     "过程 $number",
@@ -2024,7 +2030,7 @@ private fun MissingFieldButton(text: String, onClick: () -> Unit) {
         onClick = onClick,
         modifier = Modifier.fillMaxWidth().padding(vertical = 2.dp),
         shape = UI_RADIUS_MD,
-        contentPadding = androidx.compose.foundation.layout.PaddingValues(vertical = 14.dp)
+        contentPadding = androidx.compose.foundation.layout.PaddingValues(vertical = UI_SPACE_MD)
     ) { Text(text, fontSize = 12.sp) }
 }
 
@@ -2225,7 +2231,7 @@ private fun AddFieldDialog(
                             Text("标准字段（按分类）",
                                 fontWeight = FontWeight.SemiBold, fontSize = 14.sp,
                                 color = MaterialTheme.colorScheme.primary,
-                                modifier = Modifier.padding(top = 10.dp, bottom = 2.dp))
+                                modifier = Modifier.padding(top = UI_SPACE_CARD, bottom = 2.dp))
                         }
                         groups.forEach { g ->
                             item(key = "gh-" + g.title) {

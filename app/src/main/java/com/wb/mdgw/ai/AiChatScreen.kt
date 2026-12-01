@@ -1,5 +1,13 @@
 package com.wb.mdgw.ai
 
+import com.wb.mdgw.UI_SPACE_MD
+
+import com.wb.mdgw.UI_SPACE_CARD
+
+import com.wb.mdgw.UI_RADIUS_SM
+import com.wb.mdgw.UI_RADIUS_MD
+import com.wb.mdgw.UI_RADIUS_LG
+
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
@@ -290,7 +298,7 @@ fun AiChatScreen(onBack: () -> Unit) {
                                     )
                                     Box(
                                         Modifier.size(width = 22.dp, height = 2.dp)
-                                            .background(if (selected) BrandTokens.BrandRed else Color.Transparent, RoundedCornerShape(8.dp))
+                                            .background(if (selected) BrandTokens.BrandRed else Color.Transparent, UI_RADIUS_MD)
                                     )
                                 }
                             }
@@ -347,9 +355,9 @@ fun AiChatScreen(onBack: () -> Unit) {
                         Card(
                             colors = CardDefaults.cardColors(containerColor = Color(0xFFFDECEA)),
                             modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 2.dp),
-                            shape = RoundedCornerShape(12.dp)
+                            shape = UI_RADIUS_MD
                         ) {
-                            Row(Modifier.padding(10.dp), verticalAlignment = Alignment.CenterVertically) {
+                            Row(Modifier.padding(UI_SPACE_CARD), verticalAlignment = Alignment.CenterVertically) {
                                 Text(errorMsg!!, fontSize = 12.sp, color = Color(0xFFB03A2E), modifier = Modifier.weight(1f))
                                 IconButton(onClick = { errorMsg = null }) { Icon(Icons.Default.Close, contentDescription = "关闭") }
                             }
@@ -443,7 +451,7 @@ fun AiChatScreen(onBack: () -> Unit) {
                             verticalAlignment = Alignment.Bottom
                         ) {
                             Surface(
-                                shape = RoundedCornerShape(20.dp),
+                                shape = UI_RADIUS_LG,
                                 color = Color(0xFFF4F4F5),
                                 modifier = Modifier.weight(1f)
                             ) {
@@ -547,7 +555,7 @@ fun AiChatScreen(onBack: () -> Unit) {
                                 scenario = ""
                                 AiSettingsStore.saveScenario(context, "")
                                 showSpecialistPicker = false
-                            }.padding(vertical = 10.dp),
+                            }.padding(vertical = UI_SPACE_CARD),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             Column(Modifier.weight(1f)) {
@@ -677,7 +685,7 @@ private fun buildSystemPrompt(specialist: AiSpecialist, scenario: String): Strin
 @Composable
 private fun ToolChip(text: String, selected: Boolean, onClick: () -> Unit) {
     Surface(
-        shape = RoundedCornerShape(16.dp),
+        shape = UI_RADIUS_LG,
         color = if (selected) BrandTokens.BrandParchment else Color(0xFFF4F4F5),
         modifier = Modifier.clickable(onClick = onClick)
     ) {
@@ -700,7 +708,7 @@ private fun WelcomeBlock(specialist: AiSpecialist, onPick: (String) -> Unit, onP
                 Icon(Icons.Default.Gavel, contentDescription = null, tint = BrandTokens.BrandBronze, modifier = Modifier.size(28.dp))
             }
         }
-        Spacer(Modifier.height(14.dp))
+        Spacer(Modifier.height(UI_SPACE_MD))
         Text("AI 法律助手", fontSize = 20.sp, fontWeight = FontWeight.Bold, color = BrandTokens.BrandInk)
         Spacer(Modifier.height(6.dp))
         Text("当前专家：${specialist.shortTitle}", fontSize = 13.sp, color = BrandTokens.BrandBronze,
@@ -714,7 +722,7 @@ private fun WelcomeBlock(specialist: AiSpecialist, onPick: (String) -> Unit, onP
             "起草一份民间借贷起诉状",
             "工伤认定需要哪些证据"
         ).forEach { q ->
-            Surface(shape = RoundedCornerShape(16.dp), color = Color(0xFFF7F7F8),
+            Surface(shape = UI_RADIUS_LG, color = Color(0xFFF7F7F8),
                 modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp).clickable { onPick(q) }) {
                 Row(Modifier.padding(horizontal = 16.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
                     Text(q, fontSize = 13.sp, color = BrandTokens.BrandInk, modifier = Modifier.weight(1f))
@@ -804,10 +812,10 @@ private fun ChatMessage(
                             contentDescription = null, modifier = Modifier.size(15.dp), tint = BrandTokens.BrandBronze)
                     }
                     if (expandedReasoning) {
-                        Surface(shape = RoundedCornerShape(8.dp), color = Color(0xFFFAF9F7),
+                        Surface(shape = UI_RADIUS_MD, color = Color(0xFFFAF9F7),
                             modifier = Modifier.fillMaxWidth().padding(top = 6.dp)) {
                             Text(turn.reasoning, fontSize = 12.sp, color = Color(0xFF7A7A7A),
-                                modifier = Modifier.padding(10.dp), lineHeight = 18.sp)
+                                modifier = Modifier.padding(UI_SPACE_CARD), lineHeight = 18.sp)
                         }
                     }
                     Spacer(Modifier.height(4.dp))
@@ -839,9 +847,9 @@ private fun StreamingMessage(content: String, reasoning: String, expanded: Boole
                         contentDescription = null, modifier = Modifier.size(16.dp), tint = BrandTokens.BrandBronze)
                 }
                 if (expanded) {
-                    Surface(shape = RoundedCornerShape(8.dp), color = Color(0xFFF7F7F8),
+                    Surface(shape = UI_RADIUS_MD, color = Color(0xFFF7F7F8),
                         modifier = Modifier.fillMaxWidth().padding(top = 6.dp)) {
-                        Text(reasoning, fontSize = 12.sp, color = Color(0xFF777777), modifier = Modifier.padding(10.dp))
+                        Text(reasoning, fontSize = 12.sp, color = Color(0xFF777777), modifier = Modifier.padding(UI_SPACE_CARD))
                     }
                 }
                 Spacer(Modifier.height(6.dp))

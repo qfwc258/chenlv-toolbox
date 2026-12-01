@@ -448,7 +448,7 @@ fun PdfScreen(initialUri: Uri? = null, snackbar: SnackbarHostState) {
                         fontWeight = FontWeight.Medium,
                         color = MaterialTheme.colorScheme.onSurface
                     )
-                    Spacer(Modifier.height(14.dp))
+                    Spacer(Modifier.height(UI_SPACE_MD))
                     if ((tab == PdfTab.SPLIT || tab == PdfTab.MERGE) && totalPages > 0) {
                         LinearProgressIndicator(
                             progress = { progress.coerceIn(0f, 1f) },
@@ -533,7 +533,7 @@ fun PdfScreen(initialUri: Uri? = null, snackbar: SnackbarHostState) {
             .fillMaxSize()
             .verticalScroll(rememberScrollState())
             .padding(12.dp),
-        verticalArrangement = Arrangement.spacedBy(10.dp)
+        verticalArrangement = Arrangement.spacedBy(UI_SPACE_CARD)
     ) {
         // ---------- 功能页签 ----------
         SegmentedTabs(
@@ -552,7 +552,7 @@ fun PdfScreen(initialUri: Uri? = null, snackbar: SnackbarHostState) {
         if (tab == PdfTab.MERGE) {
             // 合并：独立多选
             ElevatedCard(shape = UI_RADIUS_LG) {
-                Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Column(Modifier.padding(UI_SPACE_MD), verticalArrangement = Arrangement.spacedBy(UI_SPACE_CARD)) {
                     StepTitle(1, "选择多个 PDF 文件")
                     Text(
                         "按选取顺序依次合并为一份；可先在文件管理器中长按多选。",
@@ -589,7 +589,7 @@ fun PdfScreen(initialUri: Uri? = null, snackbar: SnackbarHostState) {
             }
         } else {
         ElevatedCard(shape = UI_RADIUS_LG) {
-            Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Column(Modifier.padding(UI_SPACE_MD), verticalArrangement = Arrangement.spacedBy(UI_SPACE_CARD)) {
                 StepTitle(1, "选择 PDF 文件")
                 Button(
                     onClick = { pdfPicker.launch(arrayOf("application/pdf")) },
@@ -609,7 +609,7 @@ fun PdfScreen(initialUri: Uri? = null, snackbar: SnackbarHostState) {
                     ) {
                         Row(Modifier.padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
                             Icon(Icons.Default.PictureAsPdf, contentDescription = null, modifier = Modifier.size(20.dp), tint = MaterialTheme.colorScheme.primary)
-                            Spacer(Modifier.width(10.dp))
+                            Spacer(Modifier.width(UI_SPACE_CARD))
                             Column(Modifier.weight(1f)) {
                                 Text(fileName, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
                                 val kb = (pdfBytes?.size ?: 0) / 1024
@@ -683,7 +683,7 @@ fun PdfScreen(initialUri: Uri? = null, snackbar: SnackbarHostState) {
         // ---------- 加页码结果 ----------
         if (tab == PdfTab.PAGE_NUM && stage == PdfStage.DONE) {
             ElevatedCard(shape = UI_RADIUS_LG) {
-                Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Column(Modifier.padding(UI_SPACE_MD), verticalArrangement = Arrangement.spacedBy(UI_SPACE_CARD)) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Icon(Icons.Default.CheckCircle, contentDescription = null, tint = BrandTokens.StatusSuccess)
                         Spacer(Modifier.width(8.dp))
@@ -691,9 +691,9 @@ fun PdfScreen(initialUri: Uri? = null, snackbar: SnackbarHostState) {
                     }
                     Text(outName, fontWeight = FontWeight.Medium)
                     Surface(color = MaterialTheme.colorScheme.surfaceVariant, shape = UI_RADIUS_MD, modifier = Modifier.fillMaxWidth()) {
-                        Text("保存位置：$savedPath", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(10.dp))
+                        Text("保存位置：$savedPath", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(UI_SPACE_CARD))
                     }
-                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Row(horizontalArrangement = Arrangement.spacedBy(UI_SPACE_CARD)) {
                         OutlinedButton(onClick = { shareResult(open = true) }, modifier = Modifier.weight(1f).height(UI_PRIMARY_BUTTON_HEIGHT), shape = UI_BTN_RADIUS) {
                             Icon(Icons.AutoMirrored.Filled.OpenInNew, contentDescription = null, modifier = Modifier.size(20.dp))
                             Spacer(Modifier.width(6.dp))
@@ -712,7 +712,7 @@ fun PdfScreen(initialUri: Uri? = null, snackbar: SnackbarHostState) {
         // ---------- 合并结果 ----------
         if (tab == PdfTab.MERGE && stage == PdfStage.DONE && savedFile != null) {
             ElevatedCard(shape = UI_RADIUS_LG) {
-                Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Column(Modifier.padding(UI_SPACE_MD), verticalArrangement = Arrangement.spacedBy(UI_SPACE_CARD)) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Icon(Icons.Default.CheckCircle, contentDescription = null, tint = BrandTokens.StatusSuccess)
                         Spacer(Modifier.width(8.dp))
@@ -720,9 +720,9 @@ fun PdfScreen(initialUri: Uri? = null, snackbar: SnackbarHostState) {
                     }
                     Text(outName, fontWeight = FontWeight.Medium)
                     Surface(color = MaterialTheme.colorScheme.surfaceVariant, shape = UI_RADIUS_MD, modifier = Modifier.fillMaxWidth()) {
-                        Text("保存位置：$savedPath", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(10.dp))
+                        Text("保存位置：$savedPath", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(UI_SPACE_CARD))
                     }
-                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Row(horizontalArrangement = Arrangement.spacedBy(UI_SPACE_CARD)) {
                         OutlinedButton(onClick = { shareResult(open = true) }, modifier = Modifier.weight(1f).height(UI_PRIMARY_BUTTON_HEIGHT), shape = UI_BTN_RADIUS) {
                             Icon(Icons.AutoMirrored.Filled.OpenInNew, contentDescription = null, modifier = Modifier.size(20.dp))
                             Spacer(Modifier.width(6.dp))
@@ -741,7 +741,7 @@ fun PdfScreen(initialUri: Uri? = null, snackbar: SnackbarHostState) {
         // ---------- 拆分结果 ----------
         if (tab == PdfTab.SPLIT && splitResults.isNotEmpty()) {
             ElevatedCard(shape = UI_RADIUS_LG) {
-                Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Column(Modifier.padding(UI_SPACE_MD), verticalArrangement = Arrangement.spacedBy(UI_SPACE_CARD)) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Icon(Icons.Default.CheckCircle, contentDescription = null, tint = BrandTokens.StatusSuccess)
                         Spacer(Modifier.width(8.dp))
@@ -760,7 +760,7 @@ fun PdfScreen(initialUri: Uri? = null, snackbar: SnackbarHostState) {
                                 }
                         ) {
                             Row(
-                                Modifier.padding(10.dp),
+                                Modifier.padding(UI_SPACE_CARD),
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
                                 PdfThumb(
@@ -768,7 +768,7 @@ fun PdfScreen(initialUri: Uri? = null, snackbar: SnackbarHostState) {
                                     modifier = Modifier.size(width = 34.dp, height = 46.dp)
                                         .clip(UI_RADIUS_MD).background(MaterialTheme.colorScheme.surface)
                                 )
-                                Spacer(Modifier.width(10.dp))
+                                Spacer(Modifier.width(UI_SPACE_CARD))
                                 Column(Modifier.weight(1f)) {
                                     Text(name, fontSize = 14.sp, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
                                     Text(sf.displayPath, fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -778,7 +778,7 @@ fun PdfScreen(initialUri: Uri? = null, snackbar: SnackbarHostState) {
                             }
                         }
                     }
-                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Row(horizontalArrangement = Arrangement.spacedBy(UI_SPACE_CARD)) {
                         OutlinedButton(
                             onClick = {
                                 runCatching {
@@ -846,7 +846,7 @@ private fun PageNumberSection(
     onProcess: () -> Unit, busy: Boolean
 ) {
     ElevatedCard(shape = UI_RADIUS_LG) {
-        Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        Column(Modifier.padding(UI_SPACE_MD), verticalArrangement = Arrangement.spacedBy(UI_SPACE_CARD)) {
             StepTitle(2, "页码设置")
             Text("页码位置", fontWeight = FontWeight.Medium)
             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
@@ -876,7 +876,7 @@ private fun PageNumberSection(
                 value = prefix, onValueChange = onPrefix,
                 label = { Text("前缀（可选，如「第」）") }, singleLine = true, modifier = Modifier.fillMaxWidth()
             )
-            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            Row(horizontalArrangement = Arrangement.spacedBy(UI_SPACE_CARD)) {
                 OutlinedTextField(
                     value = startPage, onValueChange = { onStartPage(it.filter { c -> c.isDigit() }) },
                     label = { Text("起始页码") }, singleLine = true,
@@ -921,7 +921,7 @@ private fun PageNumberSection(
     ) {
         if (busy) {
             CircularProgressIndicator(modifier = Modifier.size(20.dp), strokeWidth = 2.dp, color = MaterialTheme.colorScheme.onPrimary)
-            Spacer(Modifier.width(10.dp))
+            Spacer(Modifier.width(UI_SPACE_CARD))
             Text("处理中…")
         } else {
             Icon(Icons.AutoMirrored.Filled.Subject, contentDescription = null, modifier = Modifier.size(20.dp))
@@ -1016,7 +1016,7 @@ private fun SplitSection(
     }
 
     ElevatedCard(shape = UI_RADIUS_LG) {
-        Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        Column(Modifier.padding(UI_SPACE_MD), verticalArrangement = Arrangement.spacedBy(UI_SPACE_CARD)) {
             StepTitle(2, "页号规则")
             Text(
                 "用英文逗号分隔多段：单页写「1」，区间写「2-3」。例如 1,2-3,4-15,16-18,19",
@@ -1047,7 +1047,7 @@ private fun SplitSection(
 
     if (segments.isNotEmpty()) {
         ElevatedCard(shape = UI_RADIUS_LG) {
-            Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Column(Modifier.padding(UI_SPACE_MD), verticalArrangement = Arrangement.spacedBy(UI_SPACE_CARD)) {
                 StepTitle(3, "自定义名称")
                 Text(
                     "每段对应一份产物，文件名自动加「证据N-」前缀；留空则仅用「证据N」。",
@@ -1080,7 +1080,7 @@ private fun SplitSection(
 
         // 可选：拆分后为每份产物加页码
         ElevatedCard(shape = UI_RADIUS_LG) {
-            Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Column(Modifier.padding(UI_SPACE_MD), verticalArrangement = Arrangement.spacedBy(UI_SPACE_CARD)) {
                 StepTitle(4, "加页码（可选）")
                 Row(
                     modifier = Modifier.fillMaxWidth().clickable { onAddPageNum(!addPageNum) },
@@ -1126,7 +1126,7 @@ private fun SplitSection(
     ) {
         if (busy) {
             CircularProgressIndicator(modifier = Modifier.size(20.dp), strokeWidth = 2.dp, color = MaterialTheme.colorScheme.onPrimary)
-            Spacer(Modifier.width(10.dp))
+            Spacer(Modifier.width(UI_SPACE_CARD))
             Text("拆分中…")
         } else {
             Icon(Icons.Default.ContentCut, contentDescription = null, modifier = Modifier.size(20.dp))
@@ -1149,7 +1149,7 @@ private fun MergeSection(
     busy: Boolean
 ) {
     ElevatedCard(shape = UI_RADIUS_LG) {
-        Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        Column(Modifier.padding(UI_SPACE_MD), verticalArrangement = Arrangement.spacedBy(UI_SPACE_CARD)) {
             StepTitle(2, "合并选项")
             Row(
                 modifier = Modifier.fillMaxWidth().clickable { onAddPageNum(!addPageNum) },
@@ -1175,7 +1175,7 @@ private fun MergeSection(
     }
 
     Row(
-        horizontalArrangement = Arrangement.spacedBy(10.dp),
+        horizontalArrangement = Arrangement.spacedBy(UI_SPACE_CARD),
         modifier = Modifier.fillMaxWidth()
     ) {
         OutlinedButton(
@@ -1194,7 +1194,7 @@ private fun MergeSection(
         ) {
             if (busy) {
                 CircularProgressIndicator(modifier = Modifier.size(20.dp), strokeWidth = 2.dp, color = MaterialTheme.colorScheme.onPrimary)
-                Spacer(Modifier.width(10.dp))
+                Spacer(Modifier.width(UI_SPACE_CARD))
                 Text("合并中…")
             } else {
                 Icon(Icons.Default.MergeType, contentDescription = null, modifier = Modifier.size(20.dp))
@@ -1328,7 +1328,7 @@ private fun SealSection(
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
         // 步骤 2 选择印章图片
         ElevatedCard(shape = UI_RADIUS_LG) {
-            Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Column(Modifier.padding(UI_SPACE_MD), verticalArrangement = Arrangement.spacedBy(UI_SPACE_CARD)) {
                 StepTitle(2, "选择印章图片")
                 Text("请选择一张透明背景的 PNG 印章（带白底会遮挡文字）。", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 Button(
@@ -1358,7 +1358,7 @@ private fun SealSection(
 
         // 步骤 3 尺寸与透明度
         ElevatedCard(shape = UI_RADIUS_LG) {
-            Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Column(Modifier.padding(UI_SPACE_MD), verticalArrangement = Arrangement.spacedBy(UI_SPACE_CARD)) {
                 StepTitle(3, "印章尺寸与透明度")
                 Text("预设规格（直径/边长）", fontWeight = FontWeight.Medium)
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -1422,7 +1422,7 @@ private fun SealSection(
 
         // 步骤 4 预览与拖拽定位
         ElevatedCard(shape = UI_RADIUS_LG) {
-            Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Column(Modifier.padding(UI_SPACE_MD), verticalArrangement = Arrangement.spacedBy(UI_SPACE_CARD)) {
                 StepTitle(4, "预览与定位")
                 // 页码输入框：用独立 String 状态管理文本，避免「value 直接派生自 currentPage」
                 // 导致的二次编辑失效（输入被回退、光标错乱）。空输入不更新 currentPage，

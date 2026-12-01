@@ -1,5 +1,7 @@
 package com.wb.mdgw.calc
 
+import com.wb.mdgw.UI_SPACE_CARD
+
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -125,7 +127,7 @@ fun LprScreen() {
                     label = { Text("截止日", fontSize = 12.sp) }, placeholder = { Text("YYYY-MM-DD") },
                     modifier = Modifier.weight(1f), singleLine = true)
             }
-            Spacer(Modifier.height(10.dp))
+            Spacer(Modifier.height(UI_SPACE_CARD))
             Text("天数口径（计息天数 = 日期差 ${rawDays} 天 × 口径）", fontSize = 12.sp,
                 fontWeight = FontWeight.SemiBold)
             SegmentedButton3(

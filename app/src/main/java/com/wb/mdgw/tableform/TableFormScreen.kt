@@ -1,5 +1,11 @@
 package com.wb.mdgw.tableform
 
+import com.wb.mdgw.UI_TOUCH_TARGET
+
+import com.wb.mdgw.UI_SPACE_MD
+
+import com.wb.mdgw.UI_SPACE_CARD
+
 import android.content.Intent
 import android.net.Uri
 import android.widget.Toast
@@ -371,7 +377,7 @@ fun TableFormScreen(onBack: () -> Unit, showTopBar: Boolean = true) {
                 TfPhase.PICK -> {
                     val doc = parsed
                     if (doc != null) {
-                        LazyColumn(Modifier.fillMaxSize().padding(12.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                        LazyColumn(Modifier.fillMaxSize().padding(12.dp), verticalArrangement = Arrangement.spacedBy(UI_SPACE_CARD)) {
                             item {
                                 Text("检测到 ${doc.tables.size} 个表格，请选择要填报的表格：",
                                     fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(vertical = 4.dp))
@@ -395,7 +401,7 @@ fun TableFormScreen(onBack: () -> Unit, showTopBar: Boolean = true) {
                                 ) {
                                     Row(Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
                                         Icon(Icons.Default.GridView, null, tint = MaterialTheme.colorScheme.primary)
-                                        Spacer(Modifier.width(14.dp))
+                                        Spacer(Modifier.width(UI_SPACE_MD))
                                         Column(Modifier.weight(1f)) {
                                             Text("表格 ${i + 1}", fontWeight = FontWeight.SemiBold)
                                             Text("${t.rows.size} 行 × ${t.gridCols} 列 · 建议$modeCn" +
@@ -674,8 +680,8 @@ private fun FillArea(
     onParaChange: (Int, String) -> Unit
 ) {
     LazyColumn(
-        modifier = Modifier.fillMaxSize().padding(horizontal = 12.dp, vertical = 10.dp),
-        verticalArrangement = Arrangement.spacedBy(10.dp)
+        modifier = Modifier.fillMaxSize().padding(horizontal = 12.dp, vertical = UI_SPACE_CARD),
+        verticalArrangement = Arrangement.spacedBy(UI_SPACE_CARD)
     ) {
         // ============== B 级段落编辑区（表格外的文字） ==============
         if (paras.isNotEmpty()) {
@@ -757,12 +763,12 @@ private fun FillArea(
                             IconButton(
                                 onClick = { if (headerRow > 0) onHeader(headerRow - 1) },
                                 enabled = headerRow > 0,
-                                modifier = Modifier.size(34.dp)
+                                modifier = Modifier.size(UI_TOUCH_TARGET)
                             ) { Icon(Icons.Default.Remove, "上移", modifier = Modifier.size(18.dp)) }
                             IconButton(
                                 onClick = { if (headerRow < t.rows.size - 2) onHeader(headerRow + 1) },
                                 enabled = headerRow < t.rows.size - 2,
-                                modifier = Modifier.size(34.dp)
+                                modifier = Modifier.size(UI_TOUCH_TARGET)
                             ) { Icon(Icons.Default.Add, "下移", modifier = Modifier.size(18.dp)) }
                         }
                     }
@@ -786,10 +792,10 @@ private fun FillArea(
                                 if (t.seqLogicalCol != null)
                                     Text("序号自动", fontSize = 11.sp,
                                         color = MaterialTheme.colorScheme.onSurfaceVariant)
-                                IconButton(onClick = { onCopyCard(idx) }, modifier = Modifier.size(34.dp)) {
+                                IconButton(onClick = { onCopyCard(idx) }, modifier = Modifier.size(UI_TOUCH_TARGET)) {
                                     Icon(Icons.Default.ContentCopy, "复制", modifier = Modifier.size(17.dp))
                                 }
-                                IconButton(onClick = { onDeleteCard(idx) }, modifier = Modifier.size(34.dp)) {
+                                IconButton(onClick = { onDeleteCard(idx) }, modifier = Modifier.size(UI_TOUCH_TARGET)) {
                                     Icon(Icons.Default.DeleteOutline, "删除", modifier = Modifier.size(17.dp))
                                 }
                             }

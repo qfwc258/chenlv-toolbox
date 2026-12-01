@@ -1,5 +1,11 @@
 package com.wb.mdgw.elementdoc
 
+import com.wb.mdgw.UI_SPACE_CARD
+
+import com.wb.mdgw.UI_RADIUS_SM
+import com.wb.mdgw.UI_RADIUS_MD
+import com.wb.mdgw.UI_RADIUS_LG
+
 import android.content.Context
 import android.content.Intent
 import android.widget.Toast
@@ -378,8 +384,8 @@ fun ElementFillScreen(
         ) {
             // 案名 + 选项（紧凑布局：三个输入各占一行，开关合并一行，依据折叠）
             item {
-                Card(shape = RoundedCornerShape(12.dp), modifier = Modifier.fillMaxWidth()) {
-                    Column(Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Card(shape = UI_RADIUS_MD, modifier = Modifier.fillMaxWidth()) {
+                    Column(Modifier.padding(UI_SPACE_CARD), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                         OutlinedTextField(
                             value = caseName,
                             onValueChange = { caseName = it },
@@ -445,7 +451,7 @@ fun ElementFillScreen(
                     // 已隐藏：显示恢复条
                     Row(
                         modifier = Modifier.fillMaxWidth().clickable { toggleExcluded(row.id) }
-                            .background(Color(0xFFF0EAE0), RoundedCornerShape(8.dp)).padding(10.dp),
+                            .background(Color(0xFFF0EAE0), UI_RADIUS_MD).padding(UI_SPACE_CARD),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Icon(Icons.Default.VisibilityOff, contentDescription = null, modifier = Modifier.size(16.dp))
@@ -457,8 +463,8 @@ fun ElementFillScreen(
                     Row(
                         modifier = Modifier.fillMaxWidth()
                             .clickable { expandedAutoHidden = expandedAutoHidden + row.id }
-                            .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f), RoundedCornerShape(8.dp))
-                            .padding(10.dp),
+                            .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f), UI_RADIUS_MD)
+                            .padding(UI_SPACE_CARD),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Icon(Icons.Default.VisibilityOff, contentDescription = null, modifier = Modifier.size(16.dp))
@@ -472,8 +478,8 @@ fun ElementFillScreen(
                     when (row.kind) {
                         "notice" -> {
                             // 官方填表说明通常较长，默认折叠避免占满首屏，点击展开
-                            Card(shape = RoundedCornerShape(12.dp), modifier = Modifier.fillMaxWidth()) {
-                                Column(Modifier.padding(10.dp)) {
+                            Card(shape = UI_RADIUS_MD, modifier = Modifier.fillMaxWidth()) {
+                                Column(Modifier.padding(UI_SPACE_CARD)) {
                                     TextButton(
                                         onClick = { noticeExpanded = !noticeExpanded },
                                         contentPadding = PaddingValues(horizontal = 0.dp, vertical = 0.dp)
@@ -504,8 +510,8 @@ fun ElementFillScreen(
                             )
                         }
                         "grid" -> {
-                            Card(shape = RoundedCornerShape(12.dp), modifier = Modifier.fillMaxWidth()) {
-                                Column(Modifier.padding(10.dp)) {
+                            Card(shape = UI_RADIUS_MD, modifier = Modifier.fillMaxWidth()) {
+                                Column(Modifier.padding(UI_SPACE_CARD)) {
                                     Text("表格（${row.cells.size} 列）", fontSize = TypeScale.AUX, color = MaterialTheme.colorScheme.onSurfaceVariant)
                                     val cells = gridValues[row.id] ?: row.cells
                                     cells.forEachIndexed { ci, cell ->
@@ -535,7 +541,7 @@ fun ElementFillScreen(
                         }
                         else -> {
                             // field：标签 + 可勾选原文输入框
-                            Card(shape = RoundedCornerShape(12.dp), modifier = Modifier.fillMaxWidth()) {
+                            Card(shape = UI_RADIUS_MD, modifier = Modifier.fillMaxWidth()) {
                                 Column(Modifier.padding(12.dp)) {
                                     Row(verticalAlignment = Alignment.CenterVertically) {
                                         Text(row.label, fontSize = TypeScale.LABEL, fontWeight = androidx.compose.ui.text.font.FontWeight.Medium,
@@ -565,9 +571,9 @@ fun ElementFillScreen(
                                     val extras = extraRows.filter { it.sourceRowId == row.id }
                                     extras.forEach { ex ->
                                         Card(
-                                            shape = RoundedCornerShape(8.dp),
+                                            shape = UI_RADIUS_MD,
                                             modifier = Modifier.fillMaxWidth().padding(top = 8.dp)
-                                                .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.35f), RoundedCornerShape(8.dp))
+                                                .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.35f), UI_RADIUS_MD)
                                         ) {
                                             Column(Modifier.padding(8.dp)) {
                                                 Row(verticalAlignment = Alignment.CenterVertically) {
@@ -602,7 +608,7 @@ fun ElementFillScreen(
             // 附件表
             if (includeAttachments) {
                 itemsIndexed(template.attachments) { attIdx, att ->
-                    Card(shape = RoundedCornerShape(12.dp), modifier = Modifier.fillMaxWidth()) {
+                    Card(shape = UI_RADIUS_MD, modifier = Modifier.fillMaxWidth()) {
                         Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                             Text("附件：${att.title}", fontSize = TypeScale.LABEL, fontWeight = androidx.compose.ui.text.font.FontWeight.Bold)
                             val rows = attachmentRows[attIdx] ?: att.rows
@@ -643,7 +649,7 @@ fun ElementFillScreen(
 
             // 落款：排在正文之后、附件之前，与导出 Word 顺序一致；填完正文后一次性签署
             item {
-                Card(shape = RoundedCornerShape(12.dp), modifier = Modifier.fillMaxWidth()) {
+                Card(shape = UI_RADIUS_MD, modifier = Modifier.fillMaxWidth()) {
                     Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                         Text("落款", fontSize = TypeScale.LABEL, fontWeight = androidx.compose.ui.text.font.FontWeight.Bold)
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -769,7 +775,7 @@ private fun DraftsDialog(
                     itemsIndexed(drafts) { _, d ->
                         Card(
                             modifier = Modifier.fillMaxWidth().padding(vertical = 3.dp),
-                            shape = RoundedCornerShape(8.dp)
+                            shape = UI_RADIUS_MD
                         ) {
                             Row(
                                 Modifier.fillMaxWidth().padding(8.dp),
@@ -1103,7 +1109,7 @@ private fun WrapCheckboxText(text: String, onToggle: (Int) -> Unit) {
                         .size(20.dp)
                         .background(
                             if (seg == "☑") MaterialTheme.colorScheme.primaryContainer else Color(0xFFEDE7DE),
-                            RoundedCornerShape(8.dp)
+                            UI_RADIUS_MD
                         )
                         .clickable { onToggle(boxIdx) },
                     contentAlignment = Alignment.Center

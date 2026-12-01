@@ -1,5 +1,7 @@
 package com.wb.mdgw
 
+import com.wb.mdgw.UI_ELEVATION_MED
+
 import android.annotation.SuppressLint
 import android.content.Intent
 import android.net.Uri
@@ -1244,7 +1246,7 @@ private fun WordToolbar(
     canRedo: Boolean
 ) {
     Row(
-        Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 6.dp),
+        Modifier.fillMaxWidth().padding(horizontal = UI_SPACE_CARD, vertical = 6.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
         Surface(color = MaterialTheme.colorScheme.primaryContainer, shape = CircleShape, modifier = Modifier.size(36.dp)) {
@@ -1252,7 +1254,7 @@ private fun WordToolbar(
                 Icon(Icons.Default.Description, null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(20.dp))
             }
         }
-        Spacer(Modifier.width(10.dp))
+        Spacer(Modifier.width(UI_SPACE_CARD))
         Column(Modifier.padding(vertical = 2.dp)) {
             Text("WORD", fontWeight = FontWeight.Bold, fontSize = 14.sp, color = MaterialTheme.colorScheme.primary, letterSpacing = 1.sp)
             Text("Markdown 一键转公文", fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -1287,8 +1289,8 @@ private fun WordActionBar(
 ) {
     var menuOpen by remember { mutableStateOf(false) }
     Surface(
-        tonalElevation = 3.dp, shadowElevation = 6.dp, color = MaterialTheme.colorScheme.surface,
-        shape = UI_CARD_RADIUS, modifier = Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 8.dp)
+        tonalElevation = 3.dp, shadowElevation = UI_ELEVATION_MED, color = MaterialTheme.colorScheme.surface,
+        shape = UI_CARD_RADIUS, modifier = Modifier.fillMaxWidth().padding(horizontal = UI_SPACE_CARD, vertical = 8.dp)
     ) {
         Row(
             Modifier.fillMaxWidth().padding(vertical = 8.dp, horizontal = 4.dp),
@@ -1407,7 +1409,7 @@ private fun PaperPreview(
                     IconButton(onClick = onToggleSearch) {
                         Icon(Icons.Default.Search, "检索正文", tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(18.dp))
                     }
-                    IconButton(onClick = onCloseDoc, modifier = Modifier.size(34.dp)) {
+                    IconButton(onClick = onCloseDoc, modifier = Modifier.size(UI_TOUCH_TARGET)) {
                         Icon(Icons.Default.Close, "关闭文档", modifier = Modifier.size(18.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                 }
@@ -1428,7 +1430,7 @@ private fun PaperPreview(
                     Icon(Icons.Default.Info, null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(18.dp))
                     Spacer(Modifier.width(8.dp))
                     Text("本文含 ${fidelityNotes.joinToString("、")}，已按原样保留、暂不可直接编辑", fontSize = 12.sp, lineHeight = 17.sp, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.weight(1f))
-                    IconButton(onClick = onDismissFidelity, modifier = Modifier.size(30.dp)) {
+                    IconButton(onClick = onDismissFidelity, modifier = Modifier.size(UI_TOUCH_TARGET)) {
                         Icon(Icons.Default.Close, "关闭提示", tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(16.dp))
                     }
                 }
@@ -1617,7 +1619,7 @@ private fun SimpleTextFallback(
                 "WebView 渲染失败，已切换到简化文本预览（可点段落编辑）",
                 fontSize = 11.sp, lineHeight = 16.sp,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.padding(10.dp)
+                modifier = Modifier.padding(UI_SPACE_CARD)
             )
         }
         doc.blocks.forEachIndexed { idx, b ->
@@ -1632,7 +1634,7 @@ private fun SimpleTextFallback(
                         Text(
                             fullText.ifBlank { "（空段落）" },
                             fontSize = 14.sp, lineHeight = 22.sp,
-                            modifier = Modifier.padding(10.dp)
+                            modifier = Modifier.padding(UI_SPACE_CARD)
                         )
                     }
                 }

@@ -1,5 +1,7 @@
 package com.wb.mdgw
 
+import com.wb.mdgw.UI_TOUCH_TARGET
+
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
@@ -104,7 +106,7 @@ internal fun TemplateListDialog(
             Column(Modifier.fillMaxWidth()) {
                 if (templates.isEmpty()) {
                     Text("暂无模板。可从当前文档「存为模板」，或「新建空白」模板。", fontSize = 12.sp, lineHeight = 18.sp,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(vertical = 10.dp))
+                        color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(vertical = UI_SPACE_CARD))
                 } else {
                     LazyColumn(Modifier.height(260.dp).fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                         items(templates, key = { it.id }) { t ->
@@ -114,7 +116,7 @@ internal fun TemplateListDialog(
                                 shape = UI_RADIUS_MD,
                                 modifier = Modifier.fillMaxWidth()
                             ) {
-                                Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp)) {
+                                Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(horizontal = UI_SPACE_CARD, vertical = 8.dp)) {
                                     Column(Modifier.weight(1f)) {
                                         Text(t.name, fontWeight = FontWeight.Medium, fontSize = 14.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
                                         val previewLine = t.content.lineSequence().firstOrNull { it.isNotBlank() }
@@ -124,10 +126,10 @@ internal fun TemplateListDialog(
                                     Surface(color = MaterialTheme.colorScheme.primaryContainer, shape = UI_RADIUS_SM) {
                                         Text("." + t.ext, fontSize = 11.sp, color = MaterialTheme.colorScheme.primary, modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp))
                                     }
-                                    IconButton(onClick = { onEdit(t) }, modifier = Modifier.size(30.dp)) {
+                                    IconButton(onClick = { onEdit(t) }, modifier = Modifier.size(UI_TOUCH_TARGET)) {
                                         Icon(Icons.Default.Edit, "编辑模板", modifier = Modifier.size(16.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
                                     }
-                                    IconButton(onClick = { onDelete(t) }, modifier = Modifier.size(30.dp)) {
+                                    IconButton(onClick = { onDelete(t) }, modifier = Modifier.size(UI_TOUCH_TARGET)) {
                                         Icon(Icons.Default.Delete, "删除模板", modifier = Modifier.size(16.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
                                     }
                                 }
@@ -180,7 +182,7 @@ internal fun TemplateEditDialog(
                             shape = UI_RADIUS_MD,
                             modifier = Modifier.height(30.dp)
                         ) {
-                            Box(contentAlignment = Alignment.Center, modifier = Modifier.padding(horizontal = 14.dp)) {
+                            Box(contentAlignment = Alignment.Center, modifier = Modifier.padding(horizontal = UI_SPACE_MD)) {
                                 Text(".$e", fontSize = 12.sp, fontWeight = FontWeight.SemiBold,
                                     color = if (ext == e) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurfaceVariant)
                             }
@@ -294,10 +296,10 @@ internal fun InPlaceEditDialog(
         },
         text = {
             Column(Modifier.verticalScroll(rememberScrollState()).fillMaxWidth()) {
-                Surface(color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f), shape = UI_RADIUS_SM, modifier = Modifier.fillMaxWidth().padding(bottom = 10.dp)) {
-                    Text("整段内容：${runs.joinToString("") { it.text }}", fontSize = 11.sp, lineHeight = 16.sp, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(10.dp))
+                Surface(color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f), shape = UI_RADIUS_SM, modifier = Modifier.fillMaxWidth().padding(bottom = UI_SPACE_CARD)) {
+                    Text("整段内容：${runs.joinToString("") { it.text }}", fontSize = 11.sp, lineHeight = 16.sp, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(UI_SPACE_CARD))
                 }
-                Column(Modifier.fillMaxWidth().padding(bottom = 10.dp)) {
+                Column(Modifier.fillMaxWidth().padding(bottom = UI_SPACE_CARD)) {
                     Row(Modifier.fillMaxWidth().padding(top = 6.dp)) {
                         FmtChip("全局查找替换", false, onOpenFindReplace)
                     }
@@ -313,7 +315,7 @@ internal fun InPlaceEditDialog(
                             }
                         }
                         OutlinedTextField(value = groupTexts[gi], onValueChange = { newVal -> groupTexts = groupTexts.toMutableList().also { it[gi] = newVal } },
-                            modifier = Modifier.fillMaxWidth().padding(bottom = 10.dp), singleLine = false, shape = UI_RADIUS_MD, textStyle = TextStyle(fontSize = 14.sp))
+                            modifier = Modifier.fillMaxWidth().padding(bottom = UI_SPACE_CARD), singleLine = false, shape = UI_RADIUS_MD, textStyle = TextStyle(fontSize = 14.sp))
                     }
                 } else {
                     if (hasFormat) {
@@ -351,7 +353,7 @@ internal fun FindReplaceDialog(
         text = {
             Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState())) {
                 OutlinedTextField(value = findText, onValueChange = onFindChange,
-                    label = { Text("查找") }, singleLine = true, shape = UI_RADIUS_MD, modifier = Modifier.fillMaxWidth().padding(bottom = 10.dp))
+                    label = { Text("查找") }, singleLine = true, shape = UI_RADIUS_MD, modifier = Modifier.fillMaxWidth().padding(bottom = UI_SPACE_CARD))
                 OutlinedTextField(value = replaceText, onValueChange = onReplaceChange,
                     label = { Text("替换为") }, singleLine = true, shape = UI_RADIUS_MD, modifier = Modifier.fillMaxWidth())
                 Text("替换对全文生效（含表格），每个 run 内独立匹配。", fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(top = 8.dp))
@@ -389,7 +391,7 @@ internal fun FmtChip(text: String, active: Boolean, onClick: () -> Unit) {
         Text(
             text, fontSize = 12.sp, color = fg,
             fontWeight = if (active) FontWeight.SemiBold else FontWeight.Normal,
-            modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp)
+            modifier = Modifier.padding(horizontal = UI_SPACE_CARD, vertical = 5.dp)
         )
     }
 }

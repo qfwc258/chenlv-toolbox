@@ -1,5 +1,7 @@
 package com.wb.mdgw.law
 
+import com.wb.mdgw.UI_SPACE_CARD
+
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
@@ -263,7 +265,7 @@ fun LawSearchNewScreen(
                                     Modifier.fillMaxWidth().heightIn(max = 220.dp)
                                         .background(
                                             MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.3f),
-                                            RoundedCornerShape(8.dp)
+                                            UI_RADIUS_MD
                                         )
                                         .verticalScroll(rememberScrollState())
                                         .padding(4.dp),
@@ -276,7 +278,7 @@ fun LawSearchNewScreen(
                                                     if (directoryLaw == lawName)
                                                         MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.7f)
                                                     else Color.Transparent,
-                                                    RoundedCornerShape(8.dp)
+                                                    UI_RADIUS_MD
                                                 )
                                                 .clickable { directoryLaw = lawName }
                                                 .padding(horizontal = 8.dp, vertical = 6.dp),
@@ -311,7 +313,7 @@ fun LawSearchNewScreen(
                                         name.removePrefix("中华人民共和国"), fontSize = 11.sp,
                                         color = MaterialTheme.colorScheme.primary,
                                         modifier = Modifier.clickable { directoryLaw = name; query = "" }
-                                            .background(MaterialTheme.colorScheme.tertiaryContainer, RoundedCornerShape(12.dp))
+                                            .background(MaterialTheme.colorScheme.tertiaryContainer, UI_RADIUS_MD)
                                             .padding(horizontal = 8.dp, vertical = 3.dp)
                                     )
                                 }
@@ -329,7 +331,7 @@ fun LawSearchNewScreen(
                                 Modifier.fillMaxWidth(),
                                 colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.5f))
                             ) {
-                                Column(Modifier.padding(10.dp)) {
+                                Column(Modifier.padding(UI_SPACE_CARD)) {
                                     Row(verticalAlignment = Alignment.CenterVertically) {
                                         Text("目录：${directoryLaw!!.removePrefix("中华人民共和国")}",
                                             fontSize = 13.sp, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
@@ -338,7 +340,7 @@ fun LawSearchNewScreen(
                                             "全文", fontSize = 11.sp, color = MaterialTheme.colorScheme.primary,
                                             modifier = Modifier.clickable {
                                                 fullTextTarget = FullTextTarget(directoryLaw!!, null)
-                                            }.background(MaterialTheme.colorScheme.primaryContainer, RoundedCornerShape(8.dp))
+                                            }.background(MaterialTheme.colorScheme.primaryContainer, UI_RADIUS_MD)
                                                 .padding(horizontal = 8.dp, vertical = 4.dp)
                                         )
                                         Spacer(Modifier.width(6.dp))
@@ -366,7 +368,7 @@ fun LawSearchNewScreen(
                                 Modifier.fillMaxWidth(),
                                 colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.6f))
                             ) {
-                                Column(Modifier.padding(10.dp)) {
+                                Column(Modifier.padding(UI_SPACE_CARD)) {
                                     Text("🎯 精确命中", fontSize = 11.sp, fontWeight = FontWeight.Bold,
                                         color = MaterialTheme.colorScheme.primary)
                                     Text("《${directHit.shortName}》${directHit.articleLabel}",
@@ -376,13 +378,13 @@ fun LawSearchNewScreen(
                                         Text("复制引文", fontSize = 11.sp, color = MaterialTheme.colorScheme.primary,
                                             modifier = Modifier.clickable {
                                                 copyText("《${directHit.lawName}》${directHit.articleLabel}：\n${directHit.text}")
-                                            }.background(MaterialTheme.colorScheme.primaryContainer, RoundedCornerShape(8.dp))
+                                            }.background(MaterialTheme.colorScheme.primaryContainer, UI_RADIUS_MD)
                                                 .padding(horizontal = 8.dp, vertical = 4.dp))
                                         Spacer(Modifier.width(8.dp))
                                         Text("全文", fontSize = 11.sp, color = MaterialTheme.colorScheme.primary,
                                             modifier = Modifier.clickable {
                                                 fullTextTarget = FullTextTarget(directHit.lawName, null)
-                                            }.background(MaterialTheme.colorScheme.primaryContainer, RoundedCornerShape(8.dp))
+                                            }.background(MaterialTheme.colorScheme.primaryContainer, UI_RADIUS_MD)
                                                 .padding(horizontal = 8.dp, vertical = 4.dp))
                                     }
                                 }
@@ -470,7 +472,7 @@ private fun ChecklistsTab(checklists: List<PracticeChecklist>) {
             Spacer(Modifier.height(8.dp))
             current.sections.forEach { sec ->
                 Text(sec.heading, fontSize = 13.sp, fontWeight = FontWeight.Bold,
-                    color = MaterialTheme.colorScheme.primary, modifier = Modifier.padding(top = 10.dp))
+                    color = MaterialTheme.colorScheme.primary, modifier = Modifier.padding(top = UI_SPACE_CARD))
                 sec.items.forEachIndexed { i, item ->
                     Row(modifier = Modifier.padding(top = 6.dp)) {
                         Text("${i + 1}. ", fontSize = 12.sp, color = MaterialTheme.colorScheme.primary)
@@ -493,7 +495,7 @@ private fun ChecklistsTab(checklists: List<PracticeChecklist>) {
                     val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
                     cm.setPrimaryClip(ClipData.newPlainText("核对清单", text))
                     Toast.makeText(context, "已复制核对清单", Toast.LENGTH_SHORT).show()
-                }.background(MaterialTheme.colorScheme.primaryContainer, RoundedCornerShape(8.dp))
+                }.background(MaterialTheme.colorScheme.primaryContainer, UI_RADIUS_MD)
                     .padding(horizontal = 12.dp, vertical = 6.dp)
             )
             Spacer(Modifier.height(20.dp))
@@ -512,9 +514,9 @@ private fun NationalStatuteCard(
 ) {
     Column(
         Modifier.fillMaxWidth()
-            .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.4f), RoundedCornerShape(8.dp))
+            .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.4f), UI_RADIUS_MD)
             .clickable(onClick = onToggleExpand)
-            .padding(10.dp)
+            .padding(UI_SPACE_CARD)
     ) {
         Text(
             "《${entry.shortName}》${entry.articleLabel}",
@@ -540,12 +542,12 @@ private fun NationalStatuteCard(
             Row(modifier = Modifier.padding(top = 6.dp)) {
                 Text("复制引文", fontSize = 11.sp, color = MaterialTheme.colorScheme.primary,
                     modifier = Modifier.clickable(onClick = onCopy)
-                        .background(MaterialTheme.colorScheme.primaryContainer, RoundedCornerShape(8.dp))
+                        .background(MaterialTheme.colorScheme.primaryContainer, UI_RADIUS_MD)
                         .padding(horizontal = 8.dp, vertical = 4.dp))
                 Spacer(Modifier.width(8.dp))
                 Text("查看全文", fontSize = 11.sp, color = MaterialTheme.colorScheme.primary,
                     modifier = Modifier.clickable(onClick = onFullText)
-                        .background(MaterialTheme.colorScheme.primaryContainer, RoundedCornerShape(8.dp))
+                        .background(MaterialTheme.colorScheme.primaryContainer, UI_RADIUS_MD)
                         .padding(horizontal = 8.dp, vertical = 4.dp))
             }
         }
@@ -568,7 +570,7 @@ private fun CitationVerifyTab(corpus: NationalLawCorpus?, dataAsOf: String) {
         OutlinedTextField(
             value = text,
             onValueChange = { text = it },
-            modifier = Modifier.fillMaxWidth().padding(top = 10.dp).heightIn(min = 130.dp),
+            modifier = Modifier.fillMaxWidth().padding(top = UI_SPACE_CARD).heightIn(min = 130.dp),
             placeholder = { Text("例：依据《民法典》第1254条与《刑法》第264条……", fontSize = 12.sp) },
             shape = UI_RADIUS_MD
         )
@@ -580,13 +582,13 @@ private fun CitationVerifyTab(corpus: NationalLawCorpus?, dataAsOf: String) {
                     report = if (corpus == null || text.isBlank()) null
                     else NationalLawEngine.checkText(corpus, text)
                     expanded = null
-                }.background(MaterialTheme.colorScheme.primary, RoundedCornerShape(8.dp))
+                }.background(MaterialTheme.colorScheme.primary, UI_RADIUS_MD)
                     .padding(horizontal = 16.dp, vertical = 7.dp)
             )
             if (text.isNotBlank()) {
                 Text("清空", fontSize = 12.sp, color = MaterialTheme.colorScheme.outline,
                     modifier = Modifier.clickable { text = ""; report = null }
-                        .background(MaterialTheme.colorScheme.surfaceVariant, RoundedCornerShape(8.dp))
+                        .background(MaterialTheme.colorScheme.surfaceVariant, UI_RADIUS_MD)
                         .padding(horizontal = 12.dp, vertical = 7.dp))
             }
         }
@@ -603,7 +605,7 @@ private fun CitationVerifyTab(corpus: NationalLawCorpus?, dataAsOf: String) {
                     "编造/不存在的引用：${r.invalidCitations.joinToString("、")}",
                     fontSize = 11.sp, color = MaterialTheme.colorScheme.error,
                     modifier = Modifier.fillMaxWidth()
-                        .background(MaterialTheme.colorScheme.errorContainer, RoundedCornerShape(8.dp))
+                        .background(MaterialTheme.colorScheme.errorContainer, UI_RADIUS_MD)
                         .padding(8.dp).padding(top = 6.dp)
                 )
             }
@@ -611,9 +613,9 @@ private fun CitationVerifyTab(corpus: NationalLawCorpus?, dataAsOf: String) {
                 val key = d.citation
                 Column(
                     Modifier.fillMaxWidth().padding(top = 8.dp)
-                        .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.4f), RoundedCornerShape(8.dp))
+                        .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.4f), UI_RADIUS_MD)
                         .clickable { expanded = if (expanded == key) null else key }
-                        .padding(10.dp)
+                        .padding(UI_SPACE_CARD)
                 ) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Text(

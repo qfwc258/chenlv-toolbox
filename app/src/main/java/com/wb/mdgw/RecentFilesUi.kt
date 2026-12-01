@@ -117,7 +117,7 @@ private fun RecentFileRow(
                 tint = MaterialTheme.colorScheme.primary,
                 modifier = Modifier.size(20.dp)
             )
-            Spacer(Modifier.width(10.dp))
+            Spacer(Modifier.width(UI_SPACE_CARD))
             Column(Modifier.weight(1f)) {
                 Text(
                     item.name,

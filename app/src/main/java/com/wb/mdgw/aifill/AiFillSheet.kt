@@ -1,5 +1,13 @@
 package com.wb.mdgw.aifill
 
+import com.wb.mdgw.UI_SPACE_MD
+
+import com.wb.mdgw.UI_SPACE_CARD
+
+import com.wb.mdgw.UI_RADIUS_SM
+import com.wb.mdgw.UI_RADIUS_MD
+import com.wb.mdgw.UI_RADIUS_LG
+
 import android.content.ClipboardManager
 import android.content.Context
 import android.widget.Toast
@@ -190,7 +198,7 @@ fun AiFillSheet(
                 Text(adapter.title, fontSize = 16.sp, fontWeight = FontWeight.Bold,
                     color = BrandTokens.BrandInk, modifier = Modifier.weight(1f))
                 if (canReuse) {
-                    Surface(shape = RoundedCornerShape(12.dp), color = BrandTokens.BrandRed.copy(alpha = 0.10f),
+                    Surface(shape = UI_RADIUS_MD, color = BrandTokens.BrandRed.copy(alpha = 0.10f),
                         modifier = Modifier.clickable { error = null }) {
                         Text("已识别 · 可复用", fontSize = 10.sp, color = BrandTokens.BrandRed,
                             modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp))
@@ -201,11 +209,11 @@ fun AiFillSheet(
             }
 
             // 模式切换 + 清空缓存
-            Row(Modifier.fillMaxWidth().padding(top = 10.dp),
+            Row(Modifier.fillMaxWidth().padding(top = UI_SPACE_CARD),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 listOf("粘贴文书拆解", "指令补全").forEachIndexed { idx, label ->
-                    Surface(shape = RoundedCornerShape(16.dp),
+                    Surface(shape = UI_RADIUS_LG,
                         color = if (mode == idx) BrandTokens.BrandRed else Color(0xFFF0EEEA),
                         modifier = Modifier.clickable {
                             mode = idx
@@ -215,7 +223,7 @@ fun AiFillSheet(
                         }) {
                         Text(label, fontSize = 12.sp,
                             color = if (mode == idx) Color.White else BrandTokens.BrandInk,
-                            modifier = Modifier.padding(horizontal = 14.dp, vertical = 7.dp))
+                            modifier = Modifier.padding(horizontal = UI_SPACE_MD, vertical = 7.dp))
                     }
                 }
                 Spacer(Modifier.weight(1f))
@@ -238,13 +246,13 @@ fun AiFillSheet(
                         color = BrandTokens.BrandBronze, modifier = Modifier.weight(1f))
                     Text("粘贴", fontSize = 11.sp, color = BrandTokens.BrandRed,
                         modifier = Modifier.clickable { pasteFromClipboard() }
-                            .background(BrandTokens.BrandRed.copy(alpha = 0.10f), RoundedCornerShape(8.dp))
-                            .padding(horizontal = 10.dp, vertical = 4.dp))
+                            .background(BrandTokens.BrandRed.copy(alpha = 0.10f), UI_RADIUS_MD)
+                            .padding(horizontal = UI_SPACE_CARD, vertical = 4.dp))
                     Spacer(Modifier.width(6.dp))
                     Text("清空", fontSize = 11.sp, color = Color(0xFF888888),
                         modifier = Modifier.clickable { document = "" }
-                            .background(Color(0xFFF0EEEA), RoundedCornerShape(8.dp))
-                            .padding(horizontal = 10.dp, vertical = 4.dp))
+                            .background(Color(0xFFF0EEEA), UI_RADIUS_MD)
+                            .padding(horizontal = UI_SPACE_CARD, vertical = 4.dp))
                 }
                 OutlinedTextField(
                     value = document,
@@ -255,7 +263,7 @@ fun AiFillSheet(
                             fontSize = 12.sp, color = Color(0xFFAAAAAA), lineHeight = 18.sp)
                     },
                     enabled = !streaming,
-                    shape = RoundedCornerShape(12.dp),
+                    shape = UI_RADIUS_MD,
                     textStyle = LocalTextStyle.current.copy(fontSize = 12.sp, lineHeight = 18.sp)
                 )
                 Text("${document.length} / ${AiFillCore.MAX_DOCUMENT_CHARS} 字",
@@ -267,12 +275,12 @@ fun AiFillSheet(
             Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(vertical = 6.dp),
                 horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 prompts.forEach { p ->
-                    Surface(shape = RoundedCornerShape(16.dp),
+                    Surface(shape = UI_RADIUS_LG,
                         color = if (instruction == p) BrandTokens.BrandRed.copy(alpha = 0.12f) else Color(0xFFF4F4F5),
                         modifier = Modifier.clickable { instruction = p }) {
                         Text(p, fontSize = 11.sp,
                             color = if (instruction == p) BrandTokens.BrandRed else BrandTokens.BrandInk,
-                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp))
+                            modifier = Modifier.padding(horizontal = UI_SPACE_CARD, vertical = 6.dp))
                     }
                 }
             }
@@ -281,7 +289,7 @@ fun AiFillSheet(
             Row(verticalAlignment = Alignment.CenterVertically) {
                 TextField(
                     value = instruction, onValueChange = { instruction = it },
-                    modifier = Modifier.weight(1f).background(Color(0xFFF4F4F5), RoundedCornerShape(16.dp)),
+                    modifier = Modifier.weight(1f).background(Color(0xFFF4F4F5), UI_RADIUS_LG),
                     placeholder = { Text("告诉 AI 要拆解/补全哪些字段…", fontSize = 12.sp) },
                     singleLine = true, enabled = !streaming,
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Text),
@@ -319,13 +327,13 @@ fun AiFillSheet(
 
             // 结果区：逐条勾选 + 独立滚动
             if (rawResult.isNotBlank() || streaming) {
-                Surface(shape = RoundedCornerShape(12.dp), color = Color(0xFFFBF9F6),
+                Surface(shape = UI_RADIUS_MD, color = Color(0xFFFBF9F6),
                     modifier = Modifier.fillMaxWidth().weight(1f).padding(top = 8.dp)) {
-                    Column(Modifier.padding(10.dp)) {
+                    Column(Modifier.padding(UI_SPACE_CARD)) {
                         Text("AI 返回${if (streaming) " · 生成中…" else " · 已缓存"}", fontSize = 11.sp,
                             fontWeight = FontWeight.Bold, color = BrandTokens.BrandBronze)
                         if (fillNotice.isNotBlank() && !streaming) {
-                            Surface(shape = RoundedCornerShape(8.dp), color = BrandTokens.BrandRed.copy(alpha = 0.08f),
+                            Surface(shape = UI_RADIUS_MD, color = BrandTokens.BrandRed.copy(alpha = 0.08f),
                                 modifier = Modifier.fillMaxWidth().padding(top = 3.dp)) {
                                 Text("✓ $fillNotice", fontSize = 10.sp, color = BrandTokens.BrandRed,
                                     modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp))

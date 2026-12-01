@@ -70,7 +70,7 @@ fun SettingsScreen() {
         Modifier
             .fillMaxSize()
             .verticalScroll(rememberScrollState())
-            .padding(horizontal = 12.dp, vertical = 10.dp)
+            .padding(horizontal = 12.dp, vertical = UI_SPACE_CARD)
     ) {
         // ---------- 通用 ----------
         SettingsGroup("通用") {
@@ -164,7 +164,7 @@ fun SettingsScreen() {
                         .clip(UI_RADIUS_MD)
                         .background(if (sel) MaterialTheme.colorScheme.primaryContainer else Color.Transparent)
                         .clickable { AppSettings.chooseWordSpec(context, spec) }
-                        .padding(horizontal = 10.dp, vertical = 8.dp)
+                        .padding(horizontal = UI_SPACE_CARD, vertical = 8.dp)
                 ) {
                     RadioButton(
                         selected = sel,
@@ -172,7 +172,7 @@ fun SettingsScreen() {
                         colors = RadioButtonDefaults.colors(selectedColor = MaterialTheme.colorScheme.primary),
                         modifier = Modifier.size(18.dp)
                     )
-                    Spacer(Modifier.width(10.dp))
+                    Spacer(Modifier.width(UI_SPACE_CARD))
                     Column(Modifier.weight(1f)) {
                         Text(spec.specName, fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
                         Text(
@@ -210,7 +210,7 @@ fun SettingsScreen() {
                 Text(
                     "${signRightChars} 字",
                     fontSize = 14.sp, fontWeight = FontWeight.Medium,
-                    modifier = Modifier.padding(horizontal = 10.dp)
+                    modifier = Modifier.padding(horizontal = UI_SPACE_CARD)
                 )
                 OutlinedButton(
                     onClick = { AppSettings.setSignRightChars(context, signRightChars + 1) },
@@ -251,7 +251,7 @@ fun SettingsScreen() {
                         .clip(UI_RADIUS_MD)
                         .background(if (sel) MaterialTheme.colorScheme.primaryContainer else Color.Transparent)
                         .clickable { AppSettings.setWechatTheme(context, theme.key) }
-                        .padding(horizontal = 10.dp, vertical = 8.dp)
+                        .padding(horizontal = UI_SPACE_CARD, vertical = 8.dp)
                 ) {
                     RadioButton(
                         selected = sel,
@@ -259,13 +259,13 @@ fun SettingsScreen() {
                         colors = RadioButtonDefaults.colors(selectedColor = MaterialTheme.colorScheme.primary),
                         modifier = Modifier.size(18.dp)
                     )
-                    Spacer(Modifier.width(10.dp))
+                    Spacer(Modifier.width(UI_SPACE_CARD))
                     Text(theme.name, fontWeight = FontWeight.Medium, fontSize = 14.sp)
                 }
             }
             Row(
                 Modifier.fillMaxWidth().padding(top = 4.dp),
-                horizontalArrangement = Arrangement.spacedBy(10.dp)
+                horizontalArrangement = Arrangement.spacedBy(UI_SPACE_CARD)
             ) {
                 OutlinedButton(
                     onClick = { showCss = true },

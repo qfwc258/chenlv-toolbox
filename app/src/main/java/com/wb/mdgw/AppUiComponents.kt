@@ -42,18 +42,18 @@ fun AppTopBar(
         TopAppBar(
             title = {
                 Column {
-                    Text(title, style = BrandTokens.BrandTopBarTitleStyle.copy(
-                        fontSize = BrandTokens.TYPE_TITLE_SP.sp), maxLines = 1,
-                        overflow = TextOverflow.Ellipsis)
+                    Text(title, style = BrandTokens.TITLE_STYLE.copy(
+                        fontFamily = BrandTokens.BrandTopBarTitleStyle.fontFamily),
+                        maxLines = 1, overflow = TextOverflow.Ellipsis)
                     if (!subtitle.isNullOrBlank()) {
-                        Text(subtitle, fontSize = BrandTokens.TYPE_AUX_SP.sp,
+                        Text(subtitle, style = BrandTokens.AUX_STYLE,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                             maxLines = 1, overflow = TextOverflow.Ellipsis)
                     }
                 }
             },
             navigationIcon = {
-                IconButton(onClick = onBack) {
+                IconButton(onClick = onBack, modifier = Modifier.size(UI_TOUCH_TARGET)) {
                     Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "返回")
                 }
             },
@@ -88,13 +88,16 @@ fun FormField(
             .then(if (singleLine) Modifier.heightIn(min = UI_ACTION_HEIGHT) else Modifier)
             .padding(vertical = UI_SPACE_XS / 2),
         label = {
-            Text(label, fontSize = BrandTokens.TYPE_LABEL_SP.sp, maxLines = 1,
+            Text(label, style = BrandTokens.LABEL_STYLE, maxLines = 1,
                 overflow = TextOverflow.Ellipsis)
         },
         placeholder = placeholder?.let {
-            { Text(it, fontSize = BrandTokens.TYPE_AUX_SP.sp) }
+            { Text(it, style = BrandTokens.AUX_STYLE) }
         },
-        textStyle = LocalTextStyle.current.copy(fontSize = BrandTokens.TYPE_BODY_SP.sp),
+        textStyle = LocalTextStyle.current.copy(
+            fontSize = BrandTokens.BODY_STYLE.fontSize,
+            lineHeight = BrandTokens.BODY_STYLE.lineHeight
+        ),
         singleLine = singleLine,
         minLines = minLines,
         enabled = enabled,
@@ -103,7 +106,7 @@ fun FormField(
     )
 }
 
-/** 统一卡片容器：12dp 圆角 + 12dp 内边距 */
+/** 统一卡片容器：10dp 圆角 + 12dp 内边距 + 浅层弱阴影 */
 @Composable
 fun SectionCard(
     modifier: Modifier = Modifier,
@@ -113,16 +116,17 @@ fun SectionCard(
     Card(
         modifier = modifier.fillMaxWidth(),
         shape = UI_RADIUS_MD,
+        elevation = CardDefaults.cardElevation(defaultElevation = UI_ELEVATION_LOW),
         colors = CardDefaults.cardColors(
             containerColor = if (tonal) MaterialTheme.colorScheme.surfaceVariant
             else MaterialTheme.colorScheme.surface
         )
     ) {
-        Column(Modifier.padding(UI_SPACE_MD), content = content)
+        Column(Modifier.padding(UI_SPACE_CARD), content = content)
     }
 }
 
-/** 统一主操作按钮：48dp 高 + 16dp 圆角 + 14sp 文字 */
+/** 统一主操作按钮：48dp 高 + 6dp 圆角 + 14sp 文字 */
 @Composable
 fun PrimaryButton(
     text: String,
@@ -142,13 +146,13 @@ fun PrimaryButton(
             CircularProgressIndicator(Modifier.size(20.dp),
                 color = MaterialTheme.colorScheme.onPrimary, strokeWidth = 2.dp)
             Spacer(Modifier.width(UI_SPACE_SM))
-            Text("处理中…", fontSize = BrandTokens.TYPE_BODY_SP.sp)
+            Text("处理中…", style = BrandTokens.BODY_STYLE)
         } else {
             if (icon != null) {
-                Icon(icon, contentDescription = null, modifier = Modifier.size(18.dp))
-                Spacer(Modifier.width(UI_SPACE_SM / 2))
+                Icon(icon, contentDescription = null, modifier = Modifier.size(20.dp))
+                Spacer(Modifier.width(UI_SPACE_SM))
             }
-            Text(text, fontSize = BrandTokens.TYPE_BODY_SP.sp, fontWeight = FontWeight.Medium)
+            Text(text, style = BrandTokens.BODY_STYLE.copy(fontWeight = FontWeight.Medium))
         }
     }
 }
@@ -160,7 +164,7 @@ fun SubtleText(
     modifier: Modifier = Modifier,
     maxLines: Int = Int.MAX_VALUE
 ) {
-    Text(text, modifier = modifier, fontSize = BrandTokens.TYPE_AUX_SP.sp,
+    Text(text, modifier = modifier, style = BrandTokens.AUX_STYLE,
         color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = maxLines,
         overflow = TextOverflow.Ellipsis)
 }
@@ -173,7 +177,7 @@ fun SectionTitle(
     trailing: (@Composable () -> Unit)? = null
 ) {
     Row(modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-        Text(text, fontSize = BrandTokens.TYPE_SECTION_SP.sp, fontWeight = FontWeight.Bold,
+        Text(text, style = BrandTokens.SECTION_STYLE.copy(fontWeight = FontWeight.Bold),
             modifier = Modifier.weight(1f))
         trailing?.invoke()
     }

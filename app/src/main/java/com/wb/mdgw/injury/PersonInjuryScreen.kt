@@ -1,5 +1,9 @@
 package com.wb.mdgw.injury
 
+import com.wb.mdgw.UI_SPACE_MD
+
+import com.wb.mdgw.UI_SPACE_CARD
+
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
@@ -64,7 +68,7 @@ fun PersonInjuryScreen() {
     Column(Modifier.fillMaxSize()) {
         // 顶部：地区口径入口
         Row(
-            Modifier.fillMaxWidth().background(Color(0xFFF5EFE3)).padding(horizontal = 14.dp, vertical = 8.dp),
+            Modifier.fillMaxWidth().background(Color(0xFFF5EFE3)).padding(horizontal = UI_SPACE_MD, vertical = 8.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
             Column(Modifier.weight(1f)) {
@@ -76,8 +80,8 @@ fun PersonInjuryScreen() {
         }
 
         Column(
-            Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(horizontal = 14.dp, vertical = 10.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp)
+            Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(horizontal = UI_SPACE_MD, vertical = 10.dp),
+            verticalArrangement = Arrangement.spacedBy(UI_SPACE_CARD)
         ) {
             PiCard("伤残等级与年龄") {
                 Row(verticalAlignment = Alignment.CenterVertically) {
@@ -198,7 +202,7 @@ fun PersonInjuryScreen() {
 @Composable
 private fun PiCard(title: String, content: @Composable ColumnScope.() -> Unit) {
     Card(shape = UI_RADIUS_MD, modifier = Modifier.fillMaxWidth(), colors = CardDefaults.cardColors(containerColor = Color(0xFFFFFFFF))) {
-        Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Column(Modifier.padding(UI_SPACE_MD), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Text(title, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.primary)
             content()
         }

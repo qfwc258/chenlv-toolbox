@@ -1,5 +1,11 @@
 package com.wb.mdgw.shot
 
+import com.wb.mdgw.UI_TOUCH_TARGET
+
+import com.wb.mdgw.UI_SPACE_MD
+
+import com.wb.mdgw.UI_SPACE_CARD
+
 import com.wb.mdgw.BrandTokens
 
 import android.content.Intent
@@ -273,7 +279,7 @@ fun ShotScreen(initialUri: Uri? = null, snackbar: SnackbarHostState, onOpenPdf: 
                         fontWeight = FontWeight.Medium,
                         color = MaterialTheme.colorScheme.onSurface
                     )
-                    Spacer(Modifier.height(14.dp))
+                    Spacer(Modifier.height(UI_SPACE_MD))
                     if (totalSeg > 0) {
                         val progress = doneSeg.toFloat() / totalSeg
                         LinearProgressIndicator(
@@ -369,7 +375,7 @@ fun ShotScreen(initialUri: Uri? = null, snackbar: SnackbarHostState, onOpenPdf: 
     ) {
         // ---------- 步骤 1：选择长截图 ----------
         ElevatedCard(shape = UI_RADIUS_LG) {
-            Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(UI_SPACE_CARD)) {
                 StepTitle(1, "选择长截图（可多选）")
                 Button(
                     onClick = { imagePicker.launch(arrayOf("image/*")) },
@@ -389,7 +395,7 @@ fun ShotScreen(initialUri: Uri? = null, snackbar: SnackbarHostState, onOpenPdf: 
                     ) {
                         Row(Modifier.padding(horizontal = 12.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
                             Icon(Icons.Default.Image, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(20.dp))
-                            Spacer(Modifier.width(10.dp))
+                            Spacer(Modifier.width(UI_SPACE_CARD))
                             Column(Modifier.weight(1f)) {
                                 Text("${i + 1}. ${img.displayName}", fontWeight = FontWeight.Medium, fontSize = 14.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
                                 Text(
@@ -398,7 +404,7 @@ fun ShotScreen(initialUri: Uri? = null, snackbar: SnackbarHostState, onOpenPdf: 
                                     color = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
                             }
-                            IconButton(onClick = { selected = selected.filterIndexed { j, _ -> j != i } }, enabled = !busy, modifier = Modifier.size(30.dp)) {
+                            IconButton(onClick = { selected = selected.filterIndexed { j, _ -> j != i } }, enabled = !busy, modifier = Modifier.size(UI_TOUCH_TARGET)) {
                                 Icon(Icons.Default.Close, contentDescription = "移除", modifier = Modifier.size(16.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
                             }
                         }
@@ -417,7 +423,7 @@ fun ShotScreen(initialUri: Uri? = null, snackbar: SnackbarHostState, onOpenPdf: 
         // ---------- 步骤 2：切分设置 ----------
         if (selected.isNotEmpty()) {
             ElevatedCard(shape = UI_RADIUS_LG) {
-                Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(UI_SPACE_CARD)) {
                     StepTitle(2, "排版设置")
 
                     // 切分长图开关：开=按高度比例切多段；关=整图直接入格（普通照片网格）
@@ -531,7 +537,7 @@ fun ShotScreen(initialUri: Uri? = null, snackbar: SnackbarHostState, onOpenPdf: 
             ) {
                 if (busy) {
                     CircularProgressIndicator(modifier = Modifier.size(20.dp), strokeWidth = 2.dp, color = MaterialTheme.colorScheme.onPrimary)
-                    Spacer(Modifier.width(10.dp))
+                    Spacer(Modifier.width(UI_SPACE_CARD))
                     Text("处理中…")
                 } else {
                     Icon(Icons.Default.Image, contentDescription = null)
@@ -544,13 +550,13 @@ fun ShotScreen(initialUri: Uri? = null, snackbar: SnackbarHostState, onOpenPdf: 
         // ---------- 结果：双格式导出 ----------
         if (stage == ShotStage.DONE && result != null) {
             ElevatedCard(shape = UI_RADIUS_LG) {
-                Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Column(Modifier.padding(UI_SPACE_MD), verticalArrangement = Arrangement.spacedBy(UI_SPACE_CARD)) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Icon(Icons.Default.CheckCircle, contentDescription = null, tint = BrandTokens.StatusSuccess)
                         Spacer(Modifier.width(8.dp))
                         Text("✓ 排版完成（${result!!.plan.segments.size} 张/段 · ${result!!.plan.cols} 列 × ${result!!.plan.rows} 行 · ${result!!.plan.pages} 页）", fontWeight = FontWeight.Bold, fontSize = 14.sp)
                     }
-                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Row(horizontalArrangement = Arrangement.spacedBy(UI_SPACE_CARD)) {
                         OutlinedButton(
                             onClick = { export("docx") },
                             modifier = Modifier.weight(1f),

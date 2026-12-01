@@ -1,5 +1,11 @@
 package com.wb.mdgw.ai
 
+import com.wb.mdgw.UI_SPACE_CARD
+
+import com.wb.mdgw.UI_RADIUS_SM
+import com.wb.mdgw.UI_RADIUS_MD
+import com.wb.mdgw.UI_RADIUS_LG
+
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
@@ -131,7 +137,7 @@ fun AiInvokeSheet(
                     contentDescription = null, modifier = Modifier.size(16.dp), tint = BrandTokens.BrandBronze)
             }
             if (showContext) {
-                Surface(shape = RoundedCornerShape(8.dp), color = Color(0xFFF7F7F8),
+                Surface(shape = UI_RADIUS_MD, color = Color(0xFFF7F7F8),
                     modifier = Modifier.fillMaxWidth().heightIn(max = 90.dp)) {
                     Text(contextText.ifBlank { "（当前内容为空）" }, fontSize = 11.sp, color = Color(0xFF777777),
                         modifier = Modifier.padding(8.dp).verticalScroll(rememberScrollState()))
@@ -143,10 +149,10 @@ fun AiInvokeSheet(
                 Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(vertical = 6.dp),
                     horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     quickPrompts.forEach { p ->
-                        Surface(shape = RoundedCornerShape(16.dp), color = Color(0xFFF4F4F5),
+                        Surface(shape = UI_RADIUS_LG, color = Color(0xFFF4F4F5),
                             modifier = Modifier.clickable { instruction = p }) {
                             Text(p, fontSize = 11.sp, color = BrandTokens.BrandInk,
-                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp))
+                                modifier = Modifier.padding(horizontal = UI_SPACE_CARD, vertical = 6.dp))
                         }
                     }
                 }
@@ -155,7 +161,7 @@ fun AiInvokeSheet(
             Row(verticalAlignment = Alignment.CenterVertically) {
                 TextField(
                     value = instruction, onValueChange = { instruction = it },
-                    modifier = Modifier.weight(1f).background(Color(0xFFF4F4F5), RoundedCornerShape(16.dp)),
+                    modifier = Modifier.weight(1f).background(Color(0xFFF4F4F5), UI_RADIUS_LG),
                     placeholder = { Text("输入处理指令…", fontSize = 12.sp) },
                     singleLine = true,
                     enabled = !streaming,
@@ -188,9 +194,9 @@ fun AiInvokeSheet(
 
             // 结果区
             if (result.isNotBlank() || streaming) {
-                Surface(shape = RoundedCornerShape(12.dp), color = Color(0xFFFBF9F6),
+                Surface(shape = UI_RADIUS_MD, color = Color(0xFFFBF9F6),
                     modifier = Modifier.fillMaxWidth().weight(1f).padding(top = 8.dp)) {
-                    Column(Modifier.padding(10.dp)) {
+                    Column(Modifier.padding(UI_SPACE_CARD)) {
                         Text("AI 结果${if (streaming) " · 生成中…" else ""}", fontSize = 11.sp,
                             fontWeight = androidx.compose.ui.text.font.FontWeight.Bold, color = BrandTokens.BrandBronze)
                         Text(result.ifBlank { "正在连接模型…" }, fontSize = 13.sp, color = BrandTokens.BrandInk,

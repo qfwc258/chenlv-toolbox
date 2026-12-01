@@ -368,7 +368,7 @@ private fun HomeScreen(onOpen: (Route) -> Unit) {
         LazyVerticalGrid(
             columns = GridCells.Fixed(3),
             modifier = Modifier.fillMaxSize().padding(pad),
-            contentPadding = PaddingValues(start = 14.dp, end = 14.dp, top = 14.dp, bottom = 20.dp),
+            contentPadding = PaddingValues(start = UI_SPACE_MD, end = 14.dp, top = 14.dp, bottom = 20.dp),
             horizontalArrangement = Arrangement.spacedBy(12.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
@@ -556,7 +556,7 @@ private fun FeatureCard(feature: Feature, onClick: () -> Unit) {
             Column(
                 modifier = Modifier
                     .fillMaxSize()
-                    .padding(horizontal = 6.dp, vertical = 10.dp),
+                    .padding(horizontal = 6.dp, vertical = UI_SPACE_CARD),
                 verticalArrangement = Arrangement.Center,
                 horizontalAlignment = Alignment.CenterHorizontally
             ) {
@@ -606,7 +606,7 @@ private fun SimpleScreenFrame(
     title: String,
     onBack: () -> Unit,
     bodyPadding: androidx.compose.foundation.layout.PaddingValues =
-        androidx.compose.foundation.layout.PaddingValues(14.dp),
+        androidx.compose.foundation.layout.PaddingValues(UI_SPACE_MD),
     content: @Composable () -> Unit
 ) {
     Scaffold(

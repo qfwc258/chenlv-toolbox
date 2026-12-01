@@ -1,5 +1,11 @@
 package com.wb.mdgw.period
 
+import com.wb.mdgw.UI_SPACE_MD
+
+import com.wb.mdgw.UI_RADIUS_SM
+import com.wb.mdgw.UI_RADIUS_MD
+import com.wb.mdgw.UI_RADIUS_LG
+
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
@@ -59,7 +65,7 @@ fun PeriodScreen(onBack: () -> Unit) {
         Column(Modifier.fillMaxSize().padding(pad)) {
             Text("数据与算法移植自 qwertyzhu/cn-lawyer-ai-toolbox（Apache-2.0）",
                 fontSize = 10.sp, color = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.padding(horizontal = 14.dp, vertical = 2.dp))
+                modifier = Modifier.padding(horizontal = UI_SPACE_MD, vertical = 2.dp))
             TabRow(selectedTabIndex = tab) {
                 listOf("期间速算", "工作日", "日期推算", "周岁").forEachIndexed { i, label ->
                     Tab(
@@ -423,7 +429,7 @@ private fun DateField(label: String, value: String, onValueChange: (String) -> U
 @Composable
 private fun ResultHero(label: String, value: String, sub: String) {
     Column(
-        Modifier.fillMaxWidth().background(Color(0xFF11151C), RoundedCornerShape(8.dp)).padding(18.dp),
+        Modifier.fillMaxWidth().background(Color(0xFF11151C), UI_RADIUS_MD).padding(18.dp),
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
         Text(label, fontSize = 11.sp, color = Color(0xFFD1B27A))
@@ -438,7 +444,7 @@ private fun ResultHero(label: String, value: String, sub: String) {
 
 @Composable
 private fun SmallStat(label: String, value: String, modifier: Modifier = Modifier) {
-    Column(modifier.background(Color(0xFFF5EFE3), RoundedCornerShape(8.dp)).padding(14.dp)) {
+    Column(modifier.background(Color(0xFFF5EFE3), UI_RADIUS_MD).padding(UI_SPACE_MD)) {
         Text(label, fontSize = 11.sp, color = Color(0xFF8A6D3B))
         Spacer(Modifier.height(4.dp))
         Text(value, fontSize = 20.sp, fontWeight = FontWeight.Bold, color = Color(0xFF6B4E1F))
@@ -457,7 +463,7 @@ private fun InfoLine(label: String, value: String) {
 @Composable
 private fun WarningBox(text: String) {
     Row(
-        Modifier.fillMaxWidth().background(Color(0xFFFFF4D6), RoundedCornerShape(8.dp)).padding(12.dp)
+        Modifier.fillMaxWidth().background(Color(0xFFFFF4D6), UI_RADIUS_MD).padding(12.dp)
     ) {
         Text("注意", fontSize = 11.sp, fontWeight = FontWeight.Bold, color = Color(0xFF9A773E))
         Spacer(Modifier.width(6.dp))

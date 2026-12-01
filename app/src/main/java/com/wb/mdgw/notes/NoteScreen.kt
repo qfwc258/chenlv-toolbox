@@ -1,5 +1,7 @@
 package com.wb.mdgw.notes
 
+import com.wb.mdgw.UI_SPACE_CARD
+
 import android.net.Uri
 import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -239,9 +241,9 @@ private fun NoteCard(
     val hasImg = remember(note.content) { NoteHtml.hasImage(note.content) }
     Column(
         Modifier.fillMaxWidth()
-            .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f), RoundedCornerShape(12.dp))
+            .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f), UI_RADIUS_MD)
             .clickable(onClick = onClick)
-            .padding(10.dp)
+            .padding(UI_SPACE_CARD)
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text(
@@ -396,7 +398,7 @@ private fun NoteEditorScreen(
                 controller = controller,
                 onHtmlChange = { html = it },
                 modifier = Modifier.fillMaxWidth().weight(1f)
-                    .background(MaterialTheme.colorScheme.surface, RoundedCornerShape(8.dp))
+                    .background(MaterialTheme.colorScheme.surface, UI_RADIUS_MD)
             )
         }
     }

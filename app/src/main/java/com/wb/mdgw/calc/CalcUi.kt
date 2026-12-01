@@ -1,5 +1,9 @@
 package com.wb.mdgw.calc
 
+import com.wb.mdgw.UI_SPACE_MD
+
+import com.wb.mdgw.UI_SPACE_CARD
+
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
@@ -27,6 +31,7 @@ import androidx.compose.ui.unit.sp
 import com.wb.mdgw.BrandTokens
 import com.wb.mdgw.FileUtils
 import com.wb.mdgw.UI_RADIUS_MD
+import com.wb.mdgw.UI_RADIUS_LG
 import java.nio.charset.Charset
 
 /** 计算类工具通用 UI 组件：暖纸色卡片、数字输入行、结果卡、复制/分享 */
@@ -42,7 +47,7 @@ fun CalcCard(
         modifier = modifier.fillMaxWidth(),
         colors = CardDefaults.cardColors(containerColor = Color(0xFFFFFFFF))
     ) {
-        Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        Column(Modifier.padding(UI_SPACE_MD), verticalArrangement = Arrangement.spacedBy(UI_SPACE_CARD)) {
             if (title != null) {
                 Text(title, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.primary)
             }
@@ -147,7 +152,7 @@ private fun copyText(context: Context, text: String) {
 @Composable
 fun CalcScrollBody(content: @Composable ColumnScope.() -> Unit) {
     Column(
-        Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 14.dp, vertical = 10.dp),
+        Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = UI_SPACE_MD, vertical = 10.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
         content = content
     )
@@ -168,7 +173,7 @@ fun SegmentedButton2(
 ) {
     Surface(
         color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f),
-        shape = RoundedCornerShape(20.dp),
+        shape = UI_RADIUS_LG,
         modifier = modifier
     ) {
         Row(Modifier.padding(3.dp)) {
@@ -189,7 +194,7 @@ fun SegmentedButton3(
 ) {
     Surface(
         color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f),
-        shape = RoundedCornerShape(20.dp),
+        shape = UI_RADIUS_LG,
         modifier = modifier.fillMaxWidth()
     ) {
         Row(Modifier.padding(3.dp)) {
@@ -198,7 +203,7 @@ fun SegmentedButton3(
                 if (idx == selectedIndex) {
                     Button(
                         onClick = { onSelect(idx) },
-                        shape = RoundedCornerShape(16.dp),
+                        shape = UI_RADIUS_LG,
                         modifier = Modifier.weight(1f).heightIn(min = 34.dp),
                         contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 4.dp)
                     ) {
@@ -207,7 +212,7 @@ fun SegmentedButton3(
                 } else {
                     OutlinedButton(
                         onClick = { onSelect(idx) },
-                        shape = RoundedCornerShape(16.dp),
+                        shape = UI_RADIUS_LG,
                         modifier = Modifier.weight(1f).heightIn(min = 34.dp),
                         contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 4.dp)
                     ) {
@@ -224,7 +229,7 @@ private fun SegmentedCell2(label: String, selected: Boolean, modifier: Modifier,
     if (selected) {
         Button(
             onClick = onClick,
-            shape = RoundedCornerShape(16.dp),
+            shape = UI_RADIUS_LG,
             modifier = modifier.heightIn(min = 34.dp)
         ) {
             Text(label, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
@@ -232,7 +237,7 @@ private fun SegmentedCell2(label: String, selected: Boolean, modifier: Modifier,
     } else {
         OutlinedButton(
             onClick = onClick,
-            shape = RoundedCornerShape(16.dp),
+            shape = UI_RADIUS_LG,
             modifier = modifier.heightIn(min = 34.dp)
         ) {
             Text(label, fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurface)

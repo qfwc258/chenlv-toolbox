@@ -1,5 +1,9 @@
 package com.wb.mdgw.catalog
 
+import com.wb.mdgw.UI_TOUCH_TARGET
+
+import com.wb.mdgw.UI_SPACE_CARD
+
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
@@ -204,8 +208,8 @@ private fun EvidenceScreen(onBack: () -> Unit, showTopBar: Boolean = true) {
     ) { pad ->
         LazyColumn(
             modifier = Modifier.fillMaxSize().padding(pad).padding(horizontal = 12.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp),
-            contentPadding = PaddingValues(vertical = 10.dp)
+            verticalArrangement = Arrangement.spacedBy(UI_SPACE_CARD),
+            contentPadding = PaddingValues(vertical = UI_SPACE_CARD)
         ) {
             // 公共设置
             item {
@@ -353,12 +357,12 @@ private fun EvidenceCard(
                         fontWeight = FontWeight.SemiBold,
                         fontSize = 14.sp,
                         color = MaterialTheme.colorScheme.onPrimaryContainer,
-                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
+                        modifier = Modifier.padding(horizontal = UI_SPACE_CARD, vertical = 4.dp)
                     )
                 }
                 Spacer(Modifier.weight(1f))
                 Box {
-                    IconButton(onClick = { menu = true }, modifier = Modifier.size(30.dp)) {
+                    IconButton(onClick = { menu = true }, modifier = Modifier.size(UI_TOUCH_TARGET)) {
                         Icon(Icons.Default.MoreVert, "条目操作", Modifier.size(20.dp))
                     }
                     DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
@@ -509,7 +513,7 @@ private fun ArchiveScreen(onBack: () -> Unit, showTopBar: Boolean = true) {
         LazyColumn(
             modifier = Modifier.fillMaxSize().padding(pad).padding(horizontal = 12.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp),
-            contentPadding = PaddingValues(vertical = 10.dp)
+            contentPadding = PaddingValues(vertical = UI_SPACE_CARD)
         ) {
             item {
                 Card(
@@ -523,7 +527,7 @@ private fun ArchiveScreen(onBack: () -> Unit, showTopBar: Boolean = true) {
             itemsIndexed(items, key = { i, _ -> i }) { i, item ->
                 Card(shape = UI_RADIUS_MD) {
                     Row(
-                        Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 4.dp),
+                        Modifier.fillMaxWidth().padding(horizontal = UI_SPACE_CARD, vertical = 4.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Text(
