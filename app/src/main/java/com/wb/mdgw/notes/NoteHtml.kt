@@ -73,5 +73,13 @@ object NoteHtml {
         file
     }.getOrNull()
 
+    /** 把 base64 图片解码为缩略图 Bitmap（降采样，避免大图占内存）；失败返回 null */
+    fun decodeThumbnail(dataUri: String, sampleSize: Int = 4): Bitmap? = runCatching {
+        val comma = dataUri.indexOf(',')
+        if (!dataUri.startsWith("data:image/") || comma < 0) return null
+        val bytes = Base64.decode(dataUri.substring(comma + 1), Base64.DEFAULT)
+        BitmapFactory.decodeByteArray(bytes, 0, bytes.size, BitmapFactory.Options().apply { inSampleSize = sampleSize })
+    }.getOrNull()
+
     fun wrapForEdit(html: String): String = if (html.isBlank()) "<p><br></p>" else html
 }

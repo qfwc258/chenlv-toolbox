@@ -6,6 +6,7 @@ import android.net.Uri
 import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -19,6 +20,9 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.staggeredgrid.LazyVerticalStaggeredGrid
 import androidx.compose.foundation.lazy.staggeredgrid.StaggeredGridCells
 import androidx.compose.foundation.lazy.staggeredgrid.itemsIndexed
@@ -55,6 +59,9 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -350,14 +357,42 @@ private fun NoteDetailScreen(
     }
 
     if (showImagePicker) {
+        val thumbnails = remember(images) { images.map { NoteHtml.decodeThumbnail(it) } }
         AlertDialog(
             onDismissRequest = { showImagePicker = false },
             title = { Text("复制哪张图片？") },
             text = {
-                Column(Modifier.fillMaxWidth()) {
-                    images.forEachIndexed { i, _ ->
-                        TextButton(onClick = { showImagePicker = false; copyImageAt(i) }) {
-                            Text("图片 ${i + 1}", modifier = Modifier.fillMaxWidth())
+                LazyColumn(Modifier.fillMaxWidth().heightIn(max = 360.dp)) {
+                    itemsIndexed(images) { i, _ ->
+                        TextButton(
+                            onClick = { showImagePicker = false; copyImageAt(i) },
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Row(
+                                Modifier.fillMaxWidth(),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                val bmp = thumbnails.getOrNull(i)
+                                if (bmp != null) {
+                                    Image(
+                                        bmp.asImageBitmap(),
+                                        contentDescription = "图片 ${i + 1} 缩略图",
+                                        modifier = Modifier.size(56.dp).clip(UI_RADIUS_MD),
+                                        contentScale = ContentScale.Crop
+                                    )
+                                } else {
+                                    Box(
+                                        Modifier.size(56.dp).clip(UI_RADIUS_MD)
+                                            .background(MaterialTheme.colorScheme.surfaceVariant),
+                                        contentAlignment = Alignment.Center
+                                    ) {
+                                        Text("图", fontSize = 16.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                    }
+                                }
+                                Spacer(Modifier.width(UI_SPACE_CARD))
+                                Text("图片 ${i + 1}", style = BrandTokens.BODY_STYLE,
+                                    modifier = Modifier.weight(1f))
+                            }
                         }
                     }
                 }
