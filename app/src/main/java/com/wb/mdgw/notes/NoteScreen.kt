@@ -33,6 +33,8 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.ContentCopy
+import androidx.compose.material.icons.filled.Event
+import androidx.compose.material.icons.filled.EditNote
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.PushPin
@@ -52,8 +54,10 @@ import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -68,6 +72,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.wb.mdgw.BrandTokens
+import com.wb.mdgw.SegmentedTabs
 import com.wb.mdgw.UI_RADIUS_MD
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -78,15 +83,36 @@ import java.util.Locale
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun NoteScreen(onBack: () -> Unit) {
+fun NoteScreen(
+    onBack: () -> Unit,
+    initialTarget: Pair<String, String>? = null
+) {
     val context = LocalContext.current
     var notes by remember { mutableStateOf(NoteStore.load(context)) }
     var keyword by remember { mutableStateOf("") }
+    // 0 = 便签，1 = 日程（数据各自独立，互不污染）；从全局搜索进入时定位到目标标签
+    var tab by remember { mutableIntStateOf(0) }
+    var schedules by remember { mutableStateOf(ScheduleStore.load(context)) }
+    var confirmDeleteSchedule by remember { mutableStateOf<Schedule?>(null) }
     // 查看的便签 id；编辑中的便签 id（null 表示不在编辑）
     var viewingId by remember { mutableStateOf<String?>(null) }
     var editingId by remember { mutableStateOf<String?>(null) }
     var isNew by remember { mutableStateOf(false) }
     var confirmDelete by remember { mutableStateOf<StickyNote?>(null) }
+    var editingSchedule by remember { mutableStateOf<Schedule?>(null) }
+    // 页面常驻：每次从全局搜索带入新目标时重新定位（不能只靠 remember 初值）
+    LaunchedEffect(initialTarget) {
+        if (initialTarget != null) {
+            val (kind, id) = initialTarget
+            if (kind == "schedule") {
+                tab = 1
+                editingSchedule = ScheduleStore.load(context).firstOrNull { it.id == id }
+            } else if (kind == "note") {
+                tab = 0
+                viewingId = id
+            }
+        }
+    }
 
     fun persist(list: List<StickyNote>) {
         val deduped = list.dedupeById()
@@ -94,10 +120,22 @@ fun NoteScreen(onBack: () -> Unit) {
         NoteStore.save(context, deduped)
     }
 
+    fun persistSchedules(list: List<Schedule>) {
+        val deduped = list.dedupeById()
+        schedules = deduped
+        ScheduleStore.save(context, deduped)
+    }
+
     val filtered = remember(notes, keyword) {
         if (keyword.isBlank()) notes
         else notes.filter {
             it.title.contains(keyword, true) || NoteHtml.plainText(it.content, 1000).contains(keyword, true)
+        }
+    }
+    val scheduleFiltered = remember(schedules, keyword) {
+        if (keyword.isBlank()) schedules
+        else schedules.filter {
+            it.title.contains(keyword, true) || it.note.contains(keyword, true)
         }
     }
 
@@ -154,39 +192,84 @@ fun NoteScreen(onBack: () -> Unit) {
                 containerColor = BrandTokens.BrandPaper,
                 topBar = {
                     TopAppBar(
-                        title = { Text("便签", style = BrandTokens.BrandTopBarTitleStyle.copy(fontSize = BrandTokens.TYPE_TITLE_SP.sp)) },
+                        title = {
+                            Text(
+                                if (tab == 0) "便签" else "日程",
+                                style = BrandTokens.BrandTopBarTitleStyle.copy(fontSize = BrandTokens.TYPE_TITLE_SP.sp)
+                            )
+                        },
                         navigationIcon = {
                             IconButton(onClick = onBack) {
                                 Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "返回")
                             }
                         },
                         actions = {
-                            Text("${notes.size} 条", fontSize = 11.sp, color = MaterialTheme.colorScheme.outline,
-                                modifier = Modifier.padding(end = 12.dp))
+                            Text(
+                                "${if (tab == 0) notes.size else schedules.size} 条",
+                                fontSize = 11.sp, color = MaterialTheme.colorScheme.outline,
+                                modifier = Modifier.padding(end = 12.dp)
+                            )
                         },
                         colors = TopAppBarDefaults.topAppBarColors(containerColor = BrandTokens.BrandPaper)
                     )
                 },
                 floatingActionButton = {
                     FloatingActionButton(onClick = {
-                        val created = NoteStore.newNote()
-                        persist(notes.upsert(created))
-                        editingId = created.id
-                        isNew = true
-                    }) { Icon(Icons.Default.Add, contentDescription = "新建便签") }
+                        if (tab == 0) {
+                            val created = NoteStore.newNote()
+                            persist(notes.upsert(created))
+                            editingId = created.id
+                            isNew = true
+                        } else {
+                            editingSchedule = ScheduleStore.newSchedule()
+                        }
+                    }) {
+                        Icon(
+                            Icons.Default.Add,
+                            contentDescription = if (tab == 0) "新建便签" else "新建日程"
+                        )
+                    }
                 }
             ) { pad ->
                 Column(Modifier.fillMaxSize().padding(pad).padding(horizontal = 12.dp)) {
+                    SegmentedTabs(
+                        items = listOf("便签" to Icons.Default.EditNote, "日程" to Icons.Default.Event),
+                        selectedIndex = tab,
+                        onSelect = { tab = it },
+                        modifier = Modifier.fillMaxWidth().padding(top = 8.dp)
+                    )
                     OutlinedTextField(
                         value = keyword,
                         onValueChange = { keyword = it },
                         modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp),
-                        placeholder = { Text("搜索便签（标题或内容）", fontSize = 12.sp) },
+                        placeholder = {
+                            Text(
+                                if (tab == 0) "搜索便签（标题或内容）" else "搜索日程（标题或备注）",
+                                fontSize = 12.sp
+                            )
+                        },
                         leadingIcon = { Icon(Icons.Default.Search, contentDescription = null, modifier = Modifier.size(18.dp)) },
                         singleLine = true,
                         shape = UI_RADIUS_MD
                     )
-                    if (filtered.isEmpty()) {
+                    if (tab == 1) {
+                        // ---------- 日程列表 ----------
+                        if (scheduleFiltered.isEmpty()) {
+                            Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                                Text(
+                                    if (keyword.isNotBlank()) "没有匹配的日程" else "还没有日程，点右下角 + 新建",
+                                    fontSize = 13.sp, color = MaterialTheme.colorScheme.outline
+                                )
+                            }
+                        } else {
+                            ScheduleList(
+                                items = scheduleFiltered,
+                                onToggleDone = { s -> persistSchedules(schedules.upsert(s.copy(done = !s.done))) },
+                                onEdit = { editingSchedule = it },
+                                onDelete = { confirmDeleteSchedule = it }
+                            )
+                        }
+                    } else if (filtered.isEmpty()) {
                         Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                             Text(
                                 if (keyword.isNotBlank()) "没有匹配的便签" else "还没有便签，点右下角 + 新建",
@@ -233,6 +316,34 @@ fun NoteScreen(onBack: () -> Unit) {
                 }) { Text("删除") }
             },
             dismissButton = { TextButton(onClick = { confirmDelete = null }) { Text("取消") } }
+        )
+    }
+
+    editingSchedule?.let { item ->
+        ScheduleEditorDialog(
+            initial = item,
+            onDismiss = { editingSchedule = null },
+            onSave = { saved ->
+                persistSchedules(schedules.upsert(saved))
+                editingSchedule = null
+                Toast.makeText(context, "日程已保存", Toast.LENGTH_SHORT).show()
+            }
+        )
+    }
+
+    confirmDeleteSchedule?.let { item ->
+        AlertDialog(
+            onDismissRequest = { confirmDeleteSchedule = null },
+            title = { Text("删除日程") },
+            text = { Text("确定删除「${item.title}」吗？删除后不可恢复。") },
+            confirmButton = {
+                TextButton(onClick = {
+                    persistSchedules(schedules.filter { it.id != item.id })
+                    confirmDeleteSchedule = null
+                    Toast.makeText(context, "日程已删除", Toast.LENGTH_SHORT).show()
+                }) { Text("删除") }
+            },
+            dismissButton = { TextButton(onClick = { confirmDeleteSchedule = null }) { Text("取消") } }
         )
     }
 }

@@ -40,7 +40,9 @@ import androidx.compose.material.icons.filled.Gavel
 import androidx.compose.material.icons.filled.GridView
 import androidx.compose.material.icons.filled.Dns
 import androidx.compose.material.icons.filled.Inventory
+import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.PictureAsPdf
+import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Slideshow
 import androidx.compose.material3.*
@@ -132,7 +134,8 @@ fun MdGwTheme(darkTheme: Boolean = false, content: @Composable () -> Unit) {
 private enum class Route {
     HOME, WORD, PDF, WECHAT, PPTX, SETTINGS, SCREENSHOT, LAW_SEARCH, DOC_GEN,
     EVIDENCE_CATALOG, DOCUMENTS, FTP, INJURY, ELEMENT_DOC,
-    LITIGATION_FEE, LPR_INTEREST, LABOR_COMP, NOTE, PERIOD, AI_CHAT
+    LITIGATION_FEE, LPR_INTEREST, LABOR_COMP, NOTE, PERIOD, AI_CHAT,
+    CASE_PROFILE, SEARCH
 }
 
 /** 宫格功能项 */
@@ -158,6 +161,7 @@ private val HOME_FEATURES = listOf(
     Feature(Route.LABOR_COMP, "劳动补偿金", Icons.Default.Calculate),
     Feature(Route.PERIOD, "期间时效", Icons.Default.Event),
     Feature(Route.NOTE, "便签", Icons.Default.EditNote),
+    Feature(Route.CASE_PROFILE, "案件档案", Icons.Default.Person),
     Feature(Route.DOCUMENTS, "我的文档", Icons.Default.Folder),
     Feature(Route.FTP, "FTP 服务", Icons.Default.Dns)
 )
@@ -195,6 +199,11 @@ fun AppScreen(initialUri: Uri? = null) {
     var route by remember { mutableStateOf(initialRoute) }
     // 跨页流转：截图排版等产物一键带入「PDF 处理」（加页码/盖章）
     var pendingPdfUri by remember { mutableStateOf<Uri?>(null) }
+    // 全局搜索跳转参数：法律查询关键词 / 要素式文书模板 / 便签日程目标 / 最近文件
+    var searchLawQuery by remember { mutableStateOf("") }
+    var searchTemplateId by remember { mutableStateOf<String?>(null) }
+    var searchNoteTarget by remember { mutableStateOf<Pair<String, String>?>(null) }
+    var searchRecentUri by remember { mutableStateOf<Uri?>(null) }
     val snackbar = remember { SnackbarHostState() }
     val darkMode by AppSettings.darkMode.collectAsState()
 
@@ -215,7 +224,7 @@ fun AppScreen(initialUri: Uri? = null) {
                     WordScreen(
                         snackbar = snackbar,
                         onBack = { route = Route.HOME },
-                        initialUri = initialUri.takeIf { initialRoute == Route.WORD }
+                        initialUri = searchRecentUri ?: initialUri.takeIf { initialRoute == Route.WORD }
                     )
                 }
                 AnimatedVisibility(route == Route.PPTX, enter = fadeIn(), exit = fadeOut()) {
@@ -232,7 +241,10 @@ fun AppScreen(initialUri: Uri? = null) {
 
                 // 要素式文书：最高法 113 份官方要素式示范文本
                 AnimatedVisibility(route == Route.ELEMENT_DOC, enter = fadeIn(), exit = fadeOut()) {
-                    ElementDocScreen(onBack = { route = Route.HOME })
+                    ElementDocScreen(
+                        onBack = { route = Route.HOME; searchTemplateId = null },
+                        initialTemplateId = searchTemplateId
+                    )
                 }
 
                 // 证据目录入口：证据目录 / 法援目录 / 表格填报 三合一
@@ -244,7 +256,7 @@ fun AppScreen(initialUri: Uri? = null) {
                 AnimatedVisibility(route == Route.PDF, enter = fadeIn(), exit = fadeOut()) {
                     SimpleScreenFrame("PDF 处理", onBack = { route = Route.HOME }) {
                         PdfScreen(
-                            initialUri = pendingPdfUri ?: initialUri.takeIf { initialRoute == Route.PDF },
+                            initialUri = searchRecentUri ?: pendingPdfUri ?: initialUri.takeIf { initialRoute == Route.PDF },
                             snackbar = snackbar
                         )
                     }
@@ -262,7 +274,10 @@ fun AppScreen(initialUri: Uri? = null) {
                     }
                 }
                 AnimatedVisibility(route == Route.LAW_SEARCH, enter = fadeIn(), exit = fadeOut()) {
-                    LawSearchNewScreen(onBack = { route = Route.HOME })
+                    LawSearchNewScreen(
+                        onBack = { route = Route.HOME; searchLawQuery = "" },
+                        initialQuery = searchLawQuery
+                    )
                 }
                 AnimatedVisibility(route == Route.AI_CHAT, enter = fadeIn(), exit = fadeOut()) {
                     com.wb.mdgw.ai.AiChatScreen(onBack = { route = Route.HOME })
@@ -286,7 +301,13 @@ fun AppScreen(initialUri: Uri? = null) {
                     PeriodScreen(onBack = { route = Route.HOME })
                 }
                 AnimatedVisibility(route == Route.NOTE, enter = fadeIn(), exit = fadeOut()) {
-                    NoteScreen(onBack = { route = Route.HOME })
+                    NoteScreen(
+                        onBack = { route = Route.HOME; searchNoteTarget = null },
+                        initialTarget = searchNoteTarget
+                    )
+                }
+                AnimatedVisibility(route == Route.CASE_PROFILE, enter = fadeIn(), exit = fadeOut()) {
+                    com.wb.mdgw.cases.CaseProfileScreen(onBack = { route = Route.HOME })
                 }
                 AnimatedVisibility(route == Route.DOCUMENTS, enter = fadeIn(), exit = fadeOut()) {
                     DocumentsScreen(
@@ -305,6 +326,40 @@ fun AppScreen(initialUri: Uri? = null) {
                 }
                 AnimatedVisibility(route == Route.FTP, enter = fadeIn(), exit = fadeOut()) {
                     FtpScreen(onBack = { route = Route.HOME })
+                }
+                AnimatedVisibility(route == Route.SEARCH, enter = fadeIn(), exit = fadeOut()) {
+                    GlobalSearchScreen(
+                        features = remember {
+                            HOME_FEATURES.map {
+                                GlobalSearchItem(
+                                    kind = "route",
+                                    title = it.title,
+                                    subtitle = "功能入口",
+                                    target = it.route.name,
+                                    section = "功能"
+                                )
+                            }
+                        },
+                        onBack = { route = Route.HOME },
+                        onPick = { item ->
+                            when (item.kind) {
+                                "route" -> route = runCatching { Route.valueOf(item.target) }.getOrDefault(Route.HOME)
+                                "template" -> { searchTemplateId = item.target; route = Route.ELEMENT_DOC }
+                                "note", "schedule" -> { searchNoteTarget = item.kind to item.target; route = Route.NOTE }
+                                "law_query" -> { searchLawQuery = item.target; route = Route.LAW_SEARCH }
+                                "recent" -> {
+                                    val uri = runCatching { Uri.parse(item.target) }.getOrNull()
+                                    if (uri != null) {
+                                        searchRecentUri = uri
+                                        val name = FileUtils.displayName(context, uri).lowercase()
+                                        route = if (name.endsWith(".pdf") || uri.toString().contains("pdf", true)) Route.PDF else Route.WORD
+                                    } else {
+                                        Toast.makeText(context, "无法打开该文件", Toast.LENGTH_SHORT).show()
+                                    }
+                                }
+                            }
+                        }
+                    )
                 }
 
             }
@@ -356,6 +411,9 @@ private fun HomeScreen(onOpen: (Route) -> Unit) {
                         IconButton(onClick = { editMode = true }) {
                             Icon(Icons.Default.Edit, contentDescription = "编辑布局")
                         }
+                    }
+                    IconButton(onClick = { onOpen(Route.SEARCH) }) {
+                        Icon(Icons.Default.Search, contentDescription = "全局搜索")
                     }
                     IconButton(onClick = { onOpen(Route.SETTINGS) }) {
                         Icon(Icons.Default.Settings, contentDescription = "设置")

@@ -21,15 +21,20 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import android.widget.Toast
 import com.wb.mdgw.BrandTokens
 import com.wb.mdgw.calc.CalcCard
 import com.wb.mdgw.calc.CalcCopyShareBar
 import com.wb.mdgw.calc.CalcScrollBody
 import com.wb.mdgw.calc.SegmentedButton2
+import com.wb.mdgw.notes.ScheduleStore
+import com.wb.mdgw.notes.addScheduleToCalendar
+import com.wb.mdgw.notes.upsert
 import com.wb.mdgw.period.LegalCalendarEngine.VerificationStatus
 import java.time.LocalDate
 
@@ -90,6 +95,7 @@ fun PeriodScreen(onBack: () -> Unit) {
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun LegalDeadlineTab() {
+    val context = LocalContext.current
     val today = remember { LegalCalendarEngine.todayChinaYmd() }
     var presetId by remember { mutableStateOf(LegalPresets.ALL.first().id) }
     var start by remember { mutableStateOf(today) }
@@ -182,6 +188,29 @@ private fun LegalDeadlineTab() {
                 Text("当前期限临近届满，建议尽快准备材料并核对送达回证与立案节点。",
                     fontSize = 11.sp, color = Color(0xFF8A6D3B))
             }
+
+            // 一键加入日程：落盘后交给系统日历提醒（同标题同届满日不重复添加）
+            OutlinedButton(
+                onClick = {
+                    val existing = ScheduleStore.load(context)
+                    if (DeadlineScheduleBridge.isDuplicate(existing, preset, c)) {
+                        Toast.makeText(context, "该期限已在日程中", Toast.LENGTH_SHORT).show()
+                    } else {
+                        val schedule = DeadlineScheduleBridge.buildSchedule(preset, c)
+                            .copy(id = java.util.UUID.randomUUID().toString())
+                        ScheduleStore.save(context, existing.upsert(schedule))
+                        addScheduleToCalendar(context, schedule)
+                        Toast.makeText(context, "已加入日程，请在系统日历确认保存", Toast.LENGTH_SHORT).show()
+                    }
+                },
+                modifier = Modifier.fillMaxWidth(),
+                shape = UI_RADIUS_MD
+            ) {
+                Icon(Icons.Default.Event, contentDescription = null, modifier = Modifier.size(16.dp))
+                Spacer(Modifier.size(6.dp))
+                Text("加入日程（届满日 09:00 提醒）", fontSize = 13.sp)
+            }
+
             CalcCopyShareBar(summary, "期间时效-${preset.shortLabel}.txt")
         }
     }

@@ -56,6 +56,7 @@ import androidx.compose.material.icons.filled.FolderOpen
 import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.KeyboardArrowUp
 import androidx.compose.material.icons.filled.MoreVert
+import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.PictureAsPdf
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.PlaylistAdd
@@ -102,6 +103,9 @@ import androidx.compose.ui.unit.sp
 import com.wb.mdgw.BrandTokens
 import com.wb.mdgw.FileUtils
 import com.wb.mdgw.SettingsStore
+import com.wb.mdgw.cases.CasePartyPickerDialog
+import com.wb.mdgw.cases.CaseProfileStore
+import com.wb.mdgw.cases.applyProfileToFieldDoc
 import com.wb.mdgw.UI_BTN_RADIUS
 import com.wb.mdgw.UI_PRIMARY_BUTTON_HEIGHT
 import com.wb.mdgw.UI_RADIUS_LG
@@ -243,6 +247,7 @@ fun DocGenScreen(onBack: () -> Unit) {
     // AI 填表浮层（两种模式：粘贴文书拆解 / 指令补全）
     var showAiFill by remember { mutableStateOf(false) }
     var showBatch by remember { mutableStateOf(false) }
+    var showCasePicker by remember { mutableStateOf(false) }
 
     /** 保存类型列表；当前选中项被删掉时落到第一项，并清理被删类型码的默认值 */
     fun persistTypeList(newList: List<DocTypeItem>) {
@@ -719,6 +724,9 @@ fun DocGenScreen(onBack: () -> Unit) {
                         }
                     },
                     actions = {
+                        IconButton(onClick = { showCasePicker = true }) {
+                            Icon(Icons.Default.Person, contentDescription = "从案件档案带入")
+                        }
                         IconButton(onClick = { showBatch = true }) {
                             Icon(Icons.Default.LinearScale, contentDescription = "批量生成")
                         }
@@ -1628,6 +1636,30 @@ fun DocGenScreen(onBack: () -> Unit) {
                 columnsOfSnapshot = { DocGenBatchBridge.columnsOfSnapshot(it) }
             ),
             onDismiss = { showBatch = false }
+        )
+    }
+
+    // 案件档案带入：委托人四要素 + 案由 + 案号（其余字段保留原值手填）
+    if (showCasePicker) {
+        val profiles = remember { CaseProfileStore.load(context) }
+        CasePartyPickerDialog(
+            targetRoleTag = "plaintiff_person",
+            profiles = profiles,
+            caseOnly = true,
+            onPick = { profile, party ->
+                val (doc, changed) = applyProfileToFieldDoc(
+                    FieldDoc(lines, aiFilledKeys = aiFilledKeys, aiFilledAt = aiFilledAt),
+                    profile, party
+                )
+                if (changed > 0) {
+                    persistLines(doc.lines)
+                    scope.launch { snackbar.showSnackbar("已从「${profile.displayName}」带入 $changed 个字段") }
+                } else {
+                    scope.launch { snackbar.showSnackbar("档案中无可带入的信息") }
+                }
+                showCasePicker = false
+            },
+            onDismiss = { showCasePicker = false }
         )
     }
 

@@ -31,13 +31,23 @@ import com.wb.mdgw.BrandTokens
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun ElementDocScreen(onBack: () -> Unit) {
+fun ElementDocScreen(
+    onBack: () -> Unit,
+    initialTemplateId: String? = null
+) {
     val context = LocalContext.current
     val snackbar = remember { SnackbarHostState() }
 
     // 阶段：领域选择 / 文书列表 / 填表
+    // 从全局搜索进入时直接定位到目标模板的填表页
     var selectedDomain by remember { mutableStateOf<String?>(null) }
     var selectedTemplate by remember { mutableStateOf<SpcTemplate?>(null) }
+    // 页面常驻，每次从全局搜索带入新模板时都要重新定位（不能只靠 remember 初值）
+    LaunchedEffect(initialTemplateId) {
+        if (!initialTemplateId.isNullOrBlank()) {
+            selectedTemplate = SpcCorpusStore.find(context, initialTemplateId)
+        }
+    }
     var roleFilter by remember { mutableStateOf("all") }
     var keyword by remember { mutableStateOf("") }
     var showSearch by remember { mutableStateOf(false) }
@@ -78,6 +88,9 @@ fun ElementDocScreen(onBack: () -> Unit) {
                 navigationIcon = {
                     IconButton(onClick = {
                         when {
+                            selectedTemplate != null && initialTemplateId != null -> {
+                                selectedTemplate = null; onBack()
+                            }
                             selectedTemplate != null -> selectedTemplate = null
                             selectedDomain != null -> { selectedDomain = null; keyword = "" }
                             else -> onBack()
@@ -101,7 +114,14 @@ fun ElementDocScreen(onBack: () -> Unit) {
             ElementFillScreen(
                 template = template,
                 initialDraft = null, // 填表页内按案名加载草稿
-                onBack = { selectedTemplate = null },
+                onBack = {
+                    if (initialTemplateId != null) {
+                        selectedTemplate = null
+                        onBack()
+                    } else {
+                        selectedTemplate = null
+                    }
+                },
                 snackbar = snackbar
             )
         } else {

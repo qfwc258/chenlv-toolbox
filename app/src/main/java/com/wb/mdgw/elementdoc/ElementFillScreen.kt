@@ -46,6 +46,8 @@ import androidx.compose.ui.unit.sp
 import com.wb.mdgw.AppSettings
 import com.wb.mdgw.BrandTokens
 import com.wb.mdgw.FileUtils
+import com.wb.mdgw.cases.CasePartyPickerDialog
+import com.wb.mdgw.cases.CaseProfileStore
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -903,6 +905,7 @@ private fun CheckboxTextField(
     val lawyerProfile by AppSettings.lawyerProfile.collectAsState()
     var editing by remember { mutableStateOf(false) }
     var showQuickFill by remember { mutableStateOf(false) }
+    var showCasePicker by remember { mutableStateOf(false) }
     var quickData by remember { mutableStateOf(PartyFillEngine.Data()) }
     val tokens = remember(text) { ElementEngine.parseCheckboxTokens(text) }
     // 仅"先行调解"要素行（官方 roleTag）或显式开启时渲染一键快捷键，且常驻不折叠
@@ -957,15 +960,25 @@ private fun CheckboxTextField(
                 Text("一键带入我的执业证信息", fontSize = TypeScale.AUX)
             }
         }
-        // 主体行：打开快速结构化填入面板
+        // 主体行：快速结构化填入 + 从案件档案带入
         if (fillable) {
-            TextButton(
-                onClick = { quickData = PartyFillEngine.Data(); showQuickFill = true },
-                contentPadding = PaddingValues(horizontal = 6.dp, vertical = 2.dp)
-            ) {
-                Icon(Icons.Default.AutoAwesome, contentDescription = null, modifier = Modifier.size(14.dp))
-                Spacer(Modifier.size(4.dp))
-                Text("快速结构化填入", fontSize = TypeScale.AUX)
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                TextButton(
+                    onClick = { quickData = PartyFillEngine.Data(); showQuickFill = true },
+                    contentPadding = PaddingValues(horizontal = 6.dp, vertical = 2.dp)
+                ) {
+                    Icon(Icons.Default.AutoAwesome, contentDescription = null, modifier = Modifier.size(14.dp))
+                    Spacer(Modifier.size(4.dp))
+                    Text("快速填入", fontSize = TypeScale.AUX)
+                }
+                TextButton(
+                    onClick = { showCasePicker = true },
+                    contentPadding = PaddingValues(horizontal = 6.dp, vertical = 2.dp)
+                ) {
+                    Icon(Icons.Default.Person, contentDescription = null, modifier = Modifier.size(14.dp))
+                    Spacer(Modifier.size(4.dp))
+                    Text("从档案选", fontSize = TypeScale.AUX)
+                }
             }
         }
         // 可视勾选区：按 □/☑ 切段渲染
@@ -996,6 +1009,22 @@ private fun CheckboxTextField(
                 showQuickFill = false
                 Toast.makeText(context, "已按官方表格结构填入", Toast.LENGTH_SHORT).show()
             }
+        )
+    }
+
+    if (showCasePicker) {
+        val profiles = remember { CaseProfileStore.load(context) }
+        CasePartyPickerDialog(
+            targetRoleTag = roleTag,
+            profiles = profiles,
+            onPick = { _, party ->
+                if (party != null) {
+                    onTextChange(PartyFillEngine.applyToCellText(text, roleTag, party.data))
+                    Toast.makeText(context, "已带入「${party.displayName}」", Toast.LENGTH_SHORT).show()
+                }
+                showCasePicker = false
+            },
+            onDismiss = { showCasePicker = false }
         )
     }
 }

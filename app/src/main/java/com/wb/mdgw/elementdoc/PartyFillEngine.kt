@@ -1,5 +1,7 @@
 package com.wb.mdgw.elementdoc
 
+import kotlinx.serialization.Serializable
+
 /**
  * 要素式文书「快速结构化填入」引擎（Kotlin 复刻参照仓库 spcOfficialTemplates.ts 的
  * applyPartyQuickFillToCellText / createEmptyPartyQuickFill，Apache-2.0）。
@@ -11,6 +13,7 @@ package com.wb.mdgw.elementdoc
 object PartyFillEngine {
 
     /** 主体快速填入的结构化字段（对齐参照仓库 PartyQuickFillData） */
+    @Serializable
     data class Data(
         val name: String = "",
         val gender: String = "",

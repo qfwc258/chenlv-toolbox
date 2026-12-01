@@ -86,7 +86,8 @@ private fun tryFindDirect(corpus: NationalLawCorpus, query: String): NationalEnt
 fun LawSearchNewScreen(
     onBack: () -> Unit,
     embedded: Boolean = false,
-    contentPadding: PaddingValues = PaddingValues(0.dp)
+    contentPadding: PaddingValues = PaddingValues(0.dp),
+    initialQuery: String = ""
 ) {
     val context = LocalContext.current
     val checklists = remember { LawCorpusStore.checklists(context) }
@@ -95,7 +96,7 @@ fun LawSearchNewScreen(
     val nationalAsOf = remember { NationalLawStore.dataAsOf(context) }
 
     var tab by remember { mutableIntStateOf(0) }
-    var query by remember { mutableStateOf("") }
+    var query by remember { mutableStateOf(initialQuery) }
     var expandedKey by remember { mutableStateOf<String?>(null) }
     // 全国库部门法筛选（空=全部）——法律查询始终只检索全国法规库
     var department by remember { mutableStateOf<String?>(null) }
