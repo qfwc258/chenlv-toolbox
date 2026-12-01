@@ -1,6 +1,9 @@
 package com.wb.mdgw
 
+import android.net.Uri
 import android.widget.Toast
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -58,6 +61,11 @@ fun SettingsScreen() {
     val pptxAutoPaginate by AppSettings.pptxAutoPaginate.collectAsState()
     var showAbout by remember { mutableStateOf(false) }
     var showCss by remember { mutableStateOf(false) }
+    var confirmRestore by remember { mutableStateOf<Uri?>(null) }
+    var backupBusy by remember { mutableStateOf(false) }
+    val restoreLauncher = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri != null) confirmRestore = uri
+    }
     var toneInput by remember { mutableStateOf(pptxTone) }
     // 执业档案：编辑中的草稿，点「保存执业档案」才落盘，避免边输边存产生半截数据
     val lawyerProfile by AppSettings.lawyerProfile.collectAsState()
@@ -147,6 +155,27 @@ fun SettingsScreen() {
                         }) { Text("清除", fontSize = 14.sp) }
                     } else {
                         Text("—", fontSize = 14.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                }
+            }
+            // 数据备份：本地全量导出 / 覆盖恢复（恢复后需重启，Store 内有内存缓存）
+            SettingsRow(
+                title = "数据备份",
+                desc = "导出便签、日程、档案、草稿与设置；恢复将覆盖现有数据"
+            ) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    TextButton(onClick = {
+                        backupBusy = true
+                        val saved = BackupManager.export(context)
+                        backupBusy = false
+                        if (saved != null) {
+                            Toast.makeText(context, "备份已保存：${saved.displayPath}", Toast.LENGTH_LONG).show()
+                        } else {
+                            Toast.makeText(context, "备份失败", Toast.LENGTH_SHORT).show()
+                        }
+                    }) { Text(if (backupBusy) "导出中…" else "导出", fontSize = 14.sp) }
+                    TextButton(onClick = { restoreLauncher.launch(arrayOf("application/zip", "*/*")) }) {
+                        Text("恢复", fontSize = 14.sp)
                     }
                 }
             }
@@ -430,6 +459,24 @@ fun SettingsScreen() {
             initialCss = AppSettings.wechatCss.value,
             onDismiss = { showCss = false },
             onSave = { AppSettings.setWechatCss(context, it) }
+        )
+    }
+    confirmRestore?.let { uri ->
+        AlertDialog(
+            onDismissRequest = { confirmRestore = null },
+            title = { Text("恢复备份") },
+            text = { Text("将用备份文件覆盖当前全部本地数据，覆盖后需重启 App 才能生效。确定继续？") },
+            confirmButton = {
+                TextButton(onClick = {
+                    val n = runCatching { BackupManager.restore(context, uri) }.getOrElse {
+                        Toast.makeText(context, "恢复失败：${it.message}", Toast.LENGTH_LONG).show()
+                        -1
+                    }
+                    if (n > 0) Toast.makeText(context, "已恢复 $n 个文件，请重启 App", Toast.LENGTH_LONG).show()
+                    confirmRestore = null
+                }) { Text("恢复", color = BrandTokens.BrandRed) }
+            },
+            dismissButton = { TextButton(onClick = { confirmRestore = null }) { Text("取消") } }
         )
     }
 }

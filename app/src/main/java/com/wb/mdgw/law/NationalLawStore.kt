@@ -43,7 +43,9 @@ object NationalLawStore {
     fun load(context: Context): NationalLawCorpus? {
         cached?.let { return it }
         val raw = readRaw(context) ?: return null
-        val corpus = runCatching { json.decodeFromString<NationalLawCorpus>(raw) }.getOrNull()
+        val builtin = runCatching { json.decodeFromString<NationalLawCorpus>(raw) }.getOrNull()
+        // 内置只读快照 + 用户自建库合并；用户的隐藏/同名覆盖在这里统一生效
+        val corpus = UserLawMerge.mergedCorpus(builtin, UserLawStore.load(context))
         cached = corpus
         return corpus
     }

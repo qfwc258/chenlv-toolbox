@@ -37,7 +37,6 @@ import androidx.compose.material.icons.filled.KeyboardArrowUp
 import androidx.compose.material.icons.filled.Event
 import androidx.compose.material.icons.filled.Folder
 import androidx.compose.material.icons.filled.Gavel
-import androidx.compose.material.icons.filled.GridView
 import androidx.compose.material.icons.filled.Dns
 import androidx.compose.material.icons.filled.Inventory
 import androidx.compose.material.icons.filled.Person
@@ -373,7 +372,6 @@ fun AppScreen(initialUri: Uri? = null) {
 private fun HomeScreen(onOpen: (Route) -> Unit) {
     val context = LocalContext.current
     var editMode by remember { mutableStateOf(false) }
-    var showManager by remember { mutableStateOf(false) }
     var features by remember { mutableStateOf(HomeLayoutStore.arrange(context, HOME_FEATURES) { it.route.name }) }
 
     fun refresh() { features = HomeLayoutStore.arrange(context, HOME_FEATURES) { it.route.name } }
@@ -405,9 +403,6 @@ private fun HomeScreen(onOpen: (Route) -> Unit) {
                             Icon(Icons.Default.Check, contentDescription = "完成编辑")
                         }
                     } else {
-                        IconButton(onClick = { showManager = true }) {
-                            Icon(Icons.Default.GridView, contentDescription = "管理入口")
-                        }
                         IconButton(onClick = { editMode = true }) {
                             Icon(Icons.Default.Edit, contentDescription = "编辑布局")
                         }
@@ -463,50 +458,6 @@ private fun HomeScreen(onOpen: (Route) -> Unit) {
         }
     }
 
-    if (showManager) {
-        HomeManagerDialog(
-            onDismiss = { showManager = false },
-            onChanged = { refresh() }
-        )
-    }
-}
-
-/** 入口管理：显示全部入口（含已隐藏），用开关控制显示/隐藏 */
-@OptIn(ExperimentalMaterial3Api::class)
-@Composable
-private fun HomeManagerDialog(onDismiss: () -> Unit, onChanged: () -> Unit) {
-    val context = LocalContext.current
-    var hidden by remember { mutableStateOf(HomeLayoutStore.hidden(context)) }
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        title = { Text("管理首页入口", fontSize = com.wb.mdgw.BrandTokens.TYPE_TITLE_SP.sp) },
-        text = {
-            Column(Modifier.verticalScroll(rememberScrollState())) {
-                Text("关闭开关的入口将从首页隐藏，数据不会丢失。", fontSize = 11.sp,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant)
-                Spacer(Modifier.height(6.dp))
-                HOME_FEATURES.forEach { f ->
-                    Row(Modifier.fillMaxWidth().padding(vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-                        Text(f.title, fontSize = 13.sp, modifier = Modifier.weight(1f))
-                        Switch(
-                            checked = f.route.name !in hidden,
-                            onCheckedChange = { checked ->
-                                hidden = if (checked) hidden - f.route.name else hidden + f.route.name
-                                HomeLayoutStore.saveHidden(context, hidden)
-                                onChanged()
-                            }
-                        )
-                    }
-                }
-                Spacer(Modifier.height(8.dp))
-                TextButton(onClick = {
-                    HomeLayoutStore.reset(context)
-                    hidden = emptySet(); onChanged()
-                }) { Text("恢复默认布局", color = BrandTokens.BrandRed) }
-            }
-        },
-        confirmButton = { TextButton(onClick = onDismiss) { Text("完成") } }
-    )
 }
 
 /** 分组标签保留 composable 定义（暂未使用，后续若需要分组可快速启用），

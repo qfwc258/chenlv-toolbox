@@ -29,6 +29,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.filled.AccountBalance
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.KeyboardArrowDown
@@ -90,10 +91,14 @@ fun LawSearchNewScreen(
     initialQuery: String = ""
 ) {
     val context = LocalContext.current
+    // 管理页保存自建法规后 revision +1，强制重建语料与索引
+    var revision by remember { mutableIntStateOf(0) }
     val checklists = remember { LawCorpusStore.checklists(context) }
-    val nationalCorpus = remember { NationalLawStore.load(context) }
-    val nationalEntries = remember { NationalLawStore.entries(context) }
-    val nationalAsOf = remember { NationalLawStore.dataAsOf(context) }
+    val nationalCorpus = remember(revision) { NationalLawStore.load(context) }
+    val nationalEntries = remember(revision) { NationalLawStore.entries(context) }
+    val nationalAsOf = remember(revision) { NationalLawStore.dataAsOf(context) }
+    val customLawNames = remember(revision) { UserLawMerge.customLawNames(UserLawStore.load(context)) }
+    var showManager by remember { mutableStateOf(false) }
 
     var tab by remember { mutableIntStateOf(0) }
     var query by remember { mutableStateOf(initialQuery) }
@@ -171,6 +176,11 @@ fun LawSearchNewScreen(
                         navigationIcon = {
                             IconButton(onClick = onBack) {
                                 Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "返回")
+                            }
+                        },
+                        actions = {
+                            IconButton(onClick = { showManager = true }) {
+                                Icon(Icons.Default.AccountBalance, contentDescription = "法规管理")
                             }
                         },
                         colors = TopAppBarDefaults.topAppBarColors(containerColor = BrandTokens.BrandPaper)
@@ -421,11 +431,18 @@ fun LawSearchNewScreen(
                 }
             }
 
-            1 -> CitationVerifyTab(nationalCorpus, nationalAsOf)
+            1 -> CitationVerifyTab(nationalCorpus, nationalAsOf, customLawNames)
             2 -> ChecklistsTab(checklists)
-            3 -> AboutTab(nationalCorpus?.articleCount ?: 0, nationalAsOf)
+            3 -> AboutTab(nationalCorpus?.articleCount ?: 0, nationalAsOf, customLawNames.size)
         }
         }
+    }
+
+    if (showManager) {
+        UserLawManagerScreen(
+            onBack = { showManager = false },
+            onChanged = { revision++ }
+        )
     }
 }
 
@@ -557,7 +574,7 @@ private fun NationalStatuteCard(
 
 /** 引用核验：把一段文字里的《法》第N条逐条核验，列出不存在/编造的引用 */
 @Composable
-private fun CitationVerifyTab(corpus: NationalLawCorpus?, dataAsOf: String) {
+private fun CitationVerifyTab(corpus: NationalLawCorpus?, dataAsOf: String, customLawNames: Set<String>) {
     var text by remember { mutableStateOf("") }
     var report by remember { mutableStateOf<CitationReport?>(null) }
     var expanded by remember { mutableStateOf<String?>(null) }
@@ -629,6 +646,10 @@ private fun CitationVerifyTab(corpus: NationalLawCorpus?, dataAsOf: String) {
                     }
                     Text(d.message, fontSize = 11.sp, color = MaterialTheme.colorScheme.outline,
                         modifier = Modifier.padding(top = 3.dp))
+                    if (d.verified && d.resolvedLaw in customLawNames) {
+                        Text("自定义法规 · 非官方现行文本", fontSize = 10.sp, color = Color(0xFF9A773E),
+                            modifier = Modifier.padding(top = 3.dp))
+                    }
                     if (expanded == key && d.articleText.isNotBlank()) {
                         Text("【${d.chapter}】", fontSize = 10.sp, color = MaterialTheme.colorScheme.outline,
                             modifier = Modifier.padding(top = 6.dp))
@@ -638,25 +659,28 @@ private fun CitationVerifyTab(corpus: NationalLawCorpus?, dataAsOf: String) {
             }
         }
         Spacer(Modifier.height(24.dp))
-        Text("语料库截至 $dataAsOf · 以国家法律法规数据库 flk.npc.gov.cn 现行有效文本为准",
-            fontSize = 10.sp, color = MaterialTheme.colorScheme.outline)
+        Text(
+            "语料库截至 $dataAsOf · 内置法规以 flk.npc.gov.cn 现行有效文本为准；自定义法规由用户录入，不代表官方文本",
+            fontSize = 10.sp, color = MaterialTheme.colorScheme.outline
+        )
     }
 }
 
 @Composable
-private fun AboutTab(nationalCount: Int, nationalAsOf: String) {
+private fun AboutTab(nationalCount: Int, nationalAsOf: String, customCount: Int) {
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp)) {
         Text("法律查询 · 全国法规库", fontSize = 18.sp, fontWeight = FontWeight.Bold)
         Spacer(Modifier.height(12.dp))
         listOf(
-            "搜索仅检索全国法规库：$nationalCount 条现行条文（353 部法律，截至 $nationalAsOf），涵盖宪法、民法、刑法、行政法、经济法、社会法、诉讼法等全部部门法。",
+            "搜索仅检索全国法规库：$nationalCount 条条文（截至 $nationalAsOf），内置 353 部法律，另含 $customCount 部用户自建法规。",
             "数据来源 china-law-mcp（MIT）：github.com/thu-lawyer/china-law-mcp，底层为国家法律法规数据库现行条文快照。",
             "引用核验：粘贴任意文本，自动抽取《法》第N条逐条核验，列出编造或不存在的引用——防止 AI 幻觉。",
             "支持简称：民法典、刑法、消保法、劳动合同法、个保法等 300+ 别名。",
             "支持自然检索式：585、第五百八十五条、民法典第585条、民法典 第1165条 第2款、刑法263条。",
             "快速定位：按部门法筛选，或点「更多」按法律名称竖向浏览目录、查看章节、进入全文阅读。",
             "全文阅读：整部法律按章分组展示全部条文，支持章节导航、条号跳转、复制全文与导出 TXT。",
-            "法规以国家法律法规数据库（flk.npc.gov.cn）现行有效文本为准。"
+            "内置法规以国家法律法规数据库（flk.npc.gov.cn）现行有效文本为准；自建法规由用户录入，仅供本地检索与核验，不代表官方文本。",
+            "法规管理：顶栏图标可新增/编辑/删除自建法规，或隐藏无需显示的内置法规（可随时恢复）。"
         ).forEach {
             Text("· $it", fontSize = 12.sp, modifier = Modifier.padding(bottom = 8.dp))
         }
