@@ -312,7 +312,8 @@ private fun EvidenceScreen(onBack: () -> Unit, showTopBar: Boolean = true) {
                 currentSnapshot = { CatalogBatchBridge.snapshot(currentForm, minRows) },
                 suggestName = { CatalogBatchBridge.suggestName(it) },
                 generateOne = { case, subDir -> CatalogBatchBridge.generate(context, case, subDir) },
-                snapshotOfColumns = { CatalogBatchBridge.columnsToSnapshot(it) }
+                snapshotOfColumns = { CatalogBatchBridge.columnsToSnapshot(it) },
+                columnsOfSnapshot = { CatalogBatchBridge.columnsOfSnapshot(it) }
             ),
             onDismiss = { showBatch = false }
         )

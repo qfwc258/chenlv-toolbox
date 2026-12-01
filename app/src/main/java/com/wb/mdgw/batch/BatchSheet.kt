@@ -46,8 +46,10 @@ data class BatchSheetConfig(
     val suggestName: (String) -> String = { "" },
     /** 生成单个案件：入参案件 + 输出子目录，返回产物文件名；抛异常视为失败 */
     val generateOne: suspend (BatchCase, String) -> String,
-    /** CSV/XLSX 多列模式下的字段→快照映射 */
+    /** CSV/XLSX 多列模式下的字段→快照映射（导入用） */
     val snapshotOfColumns: ((Map<String, String>) -> String?)? = null,
+    /** 快照→CSV 列映射（导出用）；为 null 时导出菜单不提供 CSV */
+    val columnsOfSnapshot: ((String) -> Map<String, String>)? = null,
     /** 导出批次 JSON 的提示文案 */
     val exportHint: String = "批次 JSON（含各案件快照，可再次导入）"
 )
@@ -65,6 +67,7 @@ fun BatchSheet(config: BatchSheetConfig, onDismiss: () -> Unit) {
     var progress by remember { mutableIntStateOf(0) }
     var resultText by remember { mutableStateOf("") }
     var confirmClear by remember { mutableStateOf(false) }
+    var exportMenu by remember { mutableStateOf(false) }
 
     fun persist(next: Batch) {
         batch = next
@@ -134,6 +137,26 @@ fun BatchSheet(config: BatchSheetConfig, onDismiss: () -> Unit) {
         }
     }
 
+    fun exportCsv() {
+        val mapper = config.columnsOfSnapshot
+        if (mapper == null) {
+            Toast.makeText(context, "本板块暂不支持 CSV 导出", Toast.LENGTH_SHORT).show()
+            return
+        }
+        if (batch.cases.isEmpty()) {
+            Toast.makeText(context, "批次为空", Toast.LENGTH_SHORT).show()
+            return
+        }
+        scope.launch(Dispatchers.IO) {
+            val text = BatchImport.exportCsv(batch, mapper)
+            val name = "批量_${config.title}_${System.currentTimeMillis() / 1000}.csv"
+            val saved = FileUtils.saveToDownloads(context, name, text.toByteArray(Charsets.UTF_8), "text/csv")
+            withContext(Dispatchers.Main) {
+                Toast.makeText(context, "已导出：${saved.displayPath}", Toast.LENGTH_LONG).show()
+            }
+        }
+    }
+
     fun generateAll() {
         val targets = batch.enabledCases
         if (targets.isEmpty()) {
@@ -196,9 +219,20 @@ fun BatchSheet(config: BatchSheetConfig, onDismiss: () -> Unit) {
                 ActionChip(Icons.Default.Add, "当前表单加入", ::addCurrent)
                 ActionChip(Icons.Default.NoteAdd, "空案件", ::addBlank)
                 ActionChip(Icons.Default.FileUpload, "导入", { importLauncher.launch("*/*") })
-                ActionChip(Icons.Default.FileDownload, "导出", ::exportJson)
+                Box {
+                    ActionChip(Icons.Default.FileDownload, "导出") { exportMenu = true }
+                    DropdownMenu(expanded = exportMenu, onDismissRequest = { exportMenu = false }) {
+                        DropdownMenuItem(text = { Text("JSON 备份", style = BrandTokens.BODY_STYLE) },
+                            leadingIcon = { Icon(Icons.Default.DataObject, null, modifier = Modifier.size(18.dp)) },
+                            onClick = { exportMenu = false; exportJson() })
+                        DropdownMenuItem(text = { Text("CSV（Excel 可编辑）", style = BrandTokens.BODY_STYLE) },
+                            leadingIcon = { Icon(Icons.Default.GridOn, null, modifier = Modifier.size(18.dp)) },
+                            enabled = config.columnsOfSnapshot != null,
+                            onClick = { exportMenu = false; exportCsv() })
+                    }
+                }
             }
-            Text("导入支持 JSON / CSV / XLSX；CSV/XLSX 首列填「案件名」+「snapshot」列，或多列字段由板块映射。",
+            Text("导入支持 JSON / CSV / XLSX；导出可选 JSON 备份或 CSV（Excel 可直接打开，列头为字段 key）。",
                 style = BrandTokens.AUX_STYLE, color = MaterialTheme.colorScheme.onSurfaceVariant)
 
             // 案件列表

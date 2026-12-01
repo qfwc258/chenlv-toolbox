@@ -59,7 +59,7 @@ object CatalogBatchBridge {
         s.submitter.ifBlank { s.items.firstOrNull()?.name.orEmpty() }
     }.getOrDefault("")
 
-    /** CSV/XLSX 多列映射：案件名 + 名称N/页数N/证明目的N/来源N */
+    /** CSV/XLSX 多列映射：案件名 + 标题/提交人/日期/最少行数 + 名称N/页数N/证明目的N/来源N */
     fun columnsToSnapshot(columns: Map<String, String>): String? {
         val items = mutableListOf<CatalogDraftBridgeItem>()
         var i = 1
@@ -74,11 +74,38 @@ object CatalogBatchBridge {
             )
             i++
         }
-        if (items.isEmpty()) return null
+        val title = columns["标题"].orEmpty()
+        val submitter = columns["提交人"].orEmpty()
+        val date = columns["日期"].orEmpty()
+        val minRows = columns["最少行数"].orEmpty()
+        if (items.isEmpty() && title.isBlank() && submitter.isBlank() && date.isBlank() && minRows.isBlank()) return null
         return json.encodeToString(
             Snapshot.serializer(),
-            Snapshot(items = items, minRows = "10")
+            Snapshot(
+                title = title.ifBlank { "证 据 目 录" },
+                submitter = submitter, date = date,
+                minRows = minRows.ifBlank { "10" },
+                items = items
+            )
         )
+    }
+
+    /** 快照 → CSV 列（导出用）：标题/提交人/日期/最少行数 + 名称N… */
+    fun columnsOfSnapshot(snapshot: String): Map<String, String> {
+        val s = json.decodeFromString<Snapshot>(snapshot)
+        val map = LinkedHashMap<String, String>()
+        map["标题"] = s.title
+        map["提交人"] = s.submitter
+        map["日期"] = s.date
+        map["最少行数"] = s.minRows
+        s.items.forEachIndexed { i, item ->
+            val n = i + 1
+            map["名称$n"] = item.name
+            map["页数$n"] = item.pages
+            map["证明目的$n"] = item.purpose
+            map["来源$n"] = item.source
+        }
+        return map
     }
 
     /** 生成单案：返回产物文件名 */

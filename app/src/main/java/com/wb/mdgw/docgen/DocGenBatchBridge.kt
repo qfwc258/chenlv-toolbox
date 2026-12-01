@@ -37,6 +37,16 @@ object DocGenBatchBridge {
         return json.encodeToString(Snapshot.serializer(), Snapshot(type, fields))
     }
 
+    /** 快照 → CSV 列（导出用）：「类型」+ 各字段 key（原样输出，便于 Excel 编辑后回导） */
+    fun columnsOfSnapshot(snapshot: String): Map<String, String> {
+        val s = snapshotOf(snapshot)
+        val map = LinkedHashMap<String, String>()
+        map["类型"] = s.selectedType
+        // 字段 key 原样作列头（用户要求）：保留全部字段，包括空值以维持列并集
+        s.fields.forEach { (k, v) -> map[k] = v }
+        return map
+    }
+
     /** 生成单案：返回成功产物数量描述（引擎内部已保存到案件子目录） */
     fun generate(context: Context, case: BatchCase, subDir: String, allTemplates: () -> List<DocTemplateFile>): String {
         val s = snapshotOf(case.snapshot)

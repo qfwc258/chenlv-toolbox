@@ -32,12 +32,30 @@ object ElementBatchBridge {
 
     /** CSV/XLSX 多列：把列名当 rowValues 的 key（原表行 id），值填进去 */
     fun columnsToSnapshot(templateId: String): (Map<String, String>) -> String? = { columns ->
-        val values = columns.filterKeys { it != "案件名" }
-        if (values.isEmpty()) null
-        else json.encodeToString(
-            Snapshot.serializer(),
-            Snapshot(templateId, ElementDraft(rowValues = values))
+        val meta = columns["__meta"].orEmpty()
+        val base = if (meta.isNotBlank())
+            runCatching { json.decodeFromString<ElementDraft>(meta) }.getOrNull() ?: ElementDraft()
+        else ElementDraft()
+        val values = columns.filterKeys { it != "__meta" && it != "案件名" && it.lowercase() != "snapshot" }
+        val merged = base.copy(
+            templateId = templateId,
+            rowValues = if (values.isEmpty()) base.rowValues else LinkedHashMap(values)
         )
+        if (merged.rowValues.isEmpty() && merged.caseName.isBlank() && merged.signerName.isBlank()) null
+        else json.encodeToString(Snapshot.serializer(), Snapshot(templateId, merged))
+    }
+
+    /**
+     * 快照 → CSV 列（导出用）：rowValues 的 key 原样作列头，便于 Excel 编辑；
+     * 另加 `__meta` 列保存完整草稿 JSON，保留 caseName / grid / 附件 / 追加行等
+     * CSV 列无法表达的结构，确保导出→编辑→导入不丢数据。
+     */
+    fun columnsOfSnapshot(snapshot: String): Map<String, String> {
+        val draft = snapshotOf(snapshot).draft
+        val map = LinkedHashMap<String, String>()
+        draft.rowValues.forEach { (k, v) -> map[k] = v }
+        map["__meta"] = json.encodeToString(ElementDraft.serializer(), draft)
+        return map
     }
 
     /** 生成单案：需按 templateId 取到模板对象 */

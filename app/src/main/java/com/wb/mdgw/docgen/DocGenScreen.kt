@@ -1624,7 +1624,8 @@ fun DocGenScreen(onBack: () -> Unit) {
                         DocTemplateDir.scan(templateDir)
                     }
                 },
-                snapshotOfColumns = { DocGenBatchBridge.columnsToSnapshot(it) }
+                snapshotOfColumns = { DocGenBatchBridge.columnsToSnapshot(it) },
+                columnsOfSnapshot = { DocGenBatchBridge.columnsOfSnapshot(it) }
             ),
             onDismiss = { showBatch = false }
         )

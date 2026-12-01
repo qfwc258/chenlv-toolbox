@@ -202,4 +202,46 @@ object BatchImport {
 
     /** 导出为 JSON（App 内备份 / 跨设备迁移） */
     fun export(batch: Batch): String = json.encodeToString(Batch.serializer(), batch)
+
+    /**
+     * 导出为 CSV（Excel 可编辑 / 跨设备迁移）。
+     *
+     * - 首列固定「案件名」，其余列由 [columnsOfSnapshot] 从每案快照展开；
+     * - 列头取所有案件字段的**并集**，按首次出现顺序排列，缺失值留空；
+     * - UTF-8 BOM 开头，Excel 直接打开不乱码；
+     * - RFC4180 转义：含逗号 / 引号 / 换行的值用双引号包裹，内部引号翻倍；
+     * - 纯 JVM，便于单测。
+     */
+    fun exportCsv(
+        batch: Batch,
+        columnsOfSnapshot: (String) -> Map<String, String>
+    ): String {
+        // 每案展开为有序列映射，首列案件名
+        val maps = batch.cases.map { case ->
+            val map = LinkedHashMap<String, String>()
+            map["案件名"] = case.name
+            runCatching { columnsOfSnapshot(case.snapshot) }
+                .getOrDefault(emptyMap())
+                .forEach { (k, v) -> if (k != "案件名") map[k] = v }
+            map
+        }
+        // 列头并集，保持首次出现顺序
+        val headers = LinkedHashSet<String>()
+        headers += "案件名"
+        maps.forEach { it.keys.forEach { k -> headers += k } }
+        // 输出：BOM + 表头 + 数据行（CRLF）
+        val sb = StringBuilder()
+        sb.append('\uFEFF')
+        sb.append(headers.joinToString(",") { csvCell(it) }).append("\r\n")
+        maps.forEach { map ->
+            sb.append(headers.joinToString(",") { h -> csvCell(map[h].orEmpty()) }).append("\r\n")
+        }
+        return sb.toString()
+    }
+
+    /** RFC4180 单元格转义 */
+    private fun csvCell(value: String): String =
+        if (value.any { it == ',' || it == '"' || it == '\n' || it == '\r' }) {
+            "\"" + value.replace("\"", "\"\"") + "\""
+        } else value
 }

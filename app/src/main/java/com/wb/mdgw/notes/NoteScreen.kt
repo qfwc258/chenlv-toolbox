@@ -28,6 +28,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.PushPin
@@ -292,6 +293,16 @@ private fun NoteDetailScreen(
     onTogglePin: () -> Unit,
     onDelete: () -> Unit
 ) {
+    val context = LocalContext.current
+    val images = remember(note.content) { NoteHtml.extractImages(note.content) }
+    var showImagePicker by remember { mutableStateOf(false) }
+
+    fun copyImageAt(index: Int) {
+        val ok = NoteClipboard.copyImage(context, images[index], index)
+        Toast.makeText(context, if (ok) "图片已复制，可粘贴到微信 / Word" else "图片复制失败",
+            if (ok) Toast.LENGTH_SHORT else Toast.LENGTH_LONG).show()
+    }
+
     Scaffold(
         containerColor = BrandTokens.BrandPaper,
         topBar = {
@@ -304,6 +315,14 @@ private fun NoteDetailScreen(
                     }
                 },
                 actions = {
+                    if (images.isNotEmpty()) {
+                        IconButton(onClick = {
+                            if (images.size == 1) copyImageAt(0) else showImagePicker = true
+                        }) {
+                            Icon(Icons.Default.ContentCopy, contentDescription = "复制图片",
+                                tint = BrandTokens.BrandRed)
+                        }
+                    }
                     IconButton(onClick = onTogglePin) {
                         Icon(Icons.Default.PushPin, contentDescription = if (note.pinned) "取消置顶" else "置顶",
                             tint = if (note.pinned) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface)
@@ -328,6 +347,23 @@ private fun NoteDetailScreen(
                 RichTextView(html = note.content, modifier = Modifier.fillMaxSize().padding(horizontal = 12.dp))
             }
         }
+    }
+
+    if (showImagePicker) {
+        AlertDialog(
+            onDismissRequest = { showImagePicker = false },
+            title = { Text("复制哪张图片？") },
+            text = {
+                Column(Modifier.fillMaxWidth()) {
+                    images.forEachIndexed { i, _ ->
+                        TextButton(onClick = { showImagePicker = false; copyImageAt(i) }) {
+                            Text("图片 ${i + 1}", modifier = Modifier.fillMaxWidth())
+                        }
+                    }
+                }
+            },
+            confirmButton = { TextButton(onClick = { showImagePicker = false }) { Text("取消") } }
+        )
     }
 }
 

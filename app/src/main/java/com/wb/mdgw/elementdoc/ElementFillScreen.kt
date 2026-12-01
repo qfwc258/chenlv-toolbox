@@ -759,7 +759,8 @@ fun ElementFillScreen(
                         if (id == template.id) template else null
                     }
                 },
-                snapshotOfColumns = { ElementBatchBridge.columnsToSnapshot(template.id)(it) }
+                snapshotOfColumns = { ElementBatchBridge.columnsToSnapshot(template.id)(it) },
+                columnsOfSnapshot = { ElementBatchBridge.columnsOfSnapshot(it) }
             ),
             onDismiss = { showBatch = false }
         )

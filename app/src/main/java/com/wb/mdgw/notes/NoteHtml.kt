@@ -6,6 +6,7 @@ import android.graphics.BitmapFactory
 import android.net.Uri
 import android.util.Base64
 import java.io.ByteArrayOutputStream
+import java.io.File
 
 /** 便签富文本工具：图片压缩转 base64、HTML 清洗、纯文本摘要。 */
 object NoteHtml {
@@ -47,6 +48,30 @@ object NoteHtml {
 
     /** 是否含图片 */
     fun hasImage(html: String): Boolean = Regex("<img[^>]*src=[\"']data:image", RegexOption.IGNORE_CASE).containsMatchIn(html)
+
+    /** 提取 HTML 里全部 base64 图片 data URI（按出现顺序） */
+    fun extractImages(html: String): List<String> =
+        Regex("<img[^>]*src=[\"'](data:image/[^\"']+)[\"']", RegexOption.IGNORE_CASE)
+            .findAll(html).map { it.groupValues[1] }.toList()
+
+    /**
+     * 把 base64 data URI 解码写到 cacheDir/shared/（FileProvider 已覆盖该目录），
+     * 返回文件；失败返回 null。文件名带时间戳 + 序号，避免多图冲突。
+     */
+    fun base64ToCacheFile(context: Context, dataUri: String, index: Int = 0): File? = runCatching {
+        val comma = dataUri.indexOf(',')
+        if (!dataUri.startsWith("data:image/") || comma < 0) return null
+        val bytes = Base64.decode(dataUri.substring(comma + 1), Base64.DEFAULT)
+        val ext = when {
+            dataUri.contains("image/png", ignoreCase = true) -> "png"
+            dataUri.contains("image/webp", ignoreCase = true) -> "webp"
+            else -> "jpg"
+        }
+        val dir = File(context.cacheDir, "shared").apply { mkdirs() }
+        val file = File(dir, "note_image_${System.currentTimeMillis()}_$index.$ext")
+        file.writeBytes(bytes)
+        file
+    }.getOrNull()
 
     fun wrapForEdit(html: String): String = if (html.isBlank()) "<p><br></p>" else html
 }
