@@ -95,10 +95,21 @@ object PdfEvidenceExtract {
         return null
     }
 
-    /** 按片段生成产物文件名：名称为空时用 `证据N.pdf`，否则 `证据N-名称.pdf`。 */
-    fun outputName(index: Int, rawName: String): String {
+    /**
+     * 按片段生成产物文件名：名称为空时用 `证据N.pdf`，否则 `证据N-名称.pdf`。
+     * [suffix] 为全局统一后缀（如当事人名），非空时在末尾追加 `-后缀`；
+     * 同样清洗非法字符、去除首尾连字符，并限长 40 字符。
+     */
+    fun outputName(index: Int, rawName: String, suffix: String = ""): String {
         val cleaned = rawName.trim().replace(Regex("[\\\\/:*?\"<>|]"), "_").take(60)
-        return if (cleaned.isBlank()) "证据${index + 1}.pdf" else "证据${index + 1}-$cleaned.pdf"
+        val base = if (cleaned.isBlank()) "证据${index + 1}" else "证据${index + 1}-$cleaned"
+        val cleanSuffix = suffix.trim()
+            .replace(Regex("[\\\\/:*?\"<>|]"), "_")
+            .trim('-')
+            .take(40)
+            .trim()
+            .trim('-')
+        return if (cleanSuffix.isBlank()) "$base.pdf" else "$base-$cleanSuffix.pdf"
     }
 
     /** 读取 PDF 页数：PDFBox 优先，失败回退原生渲染器。 */

@@ -64,4 +64,24 @@ class PdfEvidenceExtractTest {
         assertEquals("证据2.pdf", PdfEvidenceExtract.outputName(1, "  "))
         assertEquals("证据3-a_b.pdf", PdfEvidenceExtract.outputName(2, "a/b"))
     }
+
+    @Test
+    fun outputName_appendsSuffix() {
+        assertEquals("证据1-合同首页-张三.pdf", PdfEvidenceExtract.outputName(0, "合同首页", "张三"))
+        assertEquals("证据2-张三.pdf", PdfEvidenceExtract.outputName(1, "  ", "张三"))
+    }
+
+    @Test
+    fun outputName_blankSuffixKeepsOriginal() {
+        assertEquals("证据1-合同首页.pdf", PdfEvidenceExtract.outputName(0, "合同首页", ""))
+        assertEquals("证据2.pdf", PdfEvidenceExtract.outputName(1, "", "   "))
+        assertEquals("证据3.pdf", PdfEvidenceExtract.outputName(2, "", "- -"))
+    }
+
+    @Test
+    fun outputName_suffixSanitizesAndTruncates() {
+        assertEquals("证据4-合同-张_三_.pdf", PdfEvidenceExtract.outputName(3, "合同", " 张/三:- "))
+        assertEquals("证据5-张三.pdf", PdfEvidenceExtract.outputName(4, "", " -张三- "))
+        assertEquals("证据6-${"a".repeat(40)}.pdf", PdfEvidenceExtract.outputName(5, "", "a".repeat(60)))
+    }
 }

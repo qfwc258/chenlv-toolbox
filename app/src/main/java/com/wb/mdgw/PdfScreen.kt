@@ -154,6 +154,7 @@ fun PdfScreen(initialUri: Uri? = null, snackbar: SnackbarHostState) {
     // 拆分：页号规则 + 各片段自定义名称 + 拆分产物
     var splitRule by remember { mutableStateOf("") }
     val splitNames = remember { mutableStateListOf<String>() }
+    var splitSuffix by remember { mutableStateOf("") } // 统一后缀：追加到每份产物文件名末尾，切换文件不清空
     var splitResults by remember { mutableStateOf<List<Pair<String, FileUtils.SavedFile>>>(emptyList()) }
     var splitTotalPages by remember { mutableStateOf(0) }
 
@@ -289,8 +290,8 @@ fun PdfScreen(initialUri: Uri? = null, snackbar: SnackbarHostState) {
         if (mb > LARGE_FILE_MB) showLargeFileWarning = true else executeProcess()
     }
 
-    /** 提取证据：按片段拆分并逐份保存为「证据N-名称.pdf」。 */
-    fun executeSplit(segments: List<PdfEvidenceExtract.Segment>, names: List<String>) {
+    /** 提取证据：按片段拆分并逐份保存为「证据N-名称[-后缀].pdf」。 */
+    fun executeSplit(segments: List<PdfEvidenceExtract.Segment>, names: List<String>, suffix: String) {
         val data = pdfBytes ?: return
         scope.launch {
             busy = true
@@ -335,7 +336,7 @@ fun PdfScreen(initialUri: Uri? = null, snackbar: SnackbarHostState) {
                     }
                     val saved = ArrayList<Pair<String, FileUtils.SavedFile>>(finalOutputs.size)
                     finalOutputs.forEachIndexed { i, bytes ->
-                        val name = PdfEvidenceExtract.outputName(i, names.getOrElse(i) { "" })
+                        val name = PdfEvidenceExtract.outputName(i, names.getOrElse(i) { "" }, suffix)
                         saved += name to FileUtils.saveToDownloads(context, name, bytes, FileUtils.PDF_MIME)
                     }
                     saved
@@ -665,13 +666,14 @@ fun PdfScreen(initialUri: Uri? = null, snackbar: SnackbarHostState) {
                 PdfTab.SPLIT -> SplitSection(
                     rule = splitRule, onRule = { splitRule = it },
                     names = splitNames,
+                    suffix = splitSuffix, onSuffix = { splitSuffix = it },
                     totalPages = splitTotalPages,
                     onTotalPages = { splitTotalPages = it },
                     pdfBytes = pdfBytes!!,
                     busy = busy,
                     addPageNum = splitAddPageNum, onAddPageNum = { splitAddPageNum = it },
                     numStartAt = splitNumStartAt, onNumStartAt = { splitNumStartAt = it },
-                    onExtract = { segments -> executeSplit(segments, splitNames.toList()) },
+                    onExtract = { segments -> executeSplit(segments, splitNames.toList(), splitSuffix) },
                     onError = { errorMessage = it; showErrorDialog = true }
                 )
                 PdfTab.MERGE -> {}
@@ -818,7 +820,7 @@ fun PdfScreen(initialUri: Uri? = null, snackbar: SnackbarHostState) {
                     Spacer(Modifier.height(2.dp))
                     Text("• 加页码：在每页按所选位置叠加页码，不改变原文字与版式", fontSize = 14.sp)
                     Text("• 盖章：选择透明印章 PNG，拖拽定位后衬在文字下方导出", fontSize = 14.sp)
-                    Text("• 拆分：按页号一次拆成多份独立 PDF，命名为「证据1-名称」等\n• 合并：多份 PDF 按顺序合成一份，可选加页码", fontSize = 14.sp)
+                    Text("• 拆分：按页号一次拆成多份独立 PDF，命名为「证据1-名称[-后缀]」等\n• 合并：多份 PDF 按顺序合成一份，可选加页码", fontSize = 14.sp)
                     Text("• 纯本地处理，文件不上传任何服务器", fontSize = 14.sp)
                     Spacer(Modifier.height(4.dp))
                     Text("暂不支持已加密（设密码）的 PDF。", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -981,6 +983,7 @@ private fun PdfThumb(uri: Uri, modifier: Modifier = Modifier) {
 private fun SplitSection(
     rule: String, onRule: (String) -> Unit,
     names: MutableList<String>,
+    suffix: String, onSuffix: (String) -> Unit,
     totalPages: Int, onTotalPages: (Int) -> Unit,
     pdfBytes: ByteArray,
     busy: Boolean,
@@ -1048,6 +1051,18 @@ private fun SplitSection(
                 StepTitle(3, "自定义名称")
                 Text(
                     "每段对应一份产物，文件名自动加「证据N-」前缀；留空则仅用「证据N」。",
+                    fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                OutlinedTextField(
+                    value = suffix,
+                    onValueChange = onSuffix,
+                    label = { Text("统一后缀（可选）") },
+                    placeholder = { Text("如 张三，追加到所有文件名末尾") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth()
+                )
+                Text(
+                    "填写后追加「-后缀」，如 证据1-合同首页-张三.pdf；留空则不追加。",
                     fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
                 segments.forEachIndexed { i, seg ->
