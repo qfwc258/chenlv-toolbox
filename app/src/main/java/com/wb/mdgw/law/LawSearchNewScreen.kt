@@ -41,6 +41,7 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.Button
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.PrimaryTabRow
@@ -179,8 +180,11 @@ fun LawSearchNewScreen(
                             }
                         },
                         actions = {
-                            IconButton(onClick = { showManager = true }) {
-                                Icon(Icons.Default.AccountBalance, contentDescription = "法规管理")
+                            TextButton(onClick = { showManager = true }) {
+                                Icon(Icons.Default.AccountBalance, contentDescription = null,
+                                    modifier = Modifier.size(16.dp))
+                                Spacer(Modifier.size(4.dp))
+                                Text("法规管理", fontSize = 12.sp)
                             }
                         },
                         colors = TopAppBarDefaults.topAppBarColors(containerColor = BrandTokens.BrandPaper)
@@ -194,7 +198,20 @@ fun LawSearchNewScreen(
         // 独立页：用本 Scaffold 的 pad。二者不可叠加，否则顶部会多出一条空白。
         Column(Modifier.fillMaxSize().padding(if (embedded) contentPadding else pad)) {
         // 嵌入模式：子 Tab 放进内容区顶部，避免与外层 TabRow 重叠
-        if (embedded) LawSubTabs(tab, { tab = it }, true)
+        if (embedded) {
+            LawSubTabs(tab, { tab = it }, true)
+            Row(
+                Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 2.dp),
+                horizontalArrangement = Arrangement.End
+            ) {
+                TextButton(onClick = { showManager = true }) {
+                    Icon(Icons.Default.AccountBalance, contentDescription = null,
+                        modifier = Modifier.size(14.dp))
+                    Spacer(Modifier.size(4.dp))
+                    Text("法规管理", fontSize = 11.sp)
+                }
+            }
+        }
         when (tab) {
             0 -> {
                 // 搜索框固定在顶部；筛选区与结果统一放进下方列表，键盘弹出时不会被挤出屏幕
@@ -433,7 +450,8 @@ fun LawSearchNewScreen(
 
             1 -> CitationVerifyTab(nationalCorpus, nationalAsOf, customLawNames)
             2 -> ChecklistsTab(checklists)
-            3 -> AboutTab(nationalCorpus?.articleCount ?: 0, nationalAsOf, customLawNames.size)
+            3 -> AboutTab(nationalCorpus?.articleCount ?: 0, nationalAsOf, customLawNames.size,
+                onOpenManager = { showManager = true })
         }
         }
     }
@@ -667,7 +685,8 @@ private fun CitationVerifyTab(corpus: NationalLawCorpus?, dataAsOf: String, cust
 }
 
 @Composable
-private fun AboutTab(nationalCount: Int, nationalAsOf: String, customCount: Int) {
+private fun AboutTab(nationalCount: Int, nationalAsOf: String, customCount: Int,
+                     onOpenManager: () -> Unit) {
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp)) {
         Text("法律查询 · 全国法规库", fontSize = 18.sp, fontWeight = FontWeight.Bold)
         Spacer(Modifier.height(12.dp))
@@ -680,9 +699,15 @@ private fun AboutTab(nationalCount: Int, nationalAsOf: String, customCount: Int)
             "快速定位：按部门法筛选，或点「更多」按法律名称竖向浏览目录、查看章节、进入全文阅读。",
             "全文阅读：整部法律按章分组展示全部条文，支持章节导航、条号跳转、复制全文与导出 TXT。",
             "内置法规以国家法律法规数据库（flk.npc.gov.cn）现行有效文本为准；自建法规由用户录入，仅供本地检索与核验，不代表官方文本。",
-            "法规管理：顶栏图标可新增/编辑/删除自建法规，或隐藏无需显示的内置法规（可随时恢复）。"
+            "法规管理：可新增/编辑/删除自建法规，或隐藏无需显示的内置法规（可随时恢复）。"
         ).forEach {
             Text("· $it", fontSize = 12.sp, modifier = Modifier.padding(bottom = 8.dp))
+        }
+        Spacer(Modifier.height(12.dp))
+        Button(onClick = onOpenManager, modifier = Modifier.fillMaxWidth()) {
+            Icon(Icons.Default.AccountBalance, contentDescription = null, modifier = Modifier.size(16.dp))
+            Spacer(Modifier.size(6.dp))
+            Text("打开发规管理")
         }
     }
 }
