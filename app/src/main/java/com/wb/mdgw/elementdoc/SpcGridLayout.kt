@@ -38,7 +38,13 @@ object SpcGridLayout {
                 listOf(2560, 3100, 3752), 3,
                 intArrayOf(1, 2), intArrayOf(1, 1, 1), intArrayOf(1, 1, 1, 1)
             )
-            else -> GridSet(
+            else -> if (doc.templateId == "spc2025_075") {
+                // 强制执行申请书官方原表：左标签列约 24.5%，右内容列约 75.5%
+                GridSet(
+                    listOf(2300, 7112), 2,
+                    intArrayOf(1, 1), intArrayOf(1, 1, 1), intArrayOf(1, 1, 1, 1)
+                )
+            } else GridSet(
                 listOf(2560, 6852), 2,
                 intArrayOf(1, 1), intArrayOf(1, 1, 1), intArrayOf(1, 1, 1, 1)
             )

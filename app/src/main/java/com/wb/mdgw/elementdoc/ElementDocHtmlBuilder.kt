@@ -40,6 +40,10 @@ object ElementDocHtmlBuilder {
         // 具状人/日期：右对齐并距右边距缩进 4 字符（4em≈4 个 16px 汉字）
         append(".signer{text-align:right;padding-right:4em;margin-top:28px;font-family:'SimSun','宋体',serif;font-size:16px;}")
         append(".date{text-align:right;padding-right:4em;margin-top:6px;font-family:'SimSun','宋体',serif;font-size:16px;}")
+        if (doc.templateId == "spc2025_075") {
+            // 强制执行申请书：距右边约 10 字符、14pt 加粗
+            append(".signer.exec,.date.exec{text-align:right;padding-right:10em;font-size:19px;font-weight:700;}")
+        }
         append(".footnote{font-size:12px;margin-top:10px;}")
         append(".attachment{page-break-before:always;}")
         append(".attachment h3{text-align:center;font-family:'SimSun','宋体',serif;font-size:19px;margin:8px 0 14px;}")
@@ -97,7 +101,7 @@ object ElementDocHtmlBuilder {
                     append("</tr>")
                 }
                 else -> {
-                    val leftCls = if (labelAlign(r.label)) "label left" else "label"
+                    val leftCls = if (doc.templateId == "spc2025_075" || labelAlign(r.label)) "label left" else "label"
                     append("<tr><td colspan='${grid.two[0]}' class='$leftCls'>${esc(r.label)}</td>")
                     append("<td colspan='${grid.two[1]}'>${esc(r.value)}</td></tr>")
                 }
@@ -105,8 +109,9 @@ object ElementDocHtmlBuilder {
         }
         append("</table>")
 
-        append("<div class='signer'>${esc(doc.signerLine)} ${esc(doc.signerName.ifBlank { "                    " })}</div>")
-        append("<div class='date'>${esc(doc.dateLine)} ${esc(doc.signDate.ifBlank { "    年    月    日" })}</div>")
+        val execCls = if (doc.templateId == "spc2025_075") " exec" else ""
+        append("<div class='signer$execCls'>${esc(doc.signerLine)} ${esc(doc.signerName.ifBlank { "                    " })}</div>")
+        append("<div class='date$execCls'>${esc(doc.dateLine)} ${esc(doc.signDate.ifBlank { "    年    月    日" })}</div>")
         for (fn in doc.footnotes) append("<div class='footnote'>${esc(fn)}</div>")
         append("</div>")
 

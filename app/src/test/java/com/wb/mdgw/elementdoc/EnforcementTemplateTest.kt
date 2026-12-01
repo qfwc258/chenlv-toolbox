@@ -28,6 +28,8 @@ class EnforcementTemplateTest {
 
     private fun SpcTemplate.row(id: String): SpcRow = rows.first { it.id == id }
 
+    private fun String.noIndent(): String = trimStart('\u3000')
+
     private fun docxXml(bytes: ByteArray, entryName: String): String {
         ZipInputStream(ByteArrayInputStream(bytes)).use { zip ->
             var entry = zip.nextEntry
@@ -103,8 +105,8 @@ class EnforcementTemplateTest {
         val lines = template().row("r16").templateText.lines()
         assertEquals(8, lines.size)
         assertEquals("金钱给付□：", lines[0])
-        assertTrue(lines[1].startsWith("本金□："))
-        assertTrue(lines[4].startsWith("其他费用□："))
+        assertTrue(lines[1].noIndent().startsWith("本金□："))
+        assertTrue(lines[4].noIndent().startsWith("其他费用□："))
         assertTrue(lines[5].startsWith("行为执行□"))
         assertTrue(lines[6].startsWith("交付特定物□"))
         assertTrue(lines[7].startsWith("其他□"))
@@ -141,5 +143,49 @@ class EnforcementTemplateTest {
         assertTrue(xml.contains("申请人（签字、盖章）："))
         // docx XML 会把 □ 拆成独立 run，连续文本用引擎纯文本输出校验
         assertTrue(ElementEngine.toPlainText(doc).contains("金钱给付□："))
+    }
+
+    @Test
+    fun `官方缩进按行写入全角空格`() {
+        val t = template()
+        assertTrue(t.row("r00").templateText.contains("\n　　"))
+        val agent = t.row("r04").templateText.lines()
+        assertEquals("有□", agent[0])
+        assertEquals("　　姓名：", agent[1])
+        assertEquals("无□", agent[4])
+        val org = t.row("r03").templateText.lines()
+        assertTrue(org[7].startsWith("类型："))
+        assertTrue(org[8].startsWith("　　"))
+        assertTrue(org[11].startsWith("　　"))
+        assertTrue(org[12].startsWith("所有制性质："))
+        val docType = t.row("r08").templateText.lines()
+        assertEquals("民事类：", docType[0])
+        assertTrue(docType[1].startsWith("　　"))
+        assertTrue(t.row("r15").templateText.startsWith("　"))
+        val items = t.row("r16").templateText.lines()
+        assertTrue(items[1].startsWith("　　　　"))
+        assertTrue(items[4].startsWith("　　　　"))
+        assertTrue(items[5].startsWith("行为执行□"))
+        val preserve = t.row("r17").templateText.lines()
+        assertTrue(preserve[1].startsWith("　　"))
+        assertEquals("无□", preserve[3])
+    }
+
+    @Test
+    fun `列宽左对齐与落款版式仅对强制执行申请书生效`() {
+        val t = template()
+        val doc = ElementEngine.buildResolved(t, ElementDraft())
+        assertEquals(listOf(2300, 7112), SpcGridLayout.forDocument(doc).cols)
+
+        val html = ElementDocHtmlBuilder.build(doc)
+        assertTrue(html.contains("class='label left'"))
+        assertTrue(html.contains("class='signer exec'"))
+        assertTrue(html.contains("padding-right:10em;font-size:19px;font-weight:700"))
+
+        val xml = docxXml(SpcDocxBuilder.build(doc), "word/document.xml")
+        assertTrue(xml.contains("<w:gridCol w:w=\"2300\"/>"))
+        assertTrue(xml.contains("<w:jc w:val=\"left\"/>"))
+        assertTrue(xml.contains("<w:ind w:right=\"2800\"/>"))
+        assertTrue(xml.contains("<w:sz w:val=\"28\"/>"))
     }
 }

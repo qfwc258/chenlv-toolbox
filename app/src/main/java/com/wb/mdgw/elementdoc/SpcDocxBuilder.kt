@@ -114,10 +114,11 @@ object SpcDocxBuilder {
 
                 else -> {
                     // 标准官方 2 列要素行
-                    val leftXml = spcCell(2560, twoSpans[0], contentXml = paragraph(
-                        r.label, align = labelAlign(r.label), size = 21, font = "宋体",
+                    val labelJc = if (doc.templateId == "spc2025_075") "left" else labelAlign(r.label)
+                    val leftXml = spcCell(grid.cols[0], twoSpans[0], contentXml = paragraph(
+                        r.label, align = labelJc, size = 21, font = "宋体",
                         spaceBefore = 20, spaceAfter = 20, line = 280))
-                    val rightXml = spcCell(6852, twoSpans[1], contentXml = paragraph(
+                    val rightXml = spcCell(grid.cols[1], twoSpans[1], contentXml = paragraph(
                         r.value, align = "left", size = 21, font = "仿宋",
                         spaceBefore = 20, spaceAfter = 20, line = 290))
                     val trPr = if (r.value.length < 320) "<w:trPr><w:cantSplit/></w:trPr>" else ""
@@ -145,11 +146,16 @@ object SpcDocxBuilder {
                 spaceBefore = 0, spaceAfter = 140, line = 290))
         }
         body.append(mainTable)
-        // 具状人/日期：右对齐，距右边距缩进 4 字符（约 960 twips）
+        // 具状人/日期：右对齐；强制执行申请书按官方原表距右边约 10 字符、14pt 加粗
+        val execSign = doc.templateId == "spc2025_075"
+        val signSize = if (execSign) 28 else 24
+        val signIndent = if (execSign) 2800 else 960
         body.append(paragraph("${doc.signerLine}${doc.signerName.ifBlank { "                    " }}",
-            align = "right", size = 24, font = "宋体", spaceBefore = 220, spaceAfter = 60, line = 300, rightIndent = 960))
+            align = "right", bold = execSign, size = signSize, font = "宋体",
+            spaceBefore = 220, spaceAfter = 60, line = 300, rightIndent = signIndent))
         body.append(paragraph("${doc.dateLine}${doc.signDate.ifBlank { "    年    月    日" }}",
-            align = "right", size = 24, font = "宋体", spaceBefore = 20, spaceAfter = 60, line = 300, rightIndent = 960))
+            align = "right", bold = execSign, size = signSize, font = "宋体",
+            spaceBefore = 20, spaceAfter = 60, line = 300, rightIndent = signIndent))
         for (fn in doc.footnotes) {
             val isHeader = fn == "注释：" || fn == "注释:"
             body.append(paragraph(fn, align = "left", bold = isHeader,
