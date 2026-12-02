@@ -57,9 +57,9 @@ enum class CatalogKind(val screenTitle: String) {
 }
 
 @Composable
-fun CatalogScreen(kind: CatalogKind, onBack: () -> Unit, showTopBar: Boolean = true, autoOpenAiFill: Boolean = false) {
+fun CatalogScreen(kind: CatalogKind, onBack: () -> Unit, showTopBar: Boolean = true) {
     when (kind) {
-        CatalogKind.EVIDENCE -> EvidenceScreen(onBack, showTopBar, autoOpenAiFill)
+        CatalogKind.EVIDENCE -> EvidenceScreen(onBack, showTopBar)
         CatalogKind.ARCHIVE -> ArchiveScreen(onBack, showTopBar)
     }
 }
@@ -81,7 +81,7 @@ private fun dateStamp(): String =
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun EvidenceScreen(onBack: () -> Unit, showTopBar: Boolean = true, autoOpenAiFill: Boolean = false) {
+private fun EvidenceScreen(onBack: () -> Unit, showTopBar: Boolean = true) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val snackbar = remember { SnackbarHostState() }
@@ -104,7 +104,7 @@ private fun EvidenceScreen(onBack: () -> Unit, showTopBar: Boolean = true, autoO
     var busy by remember { mutableStateOf(false) }
     var result by remember { mutableStateOf<CatalogResult?>(null) }
     var confirmClear by remember { mutableStateOf(false) }
-    var showAiFill by remember { mutableStateOf(autoOpenAiFill) }
+    var showAiFill by remember { mutableStateOf(false) }
     var showBatch by remember { mutableStateOf(false) }
 
     // 输入停顿 0.5 秒自动保存草稿（含全部证据条目）

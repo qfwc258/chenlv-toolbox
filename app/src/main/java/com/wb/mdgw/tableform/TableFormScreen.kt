@@ -56,7 +56,7 @@ private class NoTableException : Exception("no table")
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun TableFormScreen(onBack: () -> Unit, showTopBar: Boolean = true, autoOpenAiFill: Boolean = false) {
+fun TableFormScreen(onBack: () -> Unit, showTopBar: Boolean = true) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val snackbar = remember { SnackbarHostState() }
@@ -79,7 +79,7 @@ fun TableFormScreen(onBack: () -> Unit, showTopBar: Boolean = true, autoOpenAiFi
     var result by remember { mutableStateOf<FileUtils.SavedFile?>(null) }
     var shareUri by remember { mutableStateOf<Uri?>(null) }
     var resultName by remember { mutableStateOf("") }
-    var showAiFill by remember { mutableStateOf(autoOpenAiFill) }
+    var showAiFill by remember { mutableStateOf(false) }
     var legacy by remember { mutableStateOf<Pair<Uri, String>?>(null) }
     var recent by remember {
         mutableStateOf(RecentFilesStore.list(context, RecentFile.KIND_TABLEFORM))

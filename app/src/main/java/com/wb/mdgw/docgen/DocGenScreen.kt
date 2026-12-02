@@ -187,7 +187,7 @@ private val TEXT_FILE_MIMES = arrayOf("text/plain", "text/*", "*/*")
 
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
-fun DocGenScreen(onBack: () -> Unit, autoOpenAiFill: Boolean = false) {
+fun DocGenScreen(onBack: () -> Unit) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val snackbar = remember { SnackbarHostState() }
@@ -245,7 +245,7 @@ fun DocGenScreen(onBack: () -> Unit, autoOpenAiFill: Boolean = false) {
     var newGroupAfter by remember { mutableStateOf<String?>(null) }
     var showNewGroup by remember { mutableStateOf(false) }
     // AI 填表浮层（两种模式：粘贴文书拆解 / 指令补全）
-    var showAiFill by remember { mutableStateOf(autoOpenAiFill) }
+    var showAiFill by remember { mutableStateOf(false) }
     var showBatch by remember { mutableStateOf(false) }
     var showCasePicker by remember { mutableStateOf(false) }
 

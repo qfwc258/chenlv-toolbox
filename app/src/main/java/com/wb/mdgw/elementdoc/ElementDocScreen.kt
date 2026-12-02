@@ -33,8 +33,7 @@ import com.wb.mdgw.BrandTokens
 @Composable
 fun ElementDocScreen(
     onBack: () -> Unit,
-    initialTemplateId: String? = null,
-    autoOpenAiFill: Boolean = false
+    initialTemplateId: String? = null
 ) {
     val context = LocalContext.current
     val snackbar = remember { SnackbarHostState() }
@@ -123,8 +122,7 @@ fun ElementDocScreen(
                         selectedTemplate = null
                     }
                 },
-                snackbar = snackbar,
-                autoOpenAiFill = autoOpenAiFill
+                snackbar = snackbar
             )
         } else {
             Column(Modifier.fillMaxSize().padding(padding)) {
