@@ -27,6 +27,9 @@ object AiFillCore {
     const val MAX_CONTEXT_CHARS = 24000
     const val MAX_DOCUMENT_CHARS = 30000
 
+    /** 案名（草稿顶部「案名 / 当事人」框）在预览区的虚拟字段 key，不进 values */
+    const val CASE_NAME_KEY = "__caseName"
+
     /** 模式决定了提示词的侧重：拆解强调「照抄原文、推断标注待核对」，补全强调「不编造事实」 */
     enum class Flavor { GENERIC, ELEMENT }
 
@@ -101,6 +104,11 @@ object AiFillCore {
             append("但凡推断或原文未直接写出的内容，值末尾必须加「（待核对）」；")
             append("原文完全没有涉及的事实留空字符串，不得编造；")
             append("逐字段通扫清单，原文有提及就必须体现在对应字段，不得遗漏。")
+            append("\n【案名自动识别】必须根据原文归纳案名填入顶层 caseName：" +
+                "优先用『原告姓名与被告姓名+案由』（如『张三与李四民间借贷纠纷』），" +
+                "刑事用『被告人姓名+涉嫌罪名』（如『王某盗窃案』），" +
+                "无明确案由时用主要当事人姓名组合；原文完全无法判断时留空。" +
+                "案名不是编造事实，属允许归纳项，无需加「（待核对）」。")
         }
         if (flavor == Flavor.ELEMENT) {
             append("\n【要素式文书专用·极重要】每个字段的 hint 是官方原表原文骨架，")
@@ -226,6 +234,20 @@ object AiFillCore {
 
     private fun JsonElement.stringValue(): String = (this as? kotlinx.serialization.json.JsonPrimitive)
         ?.content?.trim().orEmpty()
+
+    /**
+     * 把用户在预览区的手动修改覆盖到 AI 结果上：案名 + 各字段值。
+     * [editedValues] 里存在的 key 用改后值替换，其余沿用 AI 原值；
+     * [editedCaseName] 非空时替换案名，否则沿用 AI 案名。
+     */
+    fun applyEdits(
+        base: AiFillResult,
+        editedValues: Map<String, String>,
+        editedCaseName: String
+    ): AiFillResult = base.copy(
+        caseName = editedCaseName.ifBlank { base.caseName },
+        values = base.values.mapValues { (k, v) -> editedValues[k] ?: v }
+    )
 
     // ---------------- 通用合并规则 ----------------
 

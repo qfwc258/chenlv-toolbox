@@ -26,6 +26,10 @@ data class AiFillCache(
     val overwrite: Boolean = false,
     val selectedKeys: Set<String> = emptySet(),
     val appliedValues: Map<String, String> = emptyMap(),
+    /** 用户在预览区手动改过的值（key -> 改后值），重开浮层时保留 */
+    val editedValues: Map<String, String> = emptyMap(),
+    /** 用户手动改过的案名（空表示未改，沿用 AI 结果） */
+    val editedCaseName: String = "",
     val updatedAt: Long = System.currentTimeMillis()
 ) {
     val hasResult: Boolean get() = rawResult.isNotBlank()

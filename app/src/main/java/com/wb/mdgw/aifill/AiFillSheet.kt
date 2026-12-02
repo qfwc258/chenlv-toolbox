@@ -76,13 +76,22 @@ fun AiFillSheet(
     var overwrite by remember { mutableStateOf(cached?.overwrite ?: false) }
     var showRaw by remember { mutableStateOf(false) }
     var selected by remember { mutableStateOf(cached?.selectedKeys ?: emptySet()) }
+    // 用户在预览区手动改过的值 / 案名（从缓存恢复），空表示沿用 AI 原值
+    var editedValues by remember { mutableStateOf(cached?.editedValues ?: emptyMap()) }
+    var editedCaseName by remember { mutableStateOf(cached?.editedCaseName.orEmpty()) }
     var autoFilledFor by remember { mutableStateOf<String?>(null) }
     var fillNotice by remember { mutableStateOf("") }
 
     fun fieldsNow(): List<AiFillCore.FillField> = adapter.fields()
 
+    /** 把用户在预览区的手动修改覆盖到 AI 结果上（案名 + 各字段），全链路只走这一处 */
+    fun effectiveResult(base: AiFillCore.AiFillResult): AiFillCore.AiFillResult =
+        AiFillCore.applyEdits(base, editedValues, editedCaseName)
+
     fun persistCache(applied: Set<String> = selected) {
-        val snapshot = AiFillCore.parseResponse(rawResult).values.filterKeys { it in applied }
+        // 快照取 AI 原值，但被手动改过的字段用改后值覆盖，保证「恢复被清空」也恢复成改后值
+        val base = AiFillCore.parseResponse(rawResult).values.filterKeys { it in applied }
+        val snapshot = base.mapValues { (k, v) -> editedValues[k].takeIf { !it.isNullOrBlank() } ?: v }
         AiFillCacheStore.save(
             context,
             AiFillCache(
@@ -93,7 +102,9 @@ fun AiFillSheet(
                 rawResult = rawResult,
                 overwrite = overwrite,
                 selectedKeys = applied,
-                appliedValues = snapshot
+                appliedValues = snapshot,
+                editedValues = editedValues,
+                editedCaseName = editedCaseName
             )
         )
     }
@@ -105,7 +116,7 @@ fun AiFillSheet(
             selected = (p.values.keys + p.repeatedRows.keys).toSet()
             if (autoFilledFor != rawResult) {
                 autoFilledFor = rawResult
-                val applied = adapter.apply(p, selected, overwrite)
+                val applied = adapter.apply(effectiveResult(p), selected, overwrite)
                 val extraNotice = adapter.lastApplyNotice()
                 if (applied.isNotEmpty()) {
                     fillNotice = "已自动填入 ${applied.size} 项，可勾选微调后重新填入" +
@@ -123,8 +134,11 @@ fun AiFillSheet(
         if (streaming || rawResult.isBlank()) null else AiFillCore.parseResponse(rawResult)
     }
     val fields = fieldsNow()
-    val selectedResult = remember(parsed, selected) {
-        parsed?.copy(values = parsed.values.filterKeys { it in selected })
+    val selectedResult = remember(parsed, selected, editedValues, editedCaseName) {
+        parsed?.let { eff ->
+            val withEdits = effectiveResult(eff)
+            withEdits.copy(values = withEdits.values.filterKeys { it in selected })
+        }
     }
     val outcome = remember(selectedResult, overwrite, fields) {
         selectedResult?.let {
@@ -147,6 +161,8 @@ fun AiFillSheet(
         error = null
         rawResult = ""
         selected = emptySet()
+        editedValues = emptyMap()
+        editedCaseName = ""
         autoFilledFor = null
         fillNotice = ""
         streaming = true
@@ -245,7 +261,8 @@ fun AiFillSheet(
                             document = ""; rawResult = ""
                             instruction = if (mode == AiFillCore.MODE_EXTRACT)
                                 AiFillCore.EXTRACT_PROMPTS.first() else AiFillCore.QUICK_PROMPTS.first()
-                            selected = emptySet(); autoFilledFor = null; fillNotice = ""; error = null
+                            selected = emptySet(); editedValues = emptyMap(); editedCaseName = ""
+                            autoFilledFor = null; fillNotice = ""; error = null
                             Toast.makeText(context, "缓存已清空", Toast.LENGTH_SHORT).show()
                         }.padding(horizontal = 6.dp, vertical = 4.dp))
                 }
@@ -377,32 +394,104 @@ fun AiFillSheet(
                             Text("正在拆解要素…", fontSize = 11.sp, color = Color(0xFF9A9A9A),
                                 modifier = Modifier.padding(top = 4.dp))
                         } else {
-                            Text("当前勾选 ${outcome?.appliedKeys?.size ?: 0} 项 · 跳过 ${outcome?.skippedKeys?.size ?: 0} 项已填（点字段可取消勾选后重填）",
+                            Text("当前勾选 ${outcome?.appliedKeys?.size ?: 0} 项 · 跳过 ${outcome?.skippedKeys?.size ?: 0} 项已填（字段可直接改，改后点下方重填生效）",
                                 fontSize = 11.sp, color = BrandTokens.BrandInk, modifier = Modifier.padding(top = 4.dp))
                             Column(Modifier.fillMaxWidth().weight(1f).verticalScroll(rememberScrollState())) {
                                 val displayKeys = (parsed?.values?.keys.orEmpty() + parsed?.repeatedRows?.keys.orEmpty()).distinct()
+                                // 案名虚拟字段：AI 给了案名或用户改过时显示，置于最前
+                                val showCaseName = parsed?.caseName?.isNotBlank() == true || editedCaseName.isNotBlank()
+                                if (showCaseName) {
+                                    val caseEdited = editedCaseName.isNotBlank() && editedCaseName != parsed?.caseName
+                                    Column(Modifier.fillMaxWidth().padding(vertical = 3.dp)) {
+                                        Row(verticalAlignment = Alignment.CenterVertically) {
+                                            Text("案名 / 当事人（草稿名）", fontSize = 12.sp,
+                                                fontWeight = FontWeight.Medium, color = BrandTokens.BrandInk)
+                                            Spacer(Modifier.width(6.dp))
+                                            if (caseEdited) {
+                                                Text("已改", fontSize = 9.sp, color = BrandTokens.BrandRed)
+                                                Spacer(Modifier.width(4.dp))
+                                                Text("还原", fontSize = 9.sp, color = BrandTokens.BrandBronze,
+                                                    modifier = Modifier.clickable {
+                                                        editedCaseName = ""
+                                                        persistCache()
+                                                    })
+                                            }
+                                        }
+                                        OutlinedTextField(
+                                            value = editedCaseName.ifBlank { parsed?.caseName.orEmpty() },
+                                            onValueChange = { editedCaseName = it; persistCache() },
+                                            modifier = Modifier.fillMaxWidth().padding(top = 2.dp),
+                                            textStyle = LocalTextStyle.current.copy(fontSize = 11.sp, lineHeight = 16.sp),
+                                            singleLine = true,
+                                            colors = TextFieldDefaults.colors(
+                                                focusedContainerColor = Color.Transparent,
+                                                unfocusedContainerColor = Color.Transparent,
+                                                focusedIndicatorColor = BrandTokens.BrandRed.copy(alpha = 0.5f),
+                                                unfocusedIndicatorColor = Color(0xFFDDDDDD)
+                                            )
+                                        )
+                                    }
+                                }
                                 displayKeys.forEach { key ->
                                     val label = fields.firstOrNull { it.key == key }?.label ?: key
                                     val repeated = parsed?.repeatedRows?.get(key)
-                                    val valText = if (repeated != null)
-                                        "${repeated.size} 个同类主体：" + repeated.joinToString(" / ") { it.replace("\n", " ").take(20) }
-                                    else parsed?.values?.get(key).orEmpty()
+                                    val aiValue = parsed?.values?.get(key).orEmpty()
+                                    val edited = editedValues[key]
+                                    val isEdited = edited != null && edited != aiValue
                                     val willApply = key in selected
-                                    Row(Modifier.fillMaxWidth().clickable {
-                                        selected = if (key in selected) selected - key else selected + key
-                                    }.padding(vertical = 3.dp), verticalAlignment = Alignment.Top) {
-                                        Checkbox(checked = willApply, onCheckedChange = null, modifier = Modifier.size(20.dp))
+                                    Row(Modifier.fillMaxWidth().padding(vertical = 3.dp),
+                                        verticalAlignment = Alignment.Top) {
+                                        Checkbox(checked = willApply, onCheckedChange = { chk ->
+                                            selected = if (chk) selected + key else selected - key
+                                            persistCache()
+                                        }, modifier = Modifier.size(20.dp))
                                         Spacer(Modifier.width(4.dp))
                                         Column(Modifier.weight(1f)) {
-                                            Text(if (repeated != null) "$label（多人分行）" else label,
-                                                fontSize = 12.sp, fontWeight = FontWeight.Medium,
-                                                color = if (willApply) BrandTokens.BrandInk else Color(0xFFAAAAAA))
-                                            Text(
-                                                text = valText.replace("\n", " "),
-                                                fontSize = 11.sp, color = Color(0xFF777777),
-                                                maxLines = if (expandPreview) 8 else 3,
-                                                lineHeight = 16.sp
-                                            )
+                                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                                Text(if (repeated != null) "$label（多人分行·只读）" else label,
+                                                    fontSize = 12.sp, fontWeight = FontWeight.Medium,
+                                                    color = if (willApply) BrandTokens.BrandInk else Color(0xFFAAAAAA),
+                                                    modifier = Modifier.clickable {
+                                                        selected = if (key in selected) selected - key else selected + key
+                                                        persistCache()
+                                                    })
+                                                Spacer(Modifier.width(6.dp))
+                                                if (isEdited) {
+                                                    Text("已改", fontSize = 9.sp, color = BrandTokens.BrandRed)
+                                                    Spacer(Modifier.width(4.dp))
+                                                    Text("还原", fontSize = 9.sp, color = BrandTokens.BrandBronze,
+                                                        modifier = Modifier.clickable {
+                                                            editedValues = editedValues - key
+                                                            persistCache()
+                                                        })
+                                                }
+                                            }
+                                            if (repeated != null) {
+                                                // 多人分行 V1 保持只读摘要，避免手改破坏一人一行的自动复制
+                                                Text(
+                                                    text = "${repeated.size} 个同类主体：" +
+                                                        repeated.joinToString(" / ") { it.replace("\n", " ").take(20) },
+                                                    fontSize = 11.sp, color = Color(0xFF777777),
+                                                    maxLines = if (expandPreview) 8 else 3, lineHeight = 16.sp
+                                                )
+                                            } else {
+                                                OutlinedTextField(
+                                                    value = edited ?: aiValue,
+                                                    onValueChange = { nv ->
+                                                        editedValues = editedValues + (key to nv)
+                                                        persistCache()
+                                                    },
+                                                    modifier = Modifier.fillMaxWidth().padding(top = 2.dp),
+                                                    textStyle = LocalTextStyle.current.copy(fontSize = 11.sp, lineHeight = 16.sp),
+                                                    maxLines = if (expandPreview) 8 else 3,
+                                                    colors = TextFieldDefaults.colors(
+                                                        focusedContainerColor = Color.Transparent,
+                                                        unfocusedContainerColor = Color.Transparent,
+                                                        focusedIndicatorColor = BrandTokens.BrandRed.copy(alpha = 0.5f),
+                                                        unfocusedIndicatorColor = Color(0xFFDDDDDD)
+                                                    )
+                                                )
+                                            }
                                         }
                                     }
                                 }

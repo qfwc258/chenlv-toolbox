@@ -17,10 +17,47 @@ class AiFillCoreTest {
         val extract = AiFillCore.systemPrompt(AiFillCore.MODE_EXTRACT)
         assertTrue("原文明确写出" in extract)
         assertTrue("如实照抄" in extract)
+        // 案名（草稿顶部「案名 / 当事人」框）必须在拆解模式被要求识别
+        assertTrue("caseName" in extract)
+        assertTrue("案名自动识别" in extract)
+        assertTrue("案由" in extract)
 
         val element = AiFillCore.systemPrompt(AiFillCore.MODE_EXTRACT, AiFillCore.Flavor.ELEMENT)
         assertTrue("官方原表原文骨架" in element)
         assertTrue("勾选框" in element)
+    }
+
+    // ---------- 预览区手动修改覆盖 ----------
+
+    @Test
+    fun `applyEdits overrides only manually changed fields and case name`() {
+        val base = AiFillCore.AiFillResult(
+            caseName = "张三与李四民间借贷纠纷",
+            values = mapOf("row_原告" to "原告：张三，男", "row_被告" to "被告：李四")
+        )
+        val edited = AiFillCore.applyEdits(
+            base,
+            editedValues = mapOf("row_被告" to "被告：李四，男，1980年生"),
+            editedCaseName = "张三诉李四借款纠纷"
+        )
+        assertEquals("张三诉李四借款纠纷", edited.caseName)
+        assertEquals("原告：张三，男", edited.values["row_原告"]) // 未改的沿用 AI
+        assertEquals("被告：李四，男，1980年生", edited.values["row_被告"]) // 改过的用改后值
+    }
+
+    @Test
+    fun `applyEdits keeps AI values when no manual edit`() {
+        val base = AiFillCore.AiFillResult(
+            caseName = "王某盗窃案",
+            values = mapOf("row_1" to "甲", "row_2" to "乙")
+        )
+        val edited = AiFillCore.applyEdits(base, emptyMap(), "")
+        assertEquals(base, edited)
+    }
+
+    @Test
+    fun `case name virtual key constant is stable`() {
+        assertEquals("__caseName", AiFillCore.CASE_NAME_KEY)
     }
 
     // ---------- JSON 容错 ----------
