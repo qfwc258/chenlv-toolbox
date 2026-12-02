@@ -318,23 +318,33 @@ object ElementAiFillEngine {
         (line.substringBefore('：').substringBefore(':').replace(Regex("[□☑\\s　]"), ""))
             .take(24)
 
-    /** 一行里出现的所有「标签：」锚点：label -> 该标签冒号后的起始下标 */
-    private data class LabelAnchor(val label: String, val valueStart: Int)
+    /** 一行里出现的所有「标签：」锚点：归一化标签 + 标签起点 + 冒号后的值起点 */
+    private data class LabelAnchor(val label: String, val labelStart: Int, val valueStart: Int)
 
     /**
      * 识别同一行内的多个「标签：」锚点。
      * 官方要素式原表常把「出生日期：  年 月 日  民族：」「工作单位：  职务：  联系电话：」
      * 放在一行，若只按首个标签回填会把整段塞进末位，造成字段错位。
+     *
+     * 关键：标签必须**紧贴冒号**（冒号前是非空白字符），否则会把值区里的
+     * 「5 日 民族」误当成标签。故用「连续非空白 token + 紧跟冒号」匹配；
+     * 标签内部允许 / （）等字符（如「法定代表人/负责人：」）。
      */
-    private fun labelAnchors(line: String): List<LabelAnchor> {
-        val re = Regex("([^□☑：:\\n]{1,16})[：:]")
-        return re.findAll(line).map { m ->
+    private val INLINE_LABEL_RE =
+        Regex("([\\u4e00-\\u9fffA-Za-z0-9()（）][\\u4e00-\\u9fffA-Za-z0-9()（）/]*)[：:]")
+
+    private fun labelAnchors(line: String): List<LabelAnchor> =
+        INLINE_LABEL_RE.findAll(line).map { m ->
             LabelAnchor(
-                label = m.groupValues[1].replace(Regex("[\\s　]"), "").take(16),
+                label = normalizeLabel(m.groupValues[1]),
+                labelStart = m.range.first,
                 valueStart = m.range.last + 1
             )
         }.toList()
-    }
+
+    /** 标签归一化：去掉空白与全角空格，统一斜杠两侧，便于骨架/AI 两侧对齐 */
+    private fun normalizeLabel(s: String): String =
+        s.replace(Regex("[\\s　]"), "").replace("／", "/").take(20)
 
     /**
      * 同行多标签分段回填：以已对齐勾选状态的骨架行为基底，把 AI 同行的
@@ -347,13 +357,9 @@ object ElementAiFillEngine {
         val aiAnchors = labelAnchors(aiLine)
         if (aiAnchors.isEmpty()) return null
 
-        // 骨架各锚点的值区间：[valueStart, 下个 label 起点)
+        // 骨架各锚点的值区间：[valueStart, 下个 label 起点)；结算时去掉下一标签前的分隔空格
         val segments = anchors.mapIndexed { i, a ->
-            val end = if (i + 1 < anchors.size) {
-                // 下一锚点的 label 起点 = valueStart - 冒号长度(1) - label 长度
-                val next = anchors[i + 1]
-                next.valueStart - 1 - aiLabelLenFor(skeletonLine, next)
-            } else skeletonLine.length
+            val end = if (i + 1 < anchors.size) anchors[i + 1].labelStart else skeletonLine.length
             a.label to (a.valueStart to maxOf(a.valueStart, end))
         }
         if (segments.all { (_, range) -> range.first >= range.second }) return null
@@ -361,17 +367,15 @@ object ElementAiFillEngine {
         // 从后往前替换，避免下标偏移；用 StringBuilder 变长处理
         val buf = StringBuilder(baseLine)
         segments.sortedByDescending { it.second.first }.forEach { (label, range) ->
+            // 精确匹配归一化标签；个别模板骨架写「法定代表人 / 负责人」而 AI 写「负责人」，
+            // 用 endsWith 兜底（而非 contains，避免「日民族」误命中「民族」）
             val aiAnchor = aiAnchors.firstOrNull { it.label == label }
-                ?: aiAnchors.firstOrNull { label.isNotBlank() && it.label.contains(label) || label.contains(it.label) }
+                ?: aiAnchors.firstOrNull { label.endsWith(it.label) || it.label.endsWith(label) }
                 ?: return@forEach
-            val aiValueStart = aiAnchor.valueStart
-            val aiValueEnd = if (aiAnchor === aiAnchors.last()) aiLine.length else {
-                val idx = aiAnchors.indexOf(aiAnchor)
-                val next = aiAnchors[idx + 1]
-                next.valueStart - 1 - aiLabelLenFor(aiLine, next)
-            }
-            val aiValue = if (aiValueStart <= aiValueEnd && aiValueEnd <= aiLine.length)
-                aiLine.substring(aiValueStart, aiValueEnd).trim()
+            val aiIdx = aiAnchors.indexOf(aiAnchor)
+            val aiValueEnd = if (aiIdx + 1 < aiAnchors.size) aiAnchors[aiIdx + 1].labelStart else aiLine.length
+            val aiValue = if (aiAnchor.valueStart <= aiValueEnd && aiValueEnd <= aiLine.length)
+                aiLine.substring(aiAnchor.valueStart, aiValueEnd).trim()
             else ""
             if (aiValue.isBlank()) return@forEach // AI 未给该标签内容 → 保留骨架占位
             // 保留骨架该区间内的 □☑（勾选状态由 alignCheckboxes 决定），
@@ -387,16 +391,6 @@ object ElementAiFillEngine {
             }
         }
         return buf.toString()
-    }
-
-    /** 锚点 label 在整行中的字符长度（valueStart 往前数 label + 冒号） */
-    private fun aiLabelLenFor(line: String, anchor: LabelAnchor): Int {
-        val colonPos = anchor.valueStart - 1
-        if (colonPos < 0) return 0
-        // 从冒号往前数，直到遇到空白/框/行首
-        var p = colonPos - 1
-        while (p >= 0 && !line[p].isWhitespace() && line[p] != '　' && line[p] != '□' && line[p] != '☑') p--
-        return colonPos - p // label 长度 + 冒号 1
     }
 
     /** 勾选行分段：保留骨架里的 □/☑，仅把 AI 值中的具体内容并入 */
