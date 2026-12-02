@@ -81,7 +81,8 @@ fun ElementFillScreen(
     template: SpcTemplate,
     initialDraft: ElementDraft?,
     onBack: () -> Unit,
-    snackbar: SnackbarHostState
+    snackbar: SnackbarHostState,
+    autoOpenAiFill: Boolean = false
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -111,7 +112,7 @@ fun ElementFillScreen(
     var showDraftsDialog by remember { mutableStateOf(false) }
     var drafts by remember { mutableStateOf<List<ElementDraft>>(emptyList()) }
     var showA4Preview by remember { mutableStateOf(false) }
-    var showAiFill by remember { mutableStateOf(false) }
+    var showAiFill by remember { mutableStateOf(autoOpenAiFill) }
     var showBatch by remember { mutableStateOf(false) }
     var isDemoSample by remember { mutableStateOf(initialDraft?.caseName == DemoSampleEngine.DEMO_CASE_NAME) }
     // 附件表说明 / 自动隐藏行的临时展开（让开关在界面上即时可见）

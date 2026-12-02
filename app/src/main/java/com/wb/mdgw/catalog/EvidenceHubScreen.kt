@@ -29,8 +29,12 @@ import com.wb.mdgw.tableform.TableFormScreen
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun EvidenceHubScreen(onBack: () -> Unit) {
-    var tab by remember { mutableIntStateOf(0) }
+fun EvidenceHubScreen(
+    onBack: () -> Unit,
+    initialTab: Int = 0,
+    autoOpenAiFill: Boolean = false
+) {
+    var tab by remember { mutableIntStateOf(initialTab.coerceIn(0, 2)) }
     Scaffold(
         containerColor = BrandTokens.BrandPaper,
         topBar = {
@@ -55,13 +59,16 @@ fun EvidenceHubScreen(onBack: () -> Unit) {
         // 三个子屏同时存活，切 Tab 不丢失编辑状态
         androidx.compose.foundation.layout.Box(Modifier.fillMaxSize().padding(pad)) {
             androidx.compose.animation.AnimatedVisibility(visible = tab == 0) {
-                CatalogScreen(kind = CatalogKind.EVIDENCE, onBack = onBack, showTopBar = false)
+                CatalogScreen(kind = CatalogKind.EVIDENCE, onBack = onBack, showTopBar = false,
+                    autoOpenAiFill = autoOpenAiFill && tab == 0)
             }
             androidx.compose.animation.AnimatedVisibility(visible = tab == 1) {
-                CatalogScreen(kind = CatalogKind.ARCHIVE, onBack = onBack, showTopBar = false)
+                CatalogScreen(kind = CatalogKind.ARCHIVE, onBack = onBack, showTopBar = false,
+                    autoOpenAiFill = autoOpenAiFill && tab == 1)
             }
             androidx.compose.animation.AnimatedVisibility(visible = tab == 2) {
-                TableFormScreen(onBack = onBack, showTopBar = false)
+                TableFormScreen(onBack = onBack, showTopBar = false,
+                    autoOpenAiFill = autoOpenAiFill && tab == 2)
             }
         }
     }

@@ -112,4 +112,14 @@ class CaseProfileModelsTest {
         assertEquals("案由A", out.toMap()["anyou"])
         assertEquals("案号A", out.toMap()["anhao"])
     }
+
+    // ---------- 案件工作台路由映射 ----------
+
+    @Test
+    fun `work doc type maps to correct evidence hub tab`() {
+        assertEquals(0, WorkDocType.CATALOG.evidenceTab())
+        assertEquals(2, WorkDocType.TABLE_FORM.evidenceTab())
+        assertEquals(0, WorkDocType.ELEMENT.evidenceTab())
+        assertEquals(0, WorkDocType.DOC_GEN.evidenceTab())
+    }
 }

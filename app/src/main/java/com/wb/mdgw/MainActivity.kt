@@ -1,5 +1,6 @@
 package com.wb.mdgw
 
+import com.wb.mdgw.cases.evidenceTab
 import android.content.Intent
 import android.net.Uri
 import android.widget.Toast
@@ -37,6 +38,7 @@ import androidx.compose.material.icons.filled.KeyboardArrowUp
 import androidx.compose.material.icons.filled.Event
 import androidx.compose.material.icons.filled.Folder
 import androidx.compose.material.icons.filled.Gavel
+import androidx.compose.material.icons.filled.GridOn
 import androidx.compose.material.icons.filled.Dns
 import androidx.compose.material.icons.filled.Inventory
 import androidx.compose.material.icons.filled.Person
@@ -134,7 +136,7 @@ private enum class Route {
     HOME, WORD, PDF, WECHAT, PPTX, SETTINGS, SCREENSHOT, LAW_SEARCH, DOC_GEN,
     EVIDENCE_CATALOG, DOCUMENTS, FTP, INJURY, ELEMENT_DOC,
     LITIGATION_FEE, LPR_INTEREST, LABOR_COMP, NOTE, PERIOD, AI_CHAT,
-    CASE_PROFILE, SEARCH
+    CASE_PROFILE, CASE_WORKSPACE, SEARCH
 }
 
 /** 宫格功能项 */
@@ -161,6 +163,7 @@ private val HOME_FEATURES = listOf(
     Feature(Route.PERIOD, "期间时效", Icons.Default.Event),
     Feature(Route.NOTE, "便签", Icons.Default.EditNote),
     Feature(Route.CASE_PROFILE, "案件档案", Icons.Default.Person),
+    Feature(Route.CASE_WORKSPACE, "案件工作台", Icons.Default.GridOn),
     Feature(Route.DOCUMENTS, "我的文档", Icons.Default.Folder),
     Feature(Route.FTP, "FTP 服务", Icons.Default.Dns)
 )
@@ -203,6 +206,10 @@ fun AppScreen(initialUri: Uri? = null) {
     var searchTemplateId by remember { mutableStateOf<String?>(null) }
     var searchNoteTarget by remember { mutableStateOf<Pair<String, String>?>(null) }
     var searchRecentUri by remember { mutableStateOf<Uri?>(null) }
+    // 案件工作台跳转：进模块时是否自动打开 AI 填表浮层
+    var workspaceOpenAi by remember { mutableStateOf(false) }
+    var workspaceCaseId by remember { mutableStateOf("") }
+    var workspaceTab by remember { mutableStateOf(0) }
     val snackbar = remember { SnackbarHostState() }
     val darkMode by AppSettings.darkMode.collectAsState()
 
@@ -215,7 +222,7 @@ fun AppScreen(initialUri: Uri? = null) {
             Box(Modifier.padding(pad).fillMaxSize()) {
                 // 主页宫格
                 AnimatedVisibility(route == Route.HOME, enter = fadeIn(), exit = fadeOut()) {
-                    HomeScreen(onOpen = { route = it })
+                    HomeScreen(onOpen = { workspaceOpenAi = false; workspaceTab = 0; route = it })
                 }
 
                 // WORD / PPTX / 公众号：全屏编辑器，常驻切换条左侧「主页」按钮可回主页
@@ -235,20 +242,25 @@ fun AppScreen(initialUri: Uri? = null) {
 
                 // 自带顶部栏的子页
                 AnimatedVisibility(route == Route.DOC_GEN, enter = fadeIn(), exit = fadeOut()) {
-                    DocGenScreen(onBack = { route = Route.HOME })
+                    DocGenScreen(onBack = { route = Route.HOME }, autoOpenAiFill = workspaceOpenAi)
                 }
 
                 // 要素式文书：最高法 113 份官方要素式示范文本
                 AnimatedVisibility(route == Route.ELEMENT_DOC, enter = fadeIn(), exit = fadeOut()) {
                     ElementDocScreen(
                         onBack = { route = Route.HOME; searchTemplateId = null },
-                        initialTemplateId = searchTemplateId
+                        initialTemplateId = searchTemplateId,
+                        autoOpenAiFill = workspaceOpenAi
                     )
                 }
 
                 // 证据目录入口：证据目录 / 法援目录 / 表格填报 三合一
                 AnimatedVisibility(route == Route.EVIDENCE_CATALOG, enter = fadeIn(), exit = fadeOut()) {
-                    EvidenceHubScreen(onBack = { route = Route.HOME })
+                    EvidenceHubScreen(
+                        onBack = { route = Route.HOME },
+                        initialTab = workspaceTab,
+                        autoOpenAiFill = workspaceOpenAi
+                    )
                 }
 
                 // 无自带标题栏的页面：统一套一个带返回的标题栏
@@ -308,6 +320,34 @@ fun AppScreen(initialUri: Uri? = null) {
                 AnimatedVisibility(route == Route.CASE_PROFILE, enter = fadeIn(), exit = fadeOut()) {
                     com.wb.mdgw.cases.CaseProfileScreen(onBack = { route = Route.HOME })
                 }
+                AnimatedVisibility(route == Route.CASE_WORKSPACE, enter = fadeIn(), exit = fadeOut()) {
+                    com.wb.mdgw.cases.CaseWorkspaceScreen(
+                        initialCaseId = workspaceCaseId,
+                        onBack = { route = Route.HOME },
+                        onOpenManual = { type, profile ->
+                            workspaceOpenAi = false
+                            workspaceCaseId = profile?.id.orEmpty()
+                            workspaceTab = type.evidenceTab()
+                            route = when (type) {
+                                com.wb.mdgw.cases.WorkDocType.ELEMENT -> Route.ELEMENT_DOC
+                                com.wb.mdgw.cases.WorkDocType.DOC_GEN -> Route.DOC_GEN
+                                com.wb.mdgw.cases.WorkDocType.CATALOG,
+                                com.wb.mdgw.cases.WorkDocType.TABLE_FORM -> Route.EVIDENCE_CATALOG
+                            }
+                        },
+                        onOpenAi = { type, profile ->
+                            workspaceOpenAi = true
+                            workspaceCaseId = profile?.id.orEmpty()
+                            workspaceTab = type.evidenceTab()
+                            route = when (type) {
+                                com.wb.mdgw.cases.WorkDocType.ELEMENT -> Route.ELEMENT_DOC
+                                com.wb.mdgw.cases.WorkDocType.DOC_GEN -> Route.DOC_GEN
+                                com.wb.mdgw.cases.WorkDocType.CATALOG,
+                                com.wb.mdgw.cases.WorkDocType.TABLE_FORM -> Route.EVIDENCE_CATALOG
+                            }
+                        }
+                    )
+                }
                 AnimatedVisibility(route == Route.DOCUMENTS, enter = fadeIn(), exit = fadeOut()) {
                     DocumentsScreen(
                         onBack = { route = Route.HOME },
@@ -341,6 +381,7 @@ fun AppScreen(initialUri: Uri? = null) {
                         },
                         onBack = { route = Route.HOME },
                         onPick = { item ->
+                            workspaceOpenAi = false
                             when (item.kind) {
                                 "route" -> route = runCatching { Route.valueOf(item.target) }.getOrDefault(Route.HOME)
                                 "template" -> { searchTemplateId = item.target; route = Route.ELEMENT_DOC }
