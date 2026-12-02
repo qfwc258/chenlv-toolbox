@@ -15,6 +15,8 @@ object AiSettingsStore {
     private const val K_PROVIDER = "provider_json"
     private const val K_SPECIALIST = "specialist_id"
     private const val K_SLOT = "model_slot"
+    /** AI 填表独立槽位：默认快速，不被聊天页的「深度思考」开关影响 */
+    private const val K_FILL_SLOT = "fill_model_slot"
     private const val K_SCENARIO = "scenario_value"
     private const val K_HISTORY = "chat_history_json"
     private const val K_DISCLAIMER_SEEN = "disclaimer_seen"
@@ -54,6 +56,14 @@ object AiSettingsStore {
 
     fun saveSlot(ctx: Context, slot: ModelSlot) {
         prefs(ctx).edit().putString(K_SLOT, slot.id).apply()
+    }
+
+    /** 填表模型槽位，默认 FAST（抽取任务不需要深度推理） */
+    fun fillSlot(ctx: Context): ModelSlot =
+        ModelSlot.fromId(prefs(ctx).getString(K_FILL_SLOT, ModelSlot.FAST.id))
+
+    fun saveFillSlot(ctx: Context, slot: ModelSlot) {
+        prefs(ctx).edit().putString(K_FILL_SLOT, slot.id).apply()
     }
 
     fun scenario(ctx: Context): String = prefs(ctx).getString(K_SCENARIO, "") ?: ""

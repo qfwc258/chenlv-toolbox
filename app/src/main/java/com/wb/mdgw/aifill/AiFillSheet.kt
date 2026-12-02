@@ -57,7 +57,8 @@ fun AiFillSheet(
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val provider = remember { AiSettingsStore.provider(context) }
-    val slot = remember { AiSettingsStore.slot(context) }
+    // 填表固定走独立槽位（默认快速），不被聊天页的「深度思考」开关拖慢
+    val slot = remember { AiSettingsStore.fillSlot(context) }
     val client = remember { AiClient() }
 
     val cached = remember { AiFillCacheStore.find(context, adapter.scopeKey) }
@@ -131,7 +132,15 @@ fun AiFillSheet(
     }
 
     val parsed = remember(rawResult, streaming) {
-        if (streaming || rawResult.isBlank()) null else AiFillCore.parseResponse(rawResult)
+        when {
+            rawResult.isBlank() -> null
+            streaming -> {
+                // 生成中：容错解析已完整出现的字段，让用户看到字段逐个蹦出
+                val partial = AiFillCore.parsePartialValues(rawResult)
+                if (partial.isEmpty()) null else AiFillCore.AiFillResult(values = partial)
+            }
+            else -> AiFillCore.parseResponse(rawResult)
+        }
     }
     val fields = fieldsNow()
     val selectedResult = remember(parsed, selected, editedValues, editedCaseName) {
@@ -391,8 +400,28 @@ fun AiFillSheet(
                                 modifier = Modifier.fillMaxWidth().weight(1f).verticalScroll(rememberScrollState())
                                     .padding(top = 4.dp))
                         } else if (streaming) {
-                            Text("正在拆解要素…", fontSize = 11.sp, color = Color(0xFF9A9A9A),
-                                modifier = Modifier.padding(top = 4.dp))
+                            // 流式生成中：把已完整收到的字段实时列出，避免盯着 JSON 原文干等
+                            val partialKeys = parsed?.values?.keys?.toList().orEmpty()
+                            if (partialKeys.isEmpty()) {
+                                Text("正在连接并拆解要素…", fontSize = 11.sp, color = Color(0xFF9A9A9A),
+                                    modifier = Modifier.padding(top = 4.dp))
+                            } else {
+                                Text("已收到 ${partialKeys.size} 项 · 生成中…", fontSize = 11.sp,
+                                    fontWeight = FontWeight.Medium, color = BrandTokens.BrandBronze,
+                                    modifier = Modifier.padding(top = 4.dp))
+                                Column(Modifier.fillMaxWidth().weight(1f).verticalScroll(rememberScrollState())) {
+                                    partialKeys.forEach { key ->
+                                        val label = fields.firstOrNull { it.key == key }?.label ?: key
+                                        Row(Modifier.fillMaxWidth().padding(vertical = 3.dp)) {
+                                            Text("$label：", fontSize = 11.sp, fontWeight = FontWeight.Medium,
+                                                color = BrandTokens.BrandInk)
+                                            Spacer(Modifier.width(4.dp))
+                                            Text(parsed?.values?.get(key).orEmpty().replace("\n", " "),
+                                                fontSize = 11.sp, color = Color(0xFF777777), maxLines = 2)
+                                        }
+                                    }
+                                }
+                            }
                         } else {
                             Text("当前勾选 ${outcome?.appliedKeys?.size ?: 0} 项 · 跳过 ${outcome?.skippedKeys?.size ?: 0} 项已填（字段可直接改，改后点下方重填生效）",
                                 fontSize = 11.sp, color = BrandTokens.BrandInk, modifier = Modifier.padding(top = 4.dp))

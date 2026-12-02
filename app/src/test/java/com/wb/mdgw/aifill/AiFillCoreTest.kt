@@ -130,8 +130,8 @@ class AiFillCoreTest {
     fun `buildUserMessage truncates long document`() {
         val long = "诉".repeat(AiFillCore.MAX_DOCUMENT_CHARS + 500)
         val msg = AiFillCore.buildUserMessage(emptyList(), "拆解", AiFillCore.MODE_EXTRACT, long)
-        assertTrue("原文过长" in msg)
-        assertFalse(msg.contains("诉".repeat(AiFillCore.MAX_DOCUMENT_CHARS + 1)))
+        assertTrue("原文较长" in msg)
+        assertFalse(msg.contains("诉".repeat(AiFillCore.MAX_DOCUMENT_SEND_CHARS + 1)))
     }
 
     // ---------- 合并 ----------
@@ -164,5 +164,59 @@ class AiFillCoreTest {
 
         val selected = AiFillCore.mergeValues(fields, result, overwrite = true, selectedKeys = setOf("b"))
         assertEquals(mapOf("b" to "新乙"), selected.values)
+    }
+
+    // ---------- 流式容错解析 ----------
+
+    @Test
+    fun `parsePartialValues extracts complete pairs from unfinished json`() {
+        val stream = """{"values":{"row_原告":"张三","row_被告":"李四有限公司","row_案由":"民间"""
+        val out = AiFillCore.parsePartialValues(stream)
+        assertEquals("张三", out["row_原告"])
+        assertEquals("李四有限公司", out["row_被告"])
+        assertFalse(out.containsKey("row_案由")) // 未闭合的不收
+    }
+
+    @Test
+    fun `parsePartialValues handles escapes and skips meta keys`() {
+        val stream = """{"caseName":"张三与李四纠纷","values":{"a":"第一行\n第二行","b":"他说\"你好\"""""
+        val out = AiFillCore.parsePartialValues(stream)
+        assertEquals("第一行\n第二行", out["a"])
+        assertEquals("他说\"你好\"", out["b"])
+        assertFalse(out.containsKey("caseName"))
+    }
+
+    @Test
+    fun `parsePartialValues empty on blank`() {
+        assertTrue(AiFillCore.parsePartialValues("").isEmpty())
+    }
+
+    // ---------- 输入瘦身 ----------
+
+    @Test
+    fun `smartTruncateDocument keeps short doc untouched`() {
+        val doc = "原告：张三\n诉讼请求：还款"
+        val (text, truncated) = AiFillCore.smartTruncateDocument(doc)
+        assertEquals(doc, text)
+        assertFalse(truncated)
+    }
+
+    @Test
+    fun `smartTruncateDocument keeps key paragraphs and reports truncation`() {
+        val body = (1..800).joinToString("\n") { "普通段落填充内容第 $it 行" }
+        val doc = "原告：张三\n被告：李四\n诉讼请求：请求判令还款\n" + body +
+            "\n事实与理由：2023年签订合同\n此致\n某某人民法院"
+        val (text, truncated) = AiFillCore.smartTruncateDocument(doc)
+        assertTrue(truncated)
+        assertTrue(text.length <= AiFillCore.MAX_DOCUMENT_SEND_CHARS)
+        assertTrue(text.contains("原告：张三"))
+        assertTrue(text.contains("诉讼请求"))
+    }
+
+    @Test
+    fun `buildContextJson caps hint length`() {
+        val fields = listOf(AiFillCore.FillField("k", "标签", "", hint = "骨".repeat(1000)))
+        val json = AiFillCore.buildContextJson(fields)
+        assertFalse(json.contains("骨".repeat(AiFillCore.MAX_HINT_CHARS + 1)))
     }
 }

@@ -877,6 +877,7 @@ private fun ConfigSheet(
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     var draft by remember { mutableStateOf(provider) }
+    var fillSlot by remember { mutableStateOf(AiSettingsStore.fillSlot(context)) }
     var testing by remember { mutableStateOf(false) }
     var testResult by remember { mutableStateOf<String?>(null) }
     var showModels by remember { mutableStateOf(false) }
@@ -957,6 +958,21 @@ private fun ConfigSheet(
                 value = draft.visionModel, onValueChange = { draft = draft.copy(visionModel = it) },
                 label = { Text("视觉模型（可选，用于截图识图）") }, modifier = Modifier.fillMaxWidth(), singleLine = true
             )
+
+            Row(verticalAlignment = Alignment.CenterVertically,
+                modifier = Modifier.fillMaxWidth().padding(top = 4.dp)) {
+                Text("AI 填表模型", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.weight(1f))
+                SegmentedButton2(
+                    left = "快速", right = "深度", leftSelected = fillSlot == ModelSlot.FAST,
+                    onSelect = { isFast ->
+                        fillSlot = if (isFast) ModelSlot.FAST else ModelSlot.REASONING
+                        AiSettingsStore.saveFillSlot(context, fillSlot)
+                    }
+                )
+            }
+            Text("填表默认快速；抽取字段无需深度推理，深度模式会明显变慢。", fontSize = 10.sp,
+                color = MaterialTheme.colorScheme.onSurfaceVariant)
 
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 TextButton(onClick = {

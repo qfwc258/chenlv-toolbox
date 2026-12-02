@@ -26,6 +26,10 @@ object AiFillCore {
 
     const val MAX_CONTEXT_CHARS = 24000
     const val MAX_DOCUMENT_CHARS = 30000
+    /** 送给模型的原文上限：超长时按段落智能保留关键部分，不再粗暴截前 N 字 */
+    const val MAX_DOCUMENT_SEND_CHARS = 12000
+    /** 字段骨架 hint 的长度上限（原 600 太长，撑大 context 拖慢首字） */
+    const val MAX_HINT_CHARS = 250
 
     /** 案名（草稿顶部「案名 / 当事人」框）在预览区的虚拟字段 key，不进 values */
     const val CASE_NAME_KEY = "__caseName"
@@ -143,7 +147,7 @@ object AiFillCore {
             if (i > 0) sb.append(",\n")
             sb.append("{\"key\":\"${esc(f.key)}\",\"label\":\"${esc(f.label)}\",")
             sb.append("\"current\":\"${esc(f.current)}\"")
-            if (f.hint.isNotBlank()) sb.append(",\"hint\":\"${esc(f.hint.take(600))}\"")
+            if (f.hint.isNotBlank()) sb.append(",\"hint\":\"${esc(f.hint.take(MAX_HINT_CHARS))}\"")
             sb.append("}")
         }
         sb.append("\n]\n}")
@@ -152,6 +156,55 @@ object AiFillCore {
 
     private fun esc(s: String) = s.replace("\\", "\\\\").replace("\"", "\\\"")
         .replace("\n", "\\n").replace("\r", "")
+
+    /**
+     * 智能截取超长原文：按段落保留开头（当事人/案号）与含关键词的事实、诉求段落，
+     * 避免粗暴截前 N 字把关键事实丢掉。返回 (可见文本, 是否被裁剪)。
+     */
+    fun smartTruncateDocument(raw: String): Pair<String, Boolean> {
+        if (raw.length <= MAX_DOCUMENT_SEND_CHARS) return raw to false
+        val paras = raw.split(Regex("\\n+")).map { it.trim() }.filter { it.isNotBlank() }
+        if (paras.isEmpty()) return raw.take(MAX_DOCUMENT_SEND_CHARS) to true
+        val keyword = Regex("原告|被告|第三人|申请人|被申请人|案号|案由|诉讼请求|请求|事实|理由|查明|本院认为|判决|裁定|合同|借款|离婚|劳动|赔偿|责任|金额|日期|法院|仲裁")
+        val head = paras.take(6) // 开头通常含当事人、案号
+        val tail = paras.takeLast(4) // 结尾通常含落款、诉求
+        val keyBody = paras.drop(6).dropLast(4).filter { keyword.containsMatchIn(it) }
+        // 去重后拼接，保留原顺序观感：开头 + 关键段 + 结尾
+        val picked = LinkedHashSet<String>()
+        head.forEach { picked.add(it) }
+        keyBody.forEach { picked.add(it) }
+        tail.forEach { picked.add(it) }
+        val sb = StringBuilder()
+        for (p in picked) {
+            if (sb.length + p.length + 1 > MAX_DOCUMENT_SEND_CHARS) break
+            if (sb.isNotEmpty()) sb.append('\n')
+            sb.append(p)
+        }
+        // 若关键段太少导致远未用满，回退为开头顺序截取，保证信息量
+        if (sb.length < MAX_DOCUMENT_SEND_CHARS / 3) {
+            return raw.take(MAX_DOCUMENT_SEND_CHARS) to true
+        }
+        return sb.toString() to true
+    }
+
+    private val PARTIAL_KV = Regex("\"([^\"\\\\]{1,64})\"\\s*:\\s*\"((?:[^\"\\\\]|\\\\.)*)\"")
+
+    /**
+     * 流式容错解析：从尚未闭合的 JSON 片段中提取已完整出现的 "key":"value"。
+     * 只用于生成过程实时展示，最终结果仍以 [parseResponse] 为准。
+     */
+    fun parsePartialValues(raw: String): Map<String, String> {
+        if (raw.isBlank()) return emptyMap()
+        val out = LinkedHashMap<String, String>()
+        for (m in PARTIAL_KV.findAll(raw)) {
+            val key = m.groupValues[1]
+            if (key in META_KEYS) continue
+            val value = m.groupValues[2]
+                .replace("\\n", "\n").replace("\\\"", "\"").replace("\\\\", "\\")
+            if (value.isNotBlank()) out[key] = value
+        }
+        return out
+    }
 
     fun buildUserMessage(
         fields: List<FillField>,
@@ -164,11 +217,9 @@ object AiFillCore {
             if (mode == MODE_EXTRACT) "从原文拆解并填入所有字段" else "补全所有空白字段"
         }).append("\n\n")
         if (mode == MODE_EXTRACT && document.isNotBlank()) {
-            val raw = document.trim()
-            val truncated = raw.length > MAX_DOCUMENT_CHARS
-            val visible = if (truncated) raw.substring(0, MAX_DOCUMENT_CHARS) else raw
-            append("【法律文书原文】\n").append(visible)
-            if (truncated) append("\n\n（原文过长，仅提供前 $MAX_DOCUMENT_CHARS 字，请只依据以上可见内容提取）")
+            val visible = smartTruncateDocument(document.trim())
+            append("【法律文书原文】\n").append(visible.first)
+            if (visible.second) append("\n\n（原文较长，已优先保留当事人/事实/诉求等关键段落，请只依据以上可见内容提取）")
             append("\n\n")
         }
         append("【字段清单与当前值（JSON）】\n").append(buildContextJson(fields))
