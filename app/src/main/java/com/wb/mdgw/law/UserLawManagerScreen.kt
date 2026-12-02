@@ -51,16 +51,7 @@ import com.wb.mdgw.BrandTokens
 import com.wb.mdgw.UI_RADIUS_MD
 import com.wb.mdgw.UI_SPACE_CARD
 
-private fun cnArticleLabel(no: Int): String {
-    val d = arrayOf("零", "一", "二", "三", "四", "五", "六", "七", "八", "九")
-    fun cn(n: Int): String = when {
-        n < 10 -> d[n]
-        n < 20 -> "十" + if (n % 10 != 0) d[n % 10] else ""
-        n < 100 -> d[n / 10] + "十" + if (n % 10 != 0) d[n % 10] else ""
-        else -> n.toString()
-    }
-    return "第${cn(no)}条"
-}
+private fun cnArticleLabel(no: Int): String = LawFullTextParser.cnArticleLabel(no)
 
 /**
  * 法规管理：新增/编辑/删除用户自建法律，隐藏与恢复内置法律。
@@ -260,6 +251,10 @@ private fun LawEditorDialog(
             ?: listOf(NationalArticle(1, "第一条", text = "")))
     }
     var error by remember { mutableStateOf("") }
+    // 全文粘贴模式：一次解析整部法律，解析结果填入逐条列表可继续微调
+    var pasteMode by remember { mutableStateOf(false) }
+    var fullText by remember { mutableStateOf("") }
+    var parsedSummary by remember { mutableStateOf("") }
 
     AlertDialog(
         onDismissRequest = onDismiss,
@@ -282,7 +277,64 @@ private fun LawEditorDialog(
                     modifier = Modifier.fillMaxWidth().padding(top = 6.dp), singleLine = true, shape = UI_RADIUS_MD
                 )
                 Spacer(Modifier.height(10.dp))
-                Text("条文（条号必须为数字）", fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                Row(
+                    Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Text("条文", fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                    TextButton(onClick = {
+                        pasteMode = !pasteMode
+                        parsedSummary = ""
+                    }) {
+                        Text(if (pasteMode) "逐条录入" else "粘贴全文", fontSize = 11.sp)
+                    }
+                }
+
+                if (pasteMode) {
+                    Text(
+                        "整部复制法律文本，自动识别「第一条」等条号与章节；条号需为「第X条」开头。",
+                        fontSize = 10.sp, color = MaterialTheme.colorScheme.outline
+                    )
+                    OutlinedTextField(
+                        value = fullText, onValueChange = { fullText = it },
+                        label = { Text("粘贴法律全文", fontSize = 11.sp) },
+                        modifier = Modifier.fillMaxWidth().heightIn(min = 140.dp, max = 240.dp),
+                        shape = UI_RADIUS_MD
+                    )
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Button(
+                            onClick = {
+                                val r = LawFullTextParser.parse(fullText)
+                                if (r.articles.isEmpty()) {
+                                    error = r.warning.ifBlank { "未识别到条文" }
+                                    parsedSummary = ""
+                                } else {
+                                    articles = r.articles
+                                    if (name.isBlank() && r.lawName.isNotBlank()) name = r.lawName
+                                    error = ""
+                                    parsedSummary = buildString {
+                                        append("已解析 ${r.articles.size} 条")
+                                        if (r.chapterCount > 0) append(" · ${r.chapterCount} 章")
+                                        if (r.lawName.isNotBlank()) append(" · 法名：${r.lawName}")
+                                        if (r.warning.isNotBlank()) append("\n⚠ ${r.warning}")
+                                    }
+                                }
+                            },
+                            modifier = Modifier.weight(1f)
+                        ) { Text("解析全文", fontSize = 12.sp) }
+                        if (articles.isNotEmpty()) {
+                            OutlinedButton(onClick = { pasteMode = false }, modifier = Modifier.weight(1f)) {
+                                Text("逐条核对", fontSize = 12.sp)
+                            }
+                        }
+                    }
+                    if (parsedSummary.isNotBlank()) {
+                        Text(parsedSummary, fontSize = 11.sp,
+                            color = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.padding(top = 6.dp))
+                    }
+                } else {
                 articles.forEachIndexed { idx, a ->
                     Column(
                         Modifier.fillMaxWidth().padding(top = 6.dp)
@@ -334,6 +386,7 @@ private fun LawEditorDialog(
                     Text(error, fontSize = 11.sp, color = MaterialTheme.colorScheme.error,
                         modifier = Modifier.padding(top = 6.dp))
                 }
+                } // end else (逐条录入)
             }
         },
         confirmButton = {
