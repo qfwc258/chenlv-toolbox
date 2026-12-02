@@ -81,7 +81,11 @@ fun AiFillSheet(
     // 用户在预览区手动改过的值 / 案名（从缓存恢复），空表示沿用 AI 原值
     var editedValues by remember { mutableStateOf(cached?.editedValues ?: emptyMap()) }
     var editedCaseName by remember { mutableStateOf(cached?.editedCaseName.orEmpty()) }
-    var autoFilledFor by remember { mutableStateOf<String?>(null) }
+    // 缓存复用时预置为缓存结果：避免重新打开浮层就把缓存旧值自动回填、覆盖用户手动清空的字段。
+    // 只有本次新生成（ask）/ 新解析（applyExternalJson）会把 autoFilledFor 置空，才会触发自动填入。
+    var autoFilledFor by remember {
+        mutableStateOf(cached?.rawResult?.takeIf { it.isNotBlank() })
+    }
     var fillNotice by remember { mutableStateOf("") }
 
     fun fieldsNow(): List<AiFillCore.FillField> = adapter.fields()
@@ -111,23 +115,24 @@ fun AiFillSheet(
         )
     }
 
-    // 识别完成或缓存复用：初始化勾选并自动填入（监听 streaming 以覆盖流式结束）
+    // 只在本「新生成 / 新解析」完成时自动填入；缓存复用绝不自动回填，
+    // 否则用户手动清空的字段会在重新打开浮层时被缓存旧值覆盖（对应「清空的值又回来了」bug）。
+    // 缓存里被清空的 AI 值由下方「恢复 N 项被清空的 AI 值」按钮按需主动恢复。
     LaunchedEffect(rawResult, streaming, adapter) {
-        if (!streaming && rawResult.isNotBlank()) {
+        if (!streaming && rawResult.isNotBlank() && autoFilledFor != rawResult) {
+            autoFilledFor = rawResult
             val p = AiFillCore.parseResponse(rawResult)
+            // 勾选集合只在本次新识别时重置；缓存复用沿用用户上次的勾选，不擅自全选
             selected = (p.values.keys + p.repeatedRows.keys).toSet()
-            if (autoFilledFor != rawResult) {
-                autoFilledFor = rawResult
-                val applied = adapter.apply(effectiveResult(p), selected, overwrite)
-                val extraNotice = adapter.lastApplyNotice()
-                if (applied.isNotEmpty()) {
-                    fillNotice = "已自动填入 ${applied.size} 项，可勾选微调后重新填入" +
-                        if (extraNotice.isNotBlank()) "；$extraNotice" else ""
-                    persistCache(applied)
-                } else {
-                    fillNotice = if (extraNotice.isNotBlank()) extraNotice
-                        else "识别结果未新增字段（已填内容默认保留）"
-                }
+            val applied = adapter.apply(effectiveResult(p), selected, overwrite)
+            val extraNotice = adapter.lastApplyNotice()
+            if (applied.isNotEmpty()) {
+                fillNotice = "已自动填入 ${applied.size} 项，可勾选微调后重新填入" +
+                    if (extraNotice.isNotBlank()) "；$extraNotice" else ""
+                persistCache(applied)
+            } else {
+                fillNotice = if (extraNotice.isNotBlank()) extraNotice
+                    else "识别结果未新增字段（已填内容默认保留）"
             }
         }
     }
@@ -213,17 +218,24 @@ fun AiFillSheet(
         }
     }
 
-    // 外部模型模式：粘回的 JSON 原文
+    // 外部模型模式：粘回的 JSON 原文 / 刚复制的提示词种类（用于按钮反馈）
     var externalJson by remember { mutableStateOf("") }
+    var copiedKind by remember { mutableStateOf<String?>(null) }
+    LaunchedEffect(copiedKind) {
+        if (copiedKind != null) {
+            kotlinx.coroutines.delay(2500)
+            copiedKind = null
+        }
+    }
 
     /**
      * 复制提示词到剪贴板。
-     * @param withDocument true=连同案件原文一起复制；false=只复制指令+字段清单，
-     *                     案件原文由用户在外部模型里单独粘贴。
+     * @param withDocument true=连同案件原文+字段当前值一起复制；false=只复制指令+字段骨架，
+     *                     不带任何案件信息（原文与字段当前值都不带），由用户在外部模型里自行贴原文。
      */
     fun copyExternalPrompt(withDocument: Boolean) {
         if (withDocument && document.isBlank()) {
-            error = "请先粘贴法律文书原文，或改用「仅复制提示词」"
+            error = "请先在下方粘贴法律文书原文，或改用「仅复制提示词」"
             return
         }
         val prompt = AiFillCore.buildExternalPrompt(
@@ -232,8 +244,9 @@ fun AiFillSheet(
         runCatching {
             val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
             cm.setPrimaryClip(ClipData.newPlainText("填表提示词", prompt))
-            val hint = if (withDocument) "（含案件原文）" else "（不含案件，记得先在模型里贴原文）"
-            Toast.makeText(context, "提示词已复制${hint}（${prompt.length} 字），粘到豆包等模型即可", Toast.LENGTH_LONG).show()
+            copiedKind = if (withDocument) "full" else "plain"
+            val hint = if (withDocument) "含案件原文与已填值" else "不含任何案件信息，记得先在模型里贴原文"
+            Toast.makeText(context, "提示词已复制（${hint}，${prompt.length} 字），粘到豆包等模型即可", Toast.LENGTH_LONG).show()
             error = null
         }.getOrElse {
             Toast.makeText(context, "复制失败：${it.message ?: "未知错误"}", Toast.LENGTH_SHORT).show()
@@ -364,16 +377,43 @@ fun AiFillSheet(
 
             if (mode == AiFillCore.MODE_EXTERNAL) {
                 // 外部模型模式：导出提示词 → 豆包等跑 → 粘回 JSON
-                Text("① 复制提示词粘到豆包/通义/DeepSeek 网页版（案件原文可一起带，也可自己单独贴）；② 把模型返回的 JSON 粘回下方。全程不耗 App 的 Token。",
+                Text("① 选一种方式复制提示词，粘到豆包/通义/DeepSeek 网页版；② 把模型返回的 JSON 粘回下方。全程不耗 App 的 Token。",
                     fontSize = 11.sp, color = BrandTokens.BrandInk, modifier = Modifier.padding(top = 6.dp))
+
+                // 案件原文（选填）：只有「复制完整提示词」才用得到；选「仅复制提示词」时留空即可
+                Row(Modifier.fillMaxWidth().padding(top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Text("案件原文（① 选填，仅「含案件」用）", fontSize = 11.sp, fontWeight = FontWeight.Bold,
+                        color = BrandTokens.BrandBronze, modifier = Modifier.weight(1f))
+                    Text("粘贴", fontSize = 11.sp, color = BrandTokens.BrandRed,
+                        modifier = Modifier.clickable { pasteFromClipboard() }
+                            .background(BrandTokens.BrandRed.copy(alpha = 0.10f), UI_RADIUS_MD)
+                            .padding(horizontal = UI_SPACE_CARD, vertical = 4.dp))
+                    Spacer(Modifier.width(6.dp))
+                    Text("清空", fontSize = 11.sp, color = Color(0xFF888888),
+                        modifier = Modifier.clickable { document = "" }
+                            .background(Color(0xFFF0EEEA), UI_RADIUS_MD)
+                            .padding(horizontal = UI_SPACE_CARD, vertical = 4.dp))
+                }
+                OutlinedTextField(
+                    value = document,
+                    onValueChange = { document = it.take(AiFillCore.MAX_DOCUMENT_CHARS) },
+                    modifier = Modifier.fillMaxWidth().height(90.dp).padding(top = 4.dp),
+                    placeholder = {
+                        Text("两种方式二选一：\n· 用「含案件」→ 在这里粘贴原文\n· 用「仅提示词」→ 这里留空，原文自己贴到豆包",
+                            fontSize = 11.sp, color = Color(0xFFAAAAAA), lineHeight = 16.sp)
+                    },
+                    shape = UI_RADIUS_MD,
+                    textStyle = LocalTextStyle.current.copy(fontSize = 11.sp, lineHeight = 16.sp)
+                )
+
                 Button(
                     onClick = { copyExternalPrompt(withDocument = true) },
-                    modifier = Modifier.fillMaxWidth().padding(top = 6.dp),
+                    modifier = Modifier.fillMaxWidth().padding(top = 8.dp),
                     colors = ButtonDefaults.buttonColors(containerColor = BrandTokens.BrandRed)
                 ) {
                     Icon(Icons.Default.ContentCopy, contentDescription = null, modifier = Modifier.size(16.dp))
                     Spacer(Modifier.width(6.dp))
-                    Text("复制完整提示词（含案件）")
+                    Text(if (copiedKind == "full") "✓ 已复制完整提示词（含案件）" else "复制完整提示词（含案件原文与已填值）")
                 }
                 OutlinedButton(
                     onClick = { copyExternalPrompt(withDocument = false) },
@@ -381,7 +421,7 @@ fun AiFillSheet(
                     colors = ButtonDefaults.outlinedButtonColors(contentColor = BrandTokens.BrandRed),
                     border = androidx.compose.foundation.BorderStroke(1.dp, BrandTokens.BrandRed)
                 ) {
-                    Text("仅复制提示词（不含案件，自己贴原文）")
+                    Text(if (copiedKind == "plain") "✓ 已复制纯提示词（不含案件）" else "仅复制提示词（不含案件，自己贴原文）")
                 }
                 Row(Modifier.fillMaxWidth().padding(top = 10.dp), verticalAlignment = Alignment.CenterVertically) {
                     Text("② 粘贴模型返回的 JSON", fontSize = 12.sp, fontWeight = FontWeight.Bold,

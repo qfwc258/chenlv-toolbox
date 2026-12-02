@@ -141,14 +141,18 @@ object AiFillCore {
 
     // ---------------- 上下文 / 用户消息 ----------------
 
-    /** 字段清单 JSON（含当前值与骨架 hint），超长截断 */
-    fun buildContextJson(fields: List<FillField>): String {
+    /**
+     * 字段清单 JSON（含当前值与骨架 hint），超长截断。
+     * @param includeCurrent false 时不附带字段当前值——用于「仅复制提示词」场景，
+     *                       避免把已填的案件信息一起带出去。
+     */
+    fun buildContextJson(fields: List<FillField>, includeCurrent: Boolean = true): String {
         val sb = StringBuilder()
         sb.append("{\n\"fields\": [\n")
         fields.forEachIndexed { i, f ->
             if (i > 0) sb.append(",\n")
-            sb.append("{\"key\":\"${esc(f.key)}\",\"label\":\"${esc(f.label)}\",")
-            sb.append("\"current\":\"${esc(f.current)}\"")
+            sb.append("{\"key\":\"${esc(f.key)}\",\"label\":\"${esc(f.label)}\"")
+            if (includeCurrent) sb.append(",\"current\":\"${esc(f.current)}\"")
             if (f.hint.isNotBlank()) sb.append(",\"hint\":\"${esc(f.hint.take(MAX_HINT_CHARS))}\"")
             sb.append("}")
         }
@@ -212,7 +216,8 @@ object AiFillCore {
         fields: List<FillField>,
         instruction: String,
         mode: Int,
-        document: String
+        document: String,
+        includeCurrent: Boolean = true
     ): String = buildString {
         append("【任务】\n")
         append(instruction.trim().ifBlank {
@@ -224,7 +229,8 @@ object AiFillCore {
             if (visible.second) append("\n\n（原文较长，已优先保留当事人/事实/诉求等关键段落，请只依据以上可见内容提取）")
             append("\n\n")
         }
-        append("【字段清单与当前值（JSON）】\n").append(buildContextJson(fields))
+        append(if (includeCurrent) "【字段清单与当前值（JSON）】\n" else "【字段清单（JSON）】\n")
+        append(buildContextJson(fields, includeCurrent))
         append("\n\n【输出要求】只输出 JSON：{\"values\":{\"字段名\":\"内容\"}," +
             "\"missingChecklist\":[],\"summary\":\"\"}")
     }
@@ -249,14 +255,14 @@ object AiFillCore {
         append(systemPrompt(MODE_EXTRACT, flavor))
         append("\n\n========== 任务 ==========\n")
         if (includeDocument) {
-            append(buildUserMessage(fields, instruction, MODE_EXTRACT, document))
+            append(buildUserMessage(fields, instruction, MODE_EXTRACT, document, includeCurrent = true))
         } else {
+            // 只复制提示词：不带案件原文，也不带字段当前值（current 里往往已有案件信息）
             append("【任务】\n")
             append(instruction.trim().ifBlank { "从原文拆解并填入所有字段" }).append("\n\n")
             append("【法律文书原文】\n")
             append("（用户会在本提示词之前或之后单独粘贴法律文书原文，请严格以那份原文为依据拆解，不要编造原文未提及的事实。）\n\n")
-            append("【字段清单与当前值（JSON）】\n").append(buildContextJson(fields))
-            append("\n\n【输出要求】只输出 JSON：{\"values\":{\"字段名\":\"内容\"},\"missingChecklist\":[],\"summary\":\"\"}")
+            append(buildUserMessage(fields, instruction, MODE_EXTRACT, "", includeCurrent = false))
         }
         append("\n\n========== 输出提醒 ==========\n")
         append("再次强调：只输出上面要求的 JSON（{\"values\":{...},\"missingChecklist\":[],\"summary\":\"\"}），")
