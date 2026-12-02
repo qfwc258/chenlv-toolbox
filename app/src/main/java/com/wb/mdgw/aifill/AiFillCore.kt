@@ -23,6 +23,8 @@ object AiFillCore {
 
     const val MODE_EXTRACT = 0
     const val MODE_INSTRUCT = 1
+    /** 外部大模型模式：导出提示词到剪贴板，用户粘到豆包等跑完再把 JSON 粘回来 */
+    const val MODE_EXTERNAL = 2
 
     const val MAX_CONTEXT_CHARS = 24000
     const val MAX_DOCUMENT_CHARS = 30000
@@ -225,6 +227,27 @@ object AiFillCore {
         append("【字段清单与当前值（JSON）】\n").append(buildContextJson(fields))
         append("\n\n【输出要求】只输出 JSON：{\"values\":{\"字段名\":\"内容\"}," +
             "\"missingChecklist\":[],\"summary\":\"\"}")
+    }
+
+    /**
+     * 外部大模型（豆包/通义/DeepSeek 网页版等）专用提示词：把系统指令 + 字段清单 + 原文
+     * 拼成一段可整段复制的文本，用户粘到任意免费模型即可完成拆解，把返回的 JSON 粘回 App 填表。
+     */
+    fun buildExternalPrompt(
+        fields: List<FillField>,
+        document: String,
+        instruction: String,
+        flavor: Flavor = Flavor.GENERIC
+    ): String = buildString {
+        append("你是一名法律文书字段拆解助手。请严格按下面的系统指令与任务要求处理文本。\n")
+        append("最后只输出一个 JSON 对象，不要输出任何解释、注释或 Markdown 代码块标记。\n\n")
+        append("========== 系统指令 ==========\n")
+        append(systemPrompt(MODE_EXTRACT, flavor))
+        append("\n\n========== 任务 ==========\n")
+        append(buildUserMessage(fields, instruction, MODE_EXTRACT, document))
+        append("\n\n========== 输出提醒 ==========\n")
+        append("再次强调：只输出上面要求的 JSON（{\"values\":{...},\"missingChecklist\":[],\"summary\":\"\"}），")
+        append("字段名必须原样使用【字段清单】里的 key，不得翻译、不得新增、不得改名。")
     }
 
     // ---------------- 响应解析 ----------------

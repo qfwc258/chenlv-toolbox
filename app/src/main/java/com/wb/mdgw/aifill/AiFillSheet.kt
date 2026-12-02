@@ -9,6 +9,7 @@ import com.wb.mdgw.UI_RADIUS_MD
 import com.wb.mdgw.UI_RADIUS_LG
 
 import android.content.ClipboardManager
+import android.content.ClipData
 import android.content.Context
 import android.widget.Toast
 import androidx.compose.foundation.background
@@ -63,7 +64,7 @@ fun AiFillSheet(
 
     val cached = remember { AiFillCacheStore.find(context, adapter.scopeKey) }
     var mode by remember { mutableIntStateOf(cached?.mode ?: AiFillCore.MODE_EXTRACT) }
-    val prompts = if (mode == AiFillCore.MODE_EXTRACT) AiFillCore.EXTRACT_PROMPTS else AiFillCore.QUICK_PROMPTS
+    val prompts = if (mode == AiFillCore.MODE_INSTRUCT) AiFillCore.QUICK_PROMPTS else AiFillCore.EXTRACT_PROMPTS
     var instruction by remember {
         mutableStateOf(
             cached?.instruction?.takeIf { it.isNotBlank() }
@@ -212,6 +213,48 @@ fun AiFillSheet(
         }
     }
 
+    // 外部模型模式：粘回的 JSON 原文
+    var externalJson by remember { mutableStateOf("") }
+
+    /** 复制完整提示词（系统指令+字段清单+原文）到剪贴板，粘到豆包等外部模型跑 */
+    fun copyExternalPrompt() {
+        if (document.isBlank()) {
+            error = "请先粘贴法律文书原文"
+            return
+        }
+        val prompt = AiFillCore.buildExternalPrompt(fieldsNow(), document, instruction.trim(), adapter.flavor)
+        runCatching {
+            val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+            cm.setPrimaryClip(ClipData.newPlainText("填表提示词", prompt))
+            Toast.makeText(context, "提示词已复制（${prompt.length} 字），粘到豆包等模型即可", Toast.LENGTH_LONG).show()
+            error = null
+        }.getOrElse {
+            Toast.makeText(context, "复制失败：${it.message ?: "未知错误"}", Toast.LENGTH_SHORT).show()
+        }
+    }
+
+    /** 解析外部模型返回的 JSON：走同一套 parseResponse → 预览/勾选/回填链路 */
+    fun applyExternalJson() {
+        val text = externalJson.trim()
+        if (text.isBlank()) {
+            error = "请先粘贴外部模型返回的 JSON"
+            return
+        }
+        val p = AiFillCore.parseResponse(text)
+        if (!p.hasValues && p.caseName.isBlank()) {
+            error = "未能从粘贴内容中解析出字段，请确认复制的是完整 JSON"
+            return
+        }
+        rawResult = text
+        selected = (p.values.keys + p.repeatedRows.keys).toSet()
+        editedValues = emptyMap()
+        editedCaseName = ""
+        autoFilledFor = null
+        error = null
+        persistCache()
+        Toast.makeText(context, "已识别 ${selected.size} 项，请核对后点「按勾选重填」", Toast.LENGTH_SHORT).show()
+    }
+
     // 结果区是否展开为全屏预览（给填入结果最大的查看空间）
     var expandPreview by remember { mutableStateOf(false) }
 
@@ -248,16 +291,20 @@ fun AiFillSheet(
             Row(Modifier.fillMaxWidth().padding(top = UI_SPACE_CARD),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                listOf("粘贴文书拆解", "指令补全").forEachIndexed { idx, label ->
+                listOf(
+                    AiFillCore.MODE_EXTRACT to "粘贴文书拆解",
+                    AiFillCore.MODE_INSTRUCT to "指令补全",
+                    AiFillCore.MODE_EXTERNAL to "外部模型"
+                ).forEach { (idx, label) ->
                     Surface(shape = UI_RADIUS_LG,
                         color = if (mode == idx) BrandTokens.BrandRed else Color(0xFFF0EEEA),
                         modifier = Modifier.clickable {
                             mode = idx
-                            instruction = if (idx == AiFillCore.MODE_EXTRACT)
-                                AiFillCore.EXTRACT_PROMPTS.first() else AiFillCore.QUICK_PROMPTS.first()
+                            instruction = if (idx == AiFillCore.MODE_INSTRUCT)
+                                AiFillCore.QUICK_PROMPTS.first() else AiFillCore.EXTRACT_PROMPTS.first()
                             error = null
                         }) {
-                        Text(label, fontSize = 12.sp,
+                        Text(label, fontSize = 11.sp,
                             color = if (mode == idx) Color.White else BrandTokens.BrandInk,
                             modifier = Modifier.padding(horizontal = UI_SPACE_MD, vertical = 7.dp))
                     }
@@ -308,6 +355,52 @@ fun AiFillSheet(
                     modifier = Modifier.align(Alignment.End).padding(top = 2.dp))
             }
 
+            if (mode == AiFillCore.MODE_EXTERNAL) {
+                // 外部模型模式：导出提示词 → 豆包等跑 → 粘回 JSON
+                Text("① 复制提示词，粘到豆包/通义/DeepSeek 网页版；② 把模型返回的 JSON 粘回下方。全程不耗 App 的 Token。",
+                    fontSize = 11.sp, color = BrandTokens.BrandInk, modifier = Modifier.padding(top = 6.dp))
+                Button(
+                    onClick = { copyExternalPrompt() },
+                    modifier = Modifier.fillMaxWidth().padding(top = 6.dp),
+                    colors = ButtonDefaults.buttonColors(containerColor = BrandTokens.BrandRed)
+                ) {
+                    Icon(Icons.Default.ContentCopy, contentDescription = null, modifier = Modifier.size(16.dp))
+                    Spacer(Modifier.width(6.dp))
+                    Text("复制提示词到剪贴板")
+                }
+                Row(Modifier.fillMaxWidth().padding(top = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Text("② 粘贴模型返回的 JSON", fontSize = 12.sp, fontWeight = FontWeight.Bold,
+                        color = BrandTokens.BrandBronze, modifier = Modifier.weight(1f))
+                    Text("粘贴", fontSize = 11.sp, color = BrandTokens.BrandRed,
+                        modifier = Modifier.clickable {
+                            try {
+                                val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+                                externalJson = cm.primaryClip?.getItemAt(0)?.text?.toString().orEmpty()
+                            } catch (_: Exception) {
+                                Toast.makeText(context, "读取剪贴板失败", Toast.LENGTH_SHORT).show()
+                            }
+                        }.background(BrandTokens.BrandRed.copy(alpha = 0.10f), UI_RADIUS_MD)
+                            .padding(horizontal = UI_SPACE_CARD, vertical = 4.dp))
+                }
+                OutlinedTextField(
+                    value = externalJson,
+                    onValueChange = { externalJson = it },
+                    modifier = Modifier.fillMaxWidth().height(100.dp).padding(top = 4.dp),
+                    placeholder = { Text("粘贴 {\"values\":{\"row_xxx\":\"内容\"}…}", fontSize = 11.sp,
+                        color = Color(0xFFAAAAAA)) },
+                    shape = UI_RADIUS_MD,
+                    textStyle = LocalTextStyle.current.copy(fontSize = 11.sp, lineHeight = 16.sp)
+                )
+                Button(
+                    onClick = { applyExternalJson() },
+                    modifier = Modifier.fillMaxWidth().padding(top = 6.dp),
+                    colors = ButtonDefaults.buttonColors(containerColor = BrandTokens.BrandRed)
+                ) {
+                    Icon(Icons.Default.Check, contentDescription = null, modifier = Modifier.size(16.dp))
+                    Spacer(Modifier.width(6.dp))
+                    Text("解析并填入预览")
+                }
+            } else {
             // 快捷指令
             Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(vertical = 6.dp),
                 horizontalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -357,6 +450,7 @@ fun AiFillSheet(
                     }
                 }
             }
+            } // end if (mode != EXTERNAL) / else
 
             error?.let {
                 Text(it, fontSize = 11.sp, color = BrandTokens.BrandRed, modifier = Modifier.padding(top = 4.dp))
