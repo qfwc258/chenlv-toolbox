@@ -216,17 +216,24 @@ fun AiFillSheet(
     // 外部模型模式：粘回的 JSON 原文
     var externalJson by remember { mutableStateOf("") }
 
-    /** 复制完整提示词（系统指令+字段清单+原文）到剪贴板，粘到豆包等外部模型跑 */
-    fun copyExternalPrompt() {
-        if (document.isBlank()) {
-            error = "请先粘贴法律文书原文"
+    /**
+     * 复制提示词到剪贴板。
+     * @param withDocument true=连同案件原文一起复制；false=只复制指令+字段清单，
+     *                     案件原文由用户在外部模型里单独粘贴。
+     */
+    fun copyExternalPrompt(withDocument: Boolean) {
+        if (withDocument && document.isBlank()) {
+            error = "请先粘贴法律文书原文，或改用「仅复制提示词」"
             return
         }
-        val prompt = AiFillCore.buildExternalPrompt(fieldsNow(), document, instruction.trim(), adapter.flavor)
+        val prompt = AiFillCore.buildExternalPrompt(
+            fieldsNow(), document, instruction.trim(), adapter.flavor, includeDocument = withDocument
+        )
         runCatching {
             val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
             cm.setPrimaryClip(ClipData.newPlainText("填表提示词", prompt))
-            Toast.makeText(context, "提示词已复制（${prompt.length} 字），粘到豆包等模型即可", Toast.LENGTH_LONG).show()
+            val hint = if (withDocument) "（含案件原文）" else "（不含案件，记得先在模型里贴原文）"
+            Toast.makeText(context, "提示词已复制${hint}（${prompt.length} 字），粘到豆包等模型即可", Toast.LENGTH_LONG).show()
             error = null
         }.getOrElse {
             Toast.makeText(context, "复制失败：${it.message ?: "未知错误"}", Toast.LENGTH_SHORT).show()
@@ -357,16 +364,24 @@ fun AiFillSheet(
 
             if (mode == AiFillCore.MODE_EXTERNAL) {
                 // 外部模型模式：导出提示词 → 豆包等跑 → 粘回 JSON
-                Text("① 复制提示词，粘到豆包/通义/DeepSeek 网页版；② 把模型返回的 JSON 粘回下方。全程不耗 App 的 Token。",
+                Text("① 复制提示词粘到豆包/通义/DeepSeek 网页版（案件原文可一起带，也可自己单独贴）；② 把模型返回的 JSON 粘回下方。全程不耗 App 的 Token。",
                     fontSize = 11.sp, color = BrandTokens.BrandInk, modifier = Modifier.padding(top = 6.dp))
                 Button(
-                    onClick = { copyExternalPrompt() },
+                    onClick = { copyExternalPrompt(withDocument = true) },
                     modifier = Modifier.fillMaxWidth().padding(top = 6.dp),
                     colors = ButtonDefaults.buttonColors(containerColor = BrandTokens.BrandRed)
                 ) {
                     Icon(Icons.Default.ContentCopy, contentDescription = null, modifier = Modifier.size(16.dp))
                     Spacer(Modifier.width(6.dp))
-                    Text("复制提示词到剪贴板")
+                    Text("复制完整提示词（含案件）")
+                }
+                OutlinedButton(
+                    onClick = { copyExternalPrompt(withDocument = false) },
+                    modifier = Modifier.fillMaxWidth().padding(top = 4.dp),
+                    colors = ButtonDefaults.outlinedButtonColors(contentColor = BrandTokens.BrandRed),
+                    border = androidx.compose.foundation.BorderStroke(1.dp, BrandTokens.BrandRed)
+                ) {
+                    Text("仅复制提示词（不含案件，自己贴原文）")
                 }
                 Row(Modifier.fillMaxWidth().padding(top = 10.dp), verticalAlignment = Alignment.CenterVertically) {
                     Text("② 粘贴模型返回的 JSON", fontSize = 12.sp, fontWeight = FontWeight.Bold,

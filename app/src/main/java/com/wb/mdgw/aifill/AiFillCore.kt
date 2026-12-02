@@ -232,22 +232,38 @@ object AiFillCore {
     /**
      * 外部大模型（豆包/通义/DeepSeek 网页版等）专用提示词：把系统指令 + 字段清单 + 原文
      * 拼成一段可整段复制的文本，用户粘到任意免费模型即可完成拆解，把返回的 JSON 粘回 App 填表。
+     *
+     * @param includeDocument false 时只生成「指令 + 字段清单」，案件原文由用户在外部模型里
+     *                        单独粘贴；适合已经把原文贴进豆包对话、只想再发一段提示词的场景。
      */
     fun buildExternalPrompt(
         fields: List<FillField>,
         document: String,
         instruction: String,
-        flavor: Flavor = Flavor.GENERIC
+        flavor: Flavor = Flavor.GENERIC,
+        includeDocument: Boolean = true
     ): String = buildString {
         append("你是一名法律文书字段拆解助手。请严格按下面的系统指令与任务要求处理文本。\n")
         append("最后只输出一个 JSON 对象，不要输出任何解释、注释或 Markdown 代码块标记。\n\n")
         append("========== 系统指令 ==========\n")
         append(systemPrompt(MODE_EXTRACT, flavor))
         append("\n\n========== 任务 ==========\n")
-        append(buildUserMessage(fields, instruction, MODE_EXTRACT, document))
+        if (includeDocument) {
+            append(buildUserMessage(fields, instruction, MODE_EXTRACT, document))
+        } else {
+            append("【任务】\n")
+            append(instruction.trim().ifBlank { "从原文拆解并填入所有字段" }).append("\n\n")
+            append("【法律文书原文】\n")
+            append("（用户会在本提示词之前或之后单独粘贴法律文书原文，请严格以那份原文为依据拆解，不要编造原文未提及的事实。）\n\n")
+            append("【字段清单与当前值（JSON）】\n").append(buildContextJson(fields))
+            append("\n\n【输出要求】只输出 JSON：{\"values\":{\"字段名\":\"内容\"},\"missingChecklist\":[],\"summary\":\"\"}")
+        }
         append("\n\n========== 输出提醒 ==========\n")
         append("再次强调：只输出上面要求的 JSON（{\"values\":{...},\"missingChecklist\":[],\"summary\":\"\"}），")
         append("字段名必须原样使用【字段清单】里的 key，不得翻译、不得新增、不得改名。")
+        if (!includeDocument) {
+            append("请只依据用户单独提供的【法律文书原文】拆解字段。")
+        }
     }
 
     // ---------------- 响应解析 ----------------

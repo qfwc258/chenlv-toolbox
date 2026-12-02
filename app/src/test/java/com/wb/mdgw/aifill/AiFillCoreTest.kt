@@ -237,6 +237,22 @@ class AiFillCoreTest {
     }
 
     @Test
+    fun `buildExternalPrompt without document omits case text but keeps fields`() {
+        val fields = listOf(AiFillCore.FillField("row_原告", "原告姓名", ""))
+        val prompt = AiFillCore.buildExternalPrompt(
+            fields, "民事起诉状\n原告：张三", "从原文拆解并填入所有字段",
+            includeDocument = false
+        )
+        assertTrue("系统指令" in prompt)
+        assertTrue("字段清单" in prompt)
+        assertTrue("row_原告" in prompt)
+        assertFalse("原告：张三" in prompt)
+        assertTrue("单独粘贴法律文书原文" in prompt)
+        assertTrue("只依据用户单独提供" in prompt)
+        assertTrue("不得翻译" in prompt)
+    }
+
+    @Test
     fun `external model json with markdown fence still parses`() {
         val fenced = "```json\n{\"values\":{\"row_原告\":\"张三\"},\"summary\":\"ok\"}\n```"
         val parsed = AiFillCore.parseResponse(fenced)
