@@ -187,8 +187,14 @@ fun AiFillSheet(
         }
     }
 
+    // 结果区是否展开为全屏预览（给填入结果最大的查看空间）
+    var expandPreview by remember { mutableStateOf(false) }
+
     ModalBottomSheet(onDismissRequest = onDismiss, windowInsets = WindowInsets(0, 0, 0, 0)) {
-        Column(Modifier.fillMaxWidth().fillMaxHeight(0.92f).padding(horizontal = 16.dp)) {
+        Column(
+            Modifier.fillMaxWidth().fillMaxHeight(if (expandPreview) 0.98f else 0.92f)
+                .padding(horizontal = 16.dp)
+        ) {
             // 标题 + 缓存徽标
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Surface(shape = CircleShape, color = BrandTokens.BrandParchment, modifier = Modifier.size(28.dp)) {
@@ -211,6 +217,8 @@ fun AiFillSheet(
                 IconButton(onClick = onDismiss) { Icon(Icons.Default.Close, contentDescription = "关闭") }
             }
 
+            // 展开预览时收起输入区，把全部空间让给填入结果
+            if (!expandPreview) {
             // 模式切换 + 清空缓存
             Row(Modifier.fillMaxWidth().padding(top = UI_SPACE_CARD),
                 verticalAlignment = Alignment.CenterVertically,
@@ -260,7 +268,7 @@ fun AiFillSheet(
                 OutlinedTextField(
                     value = document,
                     onValueChange = { document = it.take(AiFillCore.MAX_DOCUMENT_CHARS) },
-                    modifier = Modifier.fillMaxWidth().weight(1f).padding(top = 4.dp),
+                    modifier = Modifier.fillMaxWidth().height(120.dp).padding(top = 4.dp),
                     placeholder = {
                         Text("粘贴起诉状、答辩状、代理词、证据清单等法律文书全文…\n\n例如：\n民事起诉状\n原告：张三，男，1980年1月1日生…\n被告：李四…\n诉讼请求：1. 判令被告偿还借款 100000 元…",
                             fontSize = 12.sp, color = Color(0xFFAAAAAA), lineHeight = 18.sp)
@@ -327,11 +335,14 @@ fun AiFillSheet(
             error?.let {
                 Text(it, fontSize = 11.sp, color = BrandTokens.BrandRed, modifier = Modifier.padding(top = 4.dp))
             }
+            } // end if (!expandPreview)
 
             // 结果区：逐条勾选 + 独立滚动
             if (rawResult.isNotBlank() || streaming) {
                 Surface(shape = UI_RADIUS_MD, color = Color(0xFFFBF9F6),
-                    modifier = Modifier.fillMaxWidth().weight(1f).padding(top = 8.dp)) {
+                    modifier = Modifier.fillMaxWidth().weight(1f)
+                        .heightIn(min = if (expandPreview) 0.dp else 300.dp)
+                        .padding(top = 8.dp)) {
                     Column(Modifier.padding(UI_SPACE_CARD)) {
                         Text("AI 返回${if (streaming) " · 生成中…" else " · 已缓存"}", fontSize = 11.sp,
                             fontWeight = FontWeight.Bold, color = BrandTokens.BrandBronze)
@@ -384,9 +395,14 @@ fun AiFillSheet(
                                         Spacer(Modifier.width(4.dp))
                                         Column(Modifier.weight(1f)) {
                                             Text(if (repeated != null) "$label（多人分行）" else label,
-                                                fontSize = 11.sp, fontWeight = FontWeight.Medium,
+                                                fontSize = 12.sp, fontWeight = FontWeight.Medium,
                                                 color = if (willApply) BrandTokens.BrandInk else Color(0xFFAAAAAA))
-                                            Text(valText.replace("\n", " ").take(70), fontSize = 10.sp, color = Color(0xFF888888))
+                                            Text(
+                                                text = valText.replace("\n", " "),
+                                                fontSize = 11.sp, color = Color(0xFF777777),
+                                                maxLines = if (expandPreview) 8 else 3,
+                                                lineHeight = 16.sp
+                                            )
                                         }
                                     }
                                 }
@@ -401,8 +417,20 @@ fun AiFillSheet(
                                 }
                             }
                         }
-                        TextButton(onClick = { showRaw = !showRaw }, contentPadding = PaddingValues(horizontal = 4.dp, vertical = 2.dp)) {
-                            Text(if (showRaw) "看填入预览" else "看 AI 原文", fontSize = 11.sp)
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            TextButton(onClick = { showRaw = !showRaw }, contentPadding = PaddingValues(horizontal = 4.dp, vertical = 2.dp)) {
+                                Text(if (showRaw) "看填入预览" else "看 AI 原文", fontSize = 11.sp)
+                            }
+                            Spacer(Modifier.weight(1f))
+                            TextButton(onClick = { expandPreview = !expandPreview },
+                                contentPadding = PaddingValues(horizontal = 4.dp, vertical = 2.dp)) {
+                                Icon(
+                                    if (expandPreview) Icons.Default.FullscreenExit else Icons.Default.Fullscreen,
+                                    contentDescription = null, modifier = Modifier.size(14.dp)
+                                )
+                                Spacer(Modifier.width(4.dp))
+                                Text(if (expandPreview) "收起" else "放大预览", fontSize = 11.sp)
+                            }
                         }
                     }
                 }

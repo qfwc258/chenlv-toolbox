@@ -1,0 +1,82 @@
+package com.wb.mdgw.elementdoc
+
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+/**
+ * 复现并锁定「同一行多个标签」回填错位：
+ * 官方骨架把「出生日期」「民族」放在一行，AI 按提示词返回整行文本时，
+ * 必须各归其位，不能把出生日期的内容写进民族栏。
+ */
+class InlineLabelReflowTest {
+
+    private val skeleton = "姓名：\n性别：男□    女□\n出生日期：        年        月        日        民族：\n工作单位：        职务：        联系电话：\n住所地（户籍所在地）：\n经常居住地：\n证件类型：\n证件号码："
+
+    @Test
+    fun `出生日期与民族同行各归其位`() {
+        val ai = """
+            姓名：张三
+            性别：男☑
+            出生日期：1990 年 3 月 5 日        民族：汉族
+            工作单位：某公司        职务：经理        联系电话：13900000000
+            住所地（户籍所在地）：长沙市
+            经常居住地：长沙市
+            证件类型：居民身份证
+            证件号码：430100199003051234
+        """.trimIndent()
+        val out = ElementAiFillEngine.reflowToTemplate(ai, skeleton)
+        val birthLine = out.lines().first { it.contains("出生日期") }
+        assertTrue("出生日期应落在出生日期栏: $birthLine", birthLine.contains("出生日期：1990 年 3 月 5 日"))
+        assertTrue("民族应落在民族栏: $birthLine", birthLine.contains("民族：汉族"))
+        assertFalse("出生日期不得串到民族栏后: $birthLine", birthLine.contains("民族： 1990"))
+    }
+
+    @Test
+    fun `工作单位职务电话同行各归其位`() {
+        val ai = """
+            姓名：张三
+            性别：男☑
+            出生日期：1990 年 3 月 5 日        民族：汉族
+            工作单位：某公司        职务：经理        联系电话：13900000000
+            住所地（户籍所在地）：长沙市
+            经常居住地：长沙市
+            证件类型：居民身份证
+            证件号码：430100199003051234
+        """.trimIndent()
+        val out = ElementAiFillEngine.reflowToTemplate(ai, skeleton)
+        val workLine = out.lines().first { it.contains("工作单位") }
+        assertTrue("工作单位应归位: $workLine", workLine.contains("工作单位：某公司"))
+        assertTrue("职务应归位: $workLine", workLine.contains("职务：经理"))
+        assertTrue("电话应归位: $workLine", workLine.contains("联系电话：13900000000"))
+    }
+
+    @Test
+    fun `骨架不含年月日占位也能回填`() {
+        val sk = "出生日期：        民族：\n文化程度："
+        val ai = "出生日期：1985 年 12 月 1 日        民族：回族\n文化程度：大学"
+        val out = ElementAiFillEngine.reflowToTemplate(ai, sk)
+        val birthLine = out.lines().first { it.contains("出生日期") }
+        assertTrue("出生日期归位: $birthLine", birthLine.contains("出生日期：1985 年 12 月 1 日"))
+        assertTrue("民族归位: $birthLine", birthLine.contains("民族：回族"))
+    }
+
+    @Test
+    fun `仅提供出生日期时民族保持空占位`() {
+        val ai = """
+            姓名：张三
+            性别：男☑
+            出生日期：1990 年 3 月 5 日
+            工作单位：某公司
+            住所地（户籍所在地）：长沙市
+            经常居住地：长沙市
+            证件类型：居民身份证
+            证件号码：430100199003051234
+        """.trimIndent()
+        val out = ElementAiFillEngine.reflowToTemplate(ai, skeleton)
+        val birthLine = out.lines().first { it.contains("出生日期") }
+        assertTrue("出生日期归位: $birthLine", birthLine.contains("出生日期：1990 年 3 月 5 日"))
+        assertFalse("不应把出生日期串到民族栏: $birthLine", birthLine.contains("民族： 1990"))
+    }
+}

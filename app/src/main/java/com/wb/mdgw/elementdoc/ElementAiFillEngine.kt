@@ -318,6 +318,100 @@ object ElementAiFillEngine {
         (line.substringBefore('：').substringBefore(':').replace(Regex("[□☑\\s　]"), ""))
             .take(24)
 
+    /** 一行里出现的所有「标签：」锚点：label -> 该标签冒号后的起始下标 */
+    private data class LabelAnchor(val label: String, val valueStart: Int)
+
+    /**
+     * 识别同一行内的多个「标签：」锚点。
+     * 官方要素式原表常把「出生日期：  年 月 日  民族：」「工作单位：  职务：  联系电话：」
+     * 放在一行，若只按首个标签回填会把整段塞进末位，造成字段错位。
+     */
+    private fun labelAnchors(line: String): List<LabelAnchor> {
+        val re = Regex("([^□☑：:\\n]{1,16})[：:]")
+        return re.findAll(line).map { m ->
+            LabelAnchor(
+                label = m.groupValues[1].replace(Regex("[\\s　]"), "").take(16),
+                valueStart = m.range.last + 1
+            )
+        }.toList()
+    }
+
+    /**
+     * 同行多标签分段回填：以已对齐勾选状态的骨架行为基底，把 AI 同行的
+     * 每个标签值填到对应锚点区间，避免「出生日期串到民族栏」这类错位。
+     * @return 回填后的整行；若骨架不足 2 个标签或无法分段则返回 null（交回原逻辑）
+     */
+    private fun reflowInlineLabels(aiLine: String, skeletonLine: String, baseLine: String): String? {
+        val anchors = labelAnchors(skeletonLine)
+        if (anchors.size < 2) return null
+        val aiAnchors = labelAnchors(aiLine)
+        if (aiAnchors.isEmpty()) return null
+
+        // 骨架各锚点的值区间：[valueStart, 下个 label 起点)
+        val segments = anchors.mapIndexed { i, a ->
+            val end = if (i + 1 < anchors.size) {
+                // 下一锚点的 label 起点 = valueStart - 冒号长度(1) - label 长度
+                val next = anchors[i + 1]
+                next.valueStart - 1 - aiLabelLenFor(skeletonLine, next)
+            } else skeletonLine.length
+            a.label to (a.valueStart to maxOf(a.valueStart, end))
+        }
+        if (segments.all { (_, range) -> range.first >= range.second }) return null
+
+        // 从后往前替换，避免下标偏移；用 StringBuilder 变长处理
+        val buf = StringBuilder(baseLine)
+        segments.sortedByDescending { it.second.first }.forEach { (label, range) ->
+            val aiAnchor = aiAnchors.firstOrNull { it.label == label }
+                ?: aiAnchors.firstOrNull { label.isNotBlank() && it.label.contains(label) || label.contains(it.label) }
+                ?: return@forEach
+            val aiValueStart = aiAnchor.valueStart
+            val aiValueEnd = if (aiAnchor === aiAnchors.last()) aiLine.length else {
+                val idx = aiAnchors.indexOf(aiAnchor)
+                val next = aiAnchors[idx + 1]
+                next.valueStart - 1 - aiLabelLenFor(aiLine, next)
+            }
+            val aiValue = if (aiValueStart <= aiValueEnd && aiValueEnd <= aiLine.length)
+                aiLine.substring(aiValueStart, aiValueEnd).trim()
+            else ""
+            if (aiValue.isBlank()) return@forEach // AI 未给该标签内容 → 保留骨架占位
+            // 保留骨架该区间内的 □☑（勾选状态由 alignCheckboxes 决定），
+            // 仅把非勾选的文字部分替换为 AI 值。
+            if (range.first <= range.second && range.second <= buf.length) {
+                val skeletonSeg = skeletonLine.substring(range.first, range.second)
+                val hasBox = skeletonSeg.any { it == '□' || it == '☑' }
+                val newValue = if (hasBox) {
+                    // 勾选行：保留骨架框结构，只补 AI 里的具体文字（金额/事项等）
+                    mergeBoxSegment(skeletonSeg, aiValue)
+                } else aiValue
+                buf.replace(range.first, range.second, newValue)
+            }
+        }
+        return buf.toString()
+    }
+
+    /** 锚点 label 在整行中的字符长度（valueStart 往前数 label + 冒号） */
+    private fun aiLabelLenFor(line: String, anchor: LabelAnchor): Int {
+        val colonPos = anchor.valueStart - 1
+        if (colonPos < 0) return 0
+        // 从冒号往前数，直到遇到空白/框/行首
+        var p = colonPos - 1
+        while (p >= 0 && !line[p].isWhitespace() && line[p] != '　' && line[p] != '□' && line[p] != '☑') p--
+        return colonPos - p // label 长度 + 冒号 1
+    }
+
+    /** 勾选行分段：保留骨架里的 □/☑，仅把 AI 值中的具体内容并入 */
+    private fun mergeBoxSegment(skeletonSeg: String, aiValue: String): String {
+        val aiCompact = aiValue.replace(Regex("[\\s　]"), "")
+        val boxes = skeletonSeg.count { it == '□' || it == '☑' }
+        if (boxes == 0) return aiValue
+        // AI 值已含同等数量的勾选框 → 用 AI 值（勾选状态已对齐过）
+        val aiBoxes = aiValue.count { it == '□' || it == '☑' }
+        if (aiBoxes == boxes) return aiValue
+        // 否则保留骨架框，补上 AI 中的非框文字（如「金额：100万元」）
+        val extra = aiCompact.replace(Regex("[□☑]"), "")
+        return if (extra.isBlank()) skeletonSeg else skeletonSeg.trimEnd() + " " + extra
+    }
+
     /**
      * 以官方原表文本为骨架，把 AI 值回填进去：
      *  - 只输出骨架的行数与分行（同一行多个要素不会被拆行）；
@@ -363,6 +457,8 @@ object ElementAiFillEngine {
             val aiLine = aiLines.firstOrNull { lineLabel(it) == label }
                 ?: aiLines.firstOrNull { it.contains(label) }
                 ?: return@mapIndexed checkedLine
+            // 同一行含多个「标签：」时分段回填，避免出生日期串到民族栏等错位
+            reflowInlineLabels(aiLine, skelLine, checkedLine)?.let { return@mapIndexed it }
             val filled = extractFilledContent(aiLine, skelLine, label)
             if (filled.isEmpty()) return@mapIndexed checkedLine
             // 骨架已含该文字（如「代理权限：一般授权☑」）→ 勾选状态已由 alignCheckboxes 处理，不重复追加
