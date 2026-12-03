@@ -55,4 +55,43 @@ object PromptOps {
         all.filterNot { it.id == id }
 
     fun newId(): String = UUID.randomUUID().toString()
+
+    /** 查找：返回 query 在 text 中所有出现位置（大小写不敏感），空 query 返回空 */
+    fun findAll(text: String, query: String): List<IntRange> {
+        if (query.isEmpty() || text.isEmpty()) return emptyList()
+        val lowerText = text.lowercase()
+        val lowerQuery = query.lowercase()
+        val out = mutableListOf<IntRange>()
+        var from = 0
+        while (true) {
+            val idx = lowerText.indexOf(lowerQuery, from)
+            if (idx < 0) break
+            out += idx until (idx + query.length)
+            from = idx + query.length
+        }
+        return out
+    }
+
+    /** 替换指定区间；返回新文本与新的光标位置（落在替换后文本末尾） */
+    fun replaceRange(text: String, range: IntRange, replacement: String): Pair<String, Int> {
+        val start = range.first.coerceIn(0, text.length)
+        val end = range.last.coerceIn(start, text.length)
+        val next = text.substring(0, start) + replacement + text.substring(end + 1)
+        return next to (start + replacement.length)
+    }
+
+    /** 全部替换，返回 (新文本, 替换次数) */
+    fun replaceAll(text: String, query: String, replacement: String): Pair<String, Int> {
+        val ranges = findAll(text, query)
+        if (ranges.isEmpty()) return text to 0
+        var result = text
+        var shift = 0
+        ranges.forEach { r ->
+            val s = r.first + shift
+            val e = r.last + shift
+            result = result.substring(0, s) + replacement + result.substring(e + 1)
+            shift += replacement.length - (e - s + 1)
+        }
+        return result to ranges.size
+    }
 }

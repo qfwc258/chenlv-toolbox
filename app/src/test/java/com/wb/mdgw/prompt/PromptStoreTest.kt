@@ -34,4 +34,22 @@ class PromptStoreTest {
         assertNotEquals(a, b)
         assertTrue(a.isNotBlank())
     }
+
+    @Test
+    fun `findAll is case insensitive and non overlapping`() {
+        assertEquals(3, PromptOps.findAll("abABabc", "ab").size)
+        assertEquals(listOf(0 until 2, 2 until 4, 4 until 6), PromptOps.findAll("abABabc", "ab"))
+        assertTrue(PromptOps.findAll("abc", "").isEmpty())
+    }
+
+    @Test
+    fun `replaceRange and replaceAll`() {
+        val (one, cursor) = PromptOps.replaceRange("abcdef", 1 until 3, "XX")
+        assertEquals("aXXdef", one)
+        assertEquals(3, cursor)
+
+        val (all, count) = PromptOps.replaceAll("abABab", "ab", "Z")
+        assertEquals("ZZZ", all)
+        assertEquals(3, count)
+    }
 }
