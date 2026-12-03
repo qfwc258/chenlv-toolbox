@@ -229,6 +229,8 @@ fun AiFillSheet(
     // 外部模型模式：粘回的 JSON 原文 / 刚复制的提示词种类（用于按钮反馈）
     var externalJson by remember { mutableStateOf("") }
     var copiedKind by remember { mutableStateOf<String?>(null) }
+    // 案件原文框默认收起，点「复制完整提示词」时才展开；走「仅复制提示词」的人看不到它
+    var showDocInput by remember { mutableStateOf(false) }
     LaunchedEffect(copiedKind) {
         if (copiedKind != null) {
             kotlinx.coroutines.delay(2500)
@@ -242,9 +244,13 @@ fun AiFillSheet(
      *                     不带任何案件信息（原文与字段当前值都不带），由用户在外部模型里自行贴原文。
      */
     fun copyExternalPrompt(withDocument: Boolean) {
-        if (withDocument && document.isBlank()) {
-            error = "请先在下方粘贴法律文书原文，或改用「仅复制提示词」"
-            return
+        if (withDocument) {
+            // 点「含案件」但原文为空：展开输入区让用户贴，不直接复制空提示词
+            if (document.isBlank()) {
+                showDocInput = true
+                error = "请先粘贴法律文书原文（已展开输入框），或改用「仅复制提示词」"
+                return
+            }
         }
         val prompt = AiFillCore.buildExternalPrompt(
             fieldsNow(), document, instruction.trim(), adapter.flavor, includeDocument = withDocument
@@ -408,35 +414,37 @@ fun AiFillSheet(
             }
 
             if (mode == AiFillCore.MODE_EXTERNAL) {
-                // 外部模型模式：导出提示词 → 豆包等跑 → 粘回 JSON
-                Text("① 选一种方式复制提示词，粘到豆包/通义/DeepSeek 网页版；② 把模型返回的 JSON 粘回下方，一步填入表格并关闭。全程不耗 App 的 Token。",
+                // 外部模型模式：复制提示词 → 豆包跑 → 粘回 JSON（一行说明，细节不铺陈）
+                Text("复制提示词 → 豆包跑 → 粘回 JSON · 不耗 App Token",
                     fontSize = 11.sp, color = BrandTokens.BrandInk, modifier = Modifier.padding(top = 6.dp))
 
-                // 案件原文（选填）：只有「复制完整提示词」才用得到；选「仅复制提示词」时留空即可
-                Row(Modifier.fillMaxWidth().padding(top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Text("案件原文（① 选填，仅「含案件」用）", fontSize = 11.sp, fontWeight = FontWeight.Bold,
-                        color = BrandTokens.BrandBronze, modifier = Modifier.weight(1f))
-                    Text("粘贴", fontSize = 11.sp, color = BrandTokens.BrandRed,
-                        modifier = Modifier.clickable { pasteFromClipboard() }
-                            .background(BrandTokens.BrandRed.copy(alpha = 0.10f), UI_RADIUS_MD)
-                            .padding(horizontal = UI_SPACE_CARD, vertical = 4.dp))
-                    Spacer(Modifier.width(6.dp))
-                    Text("清空", fontSize = 11.sp, color = Color(0xFF888888),
-                        modifier = Modifier.clickable { document = "" }
-                            .background(Color(0xFFF0EEEA), UI_RADIUS_MD)
-                            .padding(horizontal = UI_SPACE_CARD, vertical = 4.dp))
+                // 案件原文：折叠，点「含案件」或手动展开才显示
+                if (showDocInput) {
+                    Row(Modifier.fillMaxWidth().padding(top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Text("案件原文", fontSize = 11.sp, fontWeight = FontWeight.Bold,
+                            color = BrandTokens.BrandBronze, modifier = Modifier.weight(1f))
+                        Text("粘贴", fontSize = 11.sp, color = BrandTokens.BrandRed,
+                            modifier = Modifier.clickable { pasteFromClipboard() }
+                                .background(BrandTokens.BrandRed.copy(alpha = 0.10f), UI_RADIUS_MD)
+                                .padding(horizontal = UI_SPACE_CARD, vertical = 4.dp))
+                        Spacer(Modifier.width(6.dp))
+                        Text("清空", fontSize = 11.sp, color = Color(0xFF888888),
+                            modifier = Modifier.clickable { document = "" }
+                                .background(Color(0xFFF0EEEA), UI_RADIUS_MD)
+                                .padding(horizontal = UI_SPACE_CARD, vertical = 4.dp))
+                        Spacer(Modifier.width(6.dp))
+                        Text("收起", fontSize = 11.sp, color = Color(0xFF888888),
+                            modifier = Modifier.clickable { showDocInput = false }.padding(horizontal = 4.dp))
+                    }
+                    OutlinedTextField(
+                        value = document,
+                        onValueChange = { document = it.take(AiFillCore.MAX_DOCUMENT_CHARS) },
+                        modifier = Modifier.fillMaxWidth().height(90.dp).padding(top = 4.dp),
+                        placeholder = { Text("粘贴起诉状、答辩状等法律文书全文…", fontSize = 11.sp, color = Color(0xFFAAAAAA)) },
+                        shape = UI_RADIUS_MD,
+                        textStyle = LocalTextStyle.current.copy(fontSize = 11.sp, lineHeight = 16.sp)
+                    )
                 }
-                OutlinedTextField(
-                    value = document,
-                    onValueChange = { document = it.take(AiFillCore.MAX_DOCUMENT_CHARS) },
-                    modifier = Modifier.fillMaxWidth().height(90.dp).padding(top = 4.dp),
-                    placeholder = {
-                        Text("两种方式二选一：\n· 用「含案件」→ 在这里粘贴原文\n· 用「仅提示词」→ 这里留空，原文自己贴到豆包",
-                            fontSize = 11.sp, color = Color(0xFFAAAAAA), lineHeight = 16.sp)
-                    },
-                    shape = UI_RADIUS_MD,
-                    textStyle = LocalTextStyle.current.copy(fontSize = 11.sp, lineHeight = 16.sp)
-                )
 
                 Button(
                     onClick = { copyExternalPrompt(withDocument = true) },
@@ -445,7 +453,7 @@ fun AiFillSheet(
                 ) {
                     Icon(Icons.Default.ContentCopy, contentDescription = null, modifier = Modifier.size(16.dp))
                     Spacer(Modifier.width(6.dp))
-                    Text(if (copiedKind == "full") "✓ 已复制完整提示词（含案件）" else "复制完整提示词（含案件原文与已填值）")
+                    Text(if (copiedKind == "full") "✓ 已复制完整提示词" else "复制完整提示词（含案件）")
                 }
                 OutlinedButton(
                     onClick = { copyExternalPrompt(withDocument = false) },
@@ -453,7 +461,7 @@ fun AiFillSheet(
                     colors = ButtonDefaults.outlinedButtonColors(contentColor = BrandTokens.BrandRed),
                     border = androidx.compose.foundation.BorderStroke(1.dp, BrandTokens.BrandRed)
                 ) {
-                    Text(if (copiedKind == "plain") "✓ 已复制纯提示词（不含案件）" else "仅复制提示词（不含案件，自己贴原文）")
+                    Text(if (copiedKind == "plain") "✓ 已复制纯提示词" else "仅复制提示词（原文自己贴）")
                 }
                 Row(Modifier.fillMaxWidth().padding(top = 10.dp), verticalAlignment = Alignment.CenterVertically) {
                     Text("② 粘贴模型返回的 JSON", fontSize = 12.sp, fontWeight = FontWeight.Bold,
@@ -541,7 +549,8 @@ fun AiFillSheet(
             } // end if (!expandPreview)
 
             // 结果区：逐条勾选 + 独立滚动
-            if (rawResult.isNotBlank() || streaming) {
+            // 外部模式：解析即填入并关闭，结果区预览无意义，不显示
+            if (mode != AiFillCore.MODE_EXTERNAL && (rawResult.isNotBlank() || streaming)) {
                 Surface(shape = UI_RADIUS_MD, color = Color(0xFFFBF9F6),
                     modifier = Modifier.fillMaxWidth().weight(1f)
                         .heightIn(min = if (expandPreview) 0.dp else 300.dp)
