@@ -31,6 +31,7 @@ import androidx.compose.material.icons.filled.Camera
 import androidx.compose.material.icons.filled.ChatBubble
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.Description
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.EditNote
 import androidx.compose.material.icons.filled.KeyboardArrowUp
@@ -134,7 +135,7 @@ private enum class Route {
     HOME, WORD, PDF, WECHAT, PPTX, SETTINGS, SCREENSHOT, LAW_SEARCH, DOC_GEN,
     EVIDENCE_CATALOG, DOCUMENTS, FTP, INJURY, ELEMENT_DOC,
     LITIGATION_FEE, LPR_INTEREST, LABOR_COMP, NOTE, PERIOD, AI_CHAT,
-    CASE_PROFILE, SEARCH
+    PROMPT_SAVER, SEARCH
 }
 
 /** 宫格功能项 */
@@ -160,7 +161,7 @@ private val HOME_FEATURES = listOf(
     Feature(Route.LABOR_COMP, "劳动补偿金", Icons.Default.Calculate),
     Feature(Route.PERIOD, "期间时效", Icons.Default.Event),
     Feature(Route.NOTE, "便签", Icons.Default.EditNote),
-    Feature(Route.CASE_PROFILE, "案件档案", Icons.Default.Person),
+    Feature(Route.PROMPT_SAVER, "提示词库", Icons.Default.Description),
     Feature(Route.DOCUMENTS, "我的文档", Icons.Default.Folder),
     Feature(Route.FTP, "FTP 服务", Icons.Default.Dns)
 )
@@ -305,8 +306,8 @@ fun AppScreen(initialUri: Uri? = null) {
                         initialTarget = searchNoteTarget
                     )
                 }
-                AnimatedVisibility(route == Route.CASE_PROFILE, enter = fadeIn(), exit = fadeOut()) {
-                    com.wb.mdgw.cases.CaseProfileScreen(onBack = { route = Route.HOME })
+                AnimatedVisibility(route == Route.PROMPT_SAVER, enter = fadeIn(), exit = fadeOut()) {
+                    com.wb.mdgw.prompt.PromptSaverScreen(onBack = { route = Route.HOME })
                 }
                 AnimatedVisibility(route == Route.DOCUMENTS, enter = fadeIn(), exit = fadeOut()) {
                     DocumentsScreen(
