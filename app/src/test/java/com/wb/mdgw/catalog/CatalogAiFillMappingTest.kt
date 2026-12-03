@@ -94,6 +94,20 @@ class CatalogAiFillMappingTest {
     }
 
     @Test
+    fun `evidence beyond ten expands rows via full chain`() {
+        // AI 按提示词扩展说明输出 16 条证据（ev_0 ~ ev_15），走完整外部模型链路
+        val entries = (0..15).joinToString(",") { i -> "\"ev_${i}_name\":\"证据${i + 1}\"" }
+        val json = "{\"values\":{$entries}}"
+        val parsed = AiFillCore.parseResponse(json)
+        val keys = parsed.values.keys + parsed.repeatedRows.keys
+        val outcome = CatalogAiFillMapping.mergeDynamic(form(), parsed, keys, overwrite = true)
+        val (newForm, _) = CatalogAiFillMapping.withApplied(form(), outcome.values)
+        assertEquals(16, newForm.items.size)
+        assertEquals("证据16", newForm.items[15].name)
+        assertEquals(16, outcome.appliedKeys.size)
+    }
+
+    @Test
     fun `mergeValues respects overwrite and selection for catalog`() {
         val fields = CatalogAiFillMapping.fields(form())
         val result = AiFillCore.AiFillResult(values = mapOf(

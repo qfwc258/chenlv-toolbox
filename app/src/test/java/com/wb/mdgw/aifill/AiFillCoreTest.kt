@@ -234,6 +234,7 @@ class AiFillCoreTest {
         assertTrue("原告：张三" in prompt)
         assertTrue("只输出" in prompt)
         assertTrue("不得翻译" in prompt)
+        assertTrue("递增序号扩展" in prompt)   // 动态列表字段允许 AI 输出超出清单的 ev_N key
     }
 
     @Test

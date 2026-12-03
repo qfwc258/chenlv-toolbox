@@ -97,7 +97,9 @@ object AiFillCore {
         append("{\"caseName\":\"\",\"signerName\":\"\",\"signDate\":\"\"," +
             "\"values\":{\"字段名\":\"填写内容\"},\"missingChecklist\":[\"缺口\"],\"summary\":\"一句话概述\"}\n")
         append("硬性要求：1) 只输出 JSON，不要任何解释、不要 markdown 代码块；")
-        append("2) values 的 key 必须来自用户给的字段清单，不得新增、不得改名；")
+        append("2) values 的 key 必须来自用户给的字段清单，不得改名；")
+        append("带数字序号的动态列表字段（如 ev_0、ev_1）可按需递增序号扩展出 ev_10、ev_11 等新 key，")
+        append("其余字段不得新增，且所有 key 都不得改名；")
         append("3) 不得编造当事人姓名、身份证号、住址、联系电话、案号、金额等事实信息——")
         append("这些字段若用户未提供就留空字符串；")
         append("4) 只补全「诉讼请求」「事实与理由」「代理意见」「证明目的」等表述性内容，措辞严谨、客观；")
@@ -266,7 +268,8 @@ object AiFillCore {
         }
         append("\n\n========== 输出提醒 ==========\n")
         append("再次强调：只输出上面要求的 JSON（{\"values\":{...},\"missingChecklist\":[],\"summary\":\"\"}），")
-        append("字段名必须原样使用【字段清单】里的 key，不得翻译、不得新增、不得改名。")
+        append("字段名必须原样使用【字段清单】里的 key，不得翻译、不得改名；")
+        append("仅带数字序号的动态列表字段可按需递增序号扩展新 key（如 ev_10、ev_11），其余字段不得新增。")
         if (!includeDocument) {
             append("请只依据用户单独提供的【法律文书原文】拆解字段。")
         }
