@@ -62,6 +62,12 @@ fun AiFillSheet(
     val slot = remember { AiSettingsStore.fillSlot(context) }
     val client = remember { AiClient() }
 
+    // 统一关闭入口：关闭前取消流式请求，避免浮层关掉后后台还在跑、结果写进已销毁的实例
+    fun safeDismiss() {
+        client.cancel()
+        onDismiss()
+    }
+
     val cached = remember { AiFillCacheStore.find(context, adapter.scopeKey) }
     var mode by remember { mutableIntStateOf(cached?.mode ?: AiFillCore.MODE_EXTRACT) }
     val prompts = if (mode == AiFillCore.MODE_INSTRUCT) AiFillCore.QUICK_PROMPTS else AiFillCore.EXTRACT_PROMPTS
@@ -253,7 +259,10 @@ fun AiFillSheet(
         }
     }
 
-    /** 解析外部模型返回的 JSON：走同一套 parseResponse → 预览/勾选/回填链路 */
+    /**
+     * 外部模型返回的 JSON：一步到位——解析后直接填入表格并关闭浮层。
+     * autoFilledFor 预置为本次 rawResult，阻止 LaunchedEffect 重复 apply。
+     */
     fun applyExternalJson() {
         val text = externalJson.trim()
         if (text.isBlank()) {
@@ -265,22 +274,30 @@ fun AiFillSheet(
             error = "未能从粘贴内容中解析出字段，请确认复制的是完整 JSON"
             return
         }
+        val keys = p.values.keys + p.repeatedRows.keys
         rawResult = text
-        selected = (p.values.keys + p.repeatedRows.keys).toSet()
+        selected = keys
         editedValues = emptyMap()
         editedCaseName = ""
-        autoFilledFor = null
+        autoFilledFor = text
         error = null
-        persistCache()
-        Toast.makeText(context, "已识别 ${selected.size} 项，请核对后点「按勾选重填」", Toast.LENGTH_SHORT).show()
+        val applied = adapter.apply(p, keys, overwrite)
+        persistCache(applied)
+        val extra = adapter.lastApplyNotice()
+        Toast.makeText(
+            context,
+            "已填入 ${applied.size} 项${if (extra.isNotBlank()) "；$extra" else ""}",
+            Toast.LENGTH_SHORT
+        ).show()
+        safeDismiss()
     }
 
-    // 结果区是否展开为全屏预览（给填入结果最大的查看空间）
-    var expandPreview by remember { mutableStateOf(false) }
+    // 打开即最大化：有缓存结果时直接展开预览，把空间全给填入结果；无结果时才显示输入区。
+    var expandPreview by remember { mutableStateOf(cached?.hasResult == true) }
 
-    ModalBottomSheet(onDismissRequest = onDismiss, windowInsets = WindowInsets(0, 0, 0, 0)) {
+    ModalBottomSheet(onDismissRequest = { safeDismiss() }, windowInsets = WindowInsets(0, 0, 0, 0)) {
         Column(
-            Modifier.fillMaxWidth().fillMaxHeight(if (expandPreview) 0.98f else 0.92f)
+            Modifier.fillMaxWidth().fillMaxHeight(if (expandPreview) 1f else 0.92f)
                 .padding(horizontal = 16.dp)
         ) {
             // 标题 + 缓存徽标
@@ -302,7 +319,12 @@ fun AiFillSheet(
                     }
                     Spacer(Modifier.width(4.dp))
                 }
-                IconButton(onClick = onDismiss) { Icon(Icons.Default.Close, contentDescription = "关闭") }
+                IconButton(onClick = { safeDismiss() }) { Icon(Icons.Default.Close, contentDescription = "关闭") }
+            }
+            // 错误常驻标题下方：最大化预览时隐藏输入区，也能看到解析/复制失败原因
+            error?.let {
+                Text(it, fontSize = 11.sp, color = BrandTokens.BrandRed,
+                    modifier = Modifier.fillMaxWidth().padding(top = 3.dp))
             }
 
             // 展开预览时收起输入区，把全部空间让给填入结果
@@ -377,7 +399,7 @@ fun AiFillSheet(
 
             if (mode == AiFillCore.MODE_EXTERNAL) {
                 // 外部模型模式：导出提示词 → 豆包等跑 → 粘回 JSON
-                Text("① 选一种方式复制提示词，粘到豆包/通义/DeepSeek 网页版；② 把模型返回的 JSON 粘回下方。全程不耗 App 的 Token。",
+                Text("① 选一种方式复制提示词，粘到豆包/通义/DeepSeek 网页版；② 把模型返回的 JSON 粘回下方，一步填入表格并关闭。全程不耗 App 的 Token。",
                     fontSize = 11.sp, color = BrandTokens.BrandInk, modifier = Modifier.padding(top = 6.dp))
 
                 // 案件原文（选填）：只有「复制完整提示词」才用得到；选「仅复制提示词」时留空即可
@@ -453,7 +475,7 @@ fun AiFillSheet(
                 ) {
                     Icon(Icons.Default.Check, contentDescription = null, modifier = Modifier.size(16.dp))
                     Spacer(Modifier.width(6.dp))
-                    Text("解析并填入预览")
+                    Text("解析并填入表格")
                 }
             } else {
             // 快捷指令
@@ -506,10 +528,6 @@ fun AiFillSheet(
                 }
             }
             } // end if (mode != EXTERNAL) / else
-
-            error?.let {
-                Text(it, fontSize = 11.sp, color = BrandTokens.BrandRed, modifier = Modifier.padding(top = 4.dp))
-            }
             } // end if (!expandPreview)
 
             // 结果区：逐条勾选 + 独立滚动
@@ -711,18 +729,17 @@ fun AiFillSheet(
                         Button(
                             onClick = {
                                 val applied = adapter.apply(selectedResult, selected, overwrite)
-                                val extraNotice = adapter.lastApplyNotice()
-                                fillNotice = "已按勾选重新填入 ${applied.size} 项" +
-                                    if (extraNotice.isNotBlank()) "；$extraNotice" else ""
                                 persistCache(applied)
+                                // 填入表格后关闭浮层，直接看到填好的表格
+                                safeDismiss()
                             },
                             enabled = outcome?.appliedKeys?.isNotEmpty() == true,
                             colors = ButtonDefaults.buttonColors(containerColor = BrandTokens.BrandRed),
                             modifier = Modifier.height(42.dp).defaultMinSize(minWidth = 150.dp)
                         ) {
-                            Icon(Icons.Default.Refresh, contentDescription = null, modifier = Modifier.size(18.dp))
+                            Icon(Icons.Default.Check, contentDescription = null, modifier = Modifier.size(18.dp))
                             Spacer(Modifier.width(6.dp))
-                            Text("按勾选重填 ${outcome?.appliedKeys?.size ?: 0} 项", fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                            Text("填入表格并关闭 ${outcome?.appliedKeys?.size ?: 0} 项", fontSize = 12.sp, fontWeight = FontWeight.Bold)
                         }
                     }
                 }
