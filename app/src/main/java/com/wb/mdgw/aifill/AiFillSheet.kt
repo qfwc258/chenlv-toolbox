@@ -69,7 +69,9 @@ fun AiFillSheet(
     }
 
     val cached = remember { AiFillCacheStore.find(context, adapter.scopeKey) }
-    var mode by remember { mutableIntStateOf(cached?.mode ?: AiFillCore.MODE_EXTRACT) }
+    // 始终默认打开「外部模型」模式：不耗 App Token，复制提示词到豆包等免费模型跑即可。
+    // 无论有无缓存都强制外部模式（用户每次进来都走这条最省成本的链路）。
+    var mode by remember { mutableIntStateOf(AiFillCore.MODE_EXTERNAL) }
     val prompts = if (mode == AiFillCore.MODE_INSTRUCT) AiFillCore.QUICK_PROMPTS else AiFillCore.EXTRACT_PROMPTS
     var instruction by remember {
         mutableStateOf(
@@ -292,12 +294,20 @@ fun AiFillSheet(
         safeDismiss()
     }
 
-    // 打开即最大化：有缓存结果时直接展开预览，把空间全给填入结果；无结果时才显示输入区。
-    var expandPreview by remember { mutableStateOf(cached?.hasResult == true) }
+    // 浮层本身始终全屏（见下方 sheetState）；输入区默认展开，保证一进来就能看到
+    // 外部模型的「复制提示词 / 粘贴 JSON」入口。有缓存时结果区照样显示，两者并存。
+    var expandPreview by remember { mutableStateOf(false) }
 
-    ModalBottomSheet(onDismissRequest = { safeDismiss() }, windowInsets = WindowInsets(0, 0, 0, 0)) {
+    // Material3 的 ModalBottomSheet 默认停在 PartiallyExpanded（半屏），必须
+    // skipPartiallyExpanded=true 才会真正全屏展开，否则内容 fillMaxHeight 也会被裁在半屏。
+    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    ModalBottomSheet(
+        onDismissRequest = { safeDismiss() },
+        sheetState = sheetState,
+        windowInsets = WindowInsets(0, 0, 0, 0)
+    ) {
         Column(
-            Modifier.fillMaxWidth().fillMaxHeight(if (expandPreview) 1f else 0.92f)
+            Modifier.fillMaxWidth().fillMaxHeight(1f)
                 .padding(horizontal = 16.dp)
         ) {
             // 标题 + 缓存徽标
@@ -357,8 +367,8 @@ fun AiFillSheet(
                         modifier = Modifier.clickable {
                             AiFillCacheStore.delete(context, adapter.scopeKey)
                             document = ""; rawResult = ""
-                            instruction = if (mode == AiFillCore.MODE_EXTRACT)
-                                AiFillCore.EXTRACT_PROMPTS.first() else AiFillCore.QUICK_PROMPTS.first()
+                            instruction = if (mode == AiFillCore.MODE_INSTRUCT)
+                                AiFillCore.QUICK_PROMPTS.first() else AiFillCore.EXTRACT_PROMPTS.first()
                             selected = emptySet(); editedValues = emptyMap(); editedCaseName = ""
                             autoFilledFor = null; fillNotice = ""; error = null
                             Toast.makeText(context, "缓存已清空", Toast.LENGTH_SHORT).show()
@@ -720,7 +730,8 @@ fun AiFillSheet(
                     }
                 }
 
-                if (!streaming && selectedResult != null) {
+                // 外部模型模式：「解析并填入表格」已一步填入并关闭，不再显示结果区这个重复入口
+                if (!streaming && selectedResult != null && mode != AiFillCore.MODE_EXTERNAL) {
                     Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(top = 8.dp)) {
                         Checkbox(checked = overwrite, onCheckedChange = { overwrite = it; persistCache() },
                             modifier = Modifier.size(22.dp))
