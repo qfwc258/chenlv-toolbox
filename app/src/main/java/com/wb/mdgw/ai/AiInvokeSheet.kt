@@ -111,8 +111,13 @@ fun AiInvokeSheet(
         Toast.makeText(context, "已复制", Toast.LENGTH_SHORT).show()
     }
 
-    ModalBottomSheet(onDismissRequest = onDismiss, windowInsets = WindowInsets(0, 0, 0, 0)) {
-        Column(Modifier.fillMaxWidth().heightIn(max = 560.dp).padding(horizontal = 16.dp)) {
+    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    ModalBottomSheet(
+        onDismissRequest = onDismiss,
+        windowInsets = WindowInsets(0, 0, 0, 0),
+        sheetState = sheetState
+    ) {
+        Column(Modifier.fillMaxWidth().fillMaxHeight(1f).padding(horizontal = 16.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Surface(shape = CircleShape, color = BrandTokens.BrandParchment, modifier = Modifier.size(28.dp)) {
                     Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {

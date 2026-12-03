@@ -52,6 +52,7 @@ import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.wb.mdgw.AppSettings
 import com.wb.mdgw.BrandTokens
 import com.wb.mdgw.calc.SegmentedButton2
 import com.wb.mdgw.law.LawSearchNewScreen
@@ -118,6 +119,18 @@ fun AiChatScreen(onBack: () -> Unit) {
             }
         }
         pendingExport = null
+    }
+
+    // 一键把某条回复导出为 Word：跳过格式选择，直接走 DOCX 引擎 + SAF 保存
+    fun exportWord(content: String) {
+        if (content.isBlank()) {
+            Toast.makeText(context, "回复内容为空，无法导出", Toast.LENGTH_SHORT).show()
+            return
+        }
+        val stamp = java.text.SimpleDateFormat("yyyyMMdd-HHmm", Locale.getDefault()).format(Date())
+        val name = "AI文书-$stamp.docx"
+        pendingExport = name to { AiOutputEngine.markdownToDocx(content, AppSettings.currentWordOptions(context)) }
+        exportLauncher.launch(name)
     }
 
     val imagePicker = rememberLauncherForActivityResult(
@@ -391,7 +404,8 @@ fun AiChatScreen(onBack: () -> Unit) {
                                 onToggleUser = {
                                     expandedUser = if (idx in expandedUser) expandedUser - idx else expandedUser + idx
                                 },
-                                onCopy = { copyText(turn.content) }
+                                onCopy = { copyText(turn.content) },
+                                onExportWord = { exportWord(turn.content) }
                             )
                         }
 
@@ -622,7 +636,7 @@ fun AiChatScreen(onBack: () -> Unit) {
                                 pendingExport = when (ext) {
                                     "md" -> name to { lastAssistant.toByteArray(Charsets.UTF_8) }
                                     "html" -> name to { AiOutputEngine.markdownToHtmlFile(lastAssistant).toByteArray(Charsets.UTF_8) }
-                                    else -> name.replace(".docx", "") + ".docx" to { AiOutputEngine.markdownToDocx(lastAssistant) }
+                                    else -> name.replace(".docx", "") + ".docx" to { AiOutputEngine.markdownToDocx(lastAssistant, AppSettings.currentWordOptions(context)) }
                                 }
                                 exportLauncher.launch(name)
                             }.padding(vertical = 12.dp)
@@ -780,7 +794,8 @@ private fun ChatMessage(
     onToggleReasoning: () -> Unit,
     userExpanded: Boolean,
     onToggleUser: () -> Unit,
-    onCopy: () -> Unit
+    onCopy: () -> Unit,
+    onExportWord: () -> Unit
 ) {
     val isUser = turn.isUser()
     if (isUser) {
@@ -827,7 +842,21 @@ private fun ChatMessage(
                         Icon(Icons.Default.ContentCopy, contentDescription = "复制", modifier = Modifier.size(13.dp),
                             tint = Color(0xFFBBBBBB))
                     }
+                    Surface(
+                        shape = UI_RADIUS_SM,
+                        color = BrandTokens.BrandParchment,
+                        modifier = Modifier.clickable(onClick = onExportWord)
+                    ) {
+                        Row(verticalAlignment = Alignment.CenterVertically,
+                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)) {
+                            Icon(Icons.Default.Description, contentDescription = null,
+                                modifier = Modifier.size(12.dp), tint = BrandTokens.BrandRed)
+                            Spacer(Modifier.width(4.dp))
+                            Text("导出 Word", fontSize = 10.sp, color = BrandTokens.BrandRed)
+                        }
+                    }
                     if (turn.usedModel.isNotBlank()) {
+                        Spacer(Modifier.width(6.dp))
                         Text(turn.usedModel.take(24), fontSize = BrandTokens.TYPE_BADGE_SP.sp, color = Color(0xFFC4C4C4))
                     }
                 }

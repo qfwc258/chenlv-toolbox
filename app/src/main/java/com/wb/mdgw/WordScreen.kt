@@ -231,6 +231,7 @@ fun WordScreen(
     var exportSuffix by remember { mutableStateOf("txt") }
 
     // ---------- 模板管理 ----------
+    var showFormats by remember { mutableStateOf(false) }
     var showTemplates by remember { mutableStateOf(false) }
     var templates by remember { mutableStateOf<List<WordTemplate>>(emptyList()) }
     var showTemplateEdit by remember { mutableStateOf(false) }
@@ -481,7 +482,7 @@ fun WordScreen(
                 withContext(Dispatchers.IO) {
                     val gov = MdToGongwen.convert(
                         tfv.text,
-                        MdToGongwen.Options(spec = selectedSpec, mainTitleFont = titleFont, smartQuotes = smartQuotes, pageNumber = pageNumber, signRightChars = signRightChars)
+                        AppSettings.currentWordOptions(context)
                     )
                     gov to (FileUtils.baseName(fileName).ifBlank { "公文" })
                 }
@@ -687,7 +688,7 @@ fun WordScreen(
                 withContext(Dispatchers.IO) {
                     MdToGongwen.convert(
                         tfv.text,
-                        MdToGongwen.Options(spec = selectedSpec, mainTitleFont = titleFont, smartQuotes = smartQuotes, pageNumber = pageNumber, signRightChars = signRightChars)
+                        AppSettings.currentWordOptions(context)
                     )
                 }
             }.onSuccess { gov ->
@@ -723,7 +724,7 @@ fun WordScreen(
                 withContext(Dispatchers.IO) {
                     MdToGongwen.convert(
                         tfv.text,
-                        MdToGongwen.Options(spec = selectedSpec, mainTitleFont = titleFont, smartQuotes = smartQuotes, pageNumber = pageNumber, signRightChars = signRightChars)
+                        AppSettings.currentWordOptions(context)
                     )
                 }
             }.onSuccess { gov ->
@@ -752,7 +753,7 @@ fun WordScreen(
                 withContext(Dispatchers.IO) {
                     MdToGongwen.convert(
                         tfv.text,
-                        MdToGongwen.Options(spec = selectedSpec, mainTitleFont = titleFont, smartQuotes = smartQuotes, pageNumber = pageNumber, signRightChars = signRightChars)
+                        AppSettings.currentWordOptions(context)
                     )
                 }
             }.onSuccess { gov ->
@@ -907,7 +908,8 @@ fun WordScreen(
                     onUndo = { undo() },
                     canUndo = undoStack.isNotEmpty(),
                     onRedo = { redo() },
-                    canRedo = redoStack.isNotEmpty()
+                    canRedo = redoStack.isNotEmpty(),
+                    onFormats = { showFormats = true }
                 )
             }
         },
@@ -1073,6 +1075,11 @@ fun WordScreen(
             onApply = { text -> tfv = TextFieldValue(text) },
             onDismiss = { showAi = false }
         )
+    }
+
+    // ---------- 排版方案库 ----------
+    if (showFormats) {
+        WordFormatScreen(onBack = { showFormats = false })
     }
 
     // ---------- 导出命名 ----------
@@ -1243,7 +1250,8 @@ private fun WordToolbar(
     onUndo: () -> Unit,
     canUndo: Boolean,
     onRedo: () -> Unit,
-    canRedo: Boolean
+    canRedo: Boolean,
+    onFormats: () -> Unit
 ) {
     Row(
         Modifier.fillMaxWidth().padding(horizontal = UI_SPACE_CARD, vertical = 6.dp),
@@ -1260,6 +1268,9 @@ private fun WordToolbar(
             Text("Markdown 一键转公文", fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
         Spacer(Modifier.weight(1f))
+        FilledTonalIconButton(onClick = onFormats, modifier = Modifier.size(38.dp)) {
+            Icon(Icons.Default.Tune, contentDescription = "排版方案", modifier = Modifier.size(19.dp))
+        }
         FilledTonalIconButton(onClick = onSave, modifier = Modifier.size(38.dp)) {
             Icon(Icons.Default.Save, contentDescription = "保存", modifier = Modifier.size(19.dp))
         }

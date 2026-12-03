@@ -1,6 +1,7 @@
 package com.wb.mdgw
 
 import kotlin.math.roundToInt
+import kotlinx.serialization.Serializable
 
 /**
  * Markdown -> 法律文书排版（参照党政机关公文 GB/T 9704 格式，无红头）。
@@ -29,6 +30,7 @@ import kotlin.math.roundToInt
  * 公文排版规范抽象层 - 支持多套预设配置一键切换
  * 内置：国标通用版、法院诉讼文书版、行政机关版
  */
+@Serializable
 data class GovDocSpec(
     val specName: String,
     val mainTitleFont: String,

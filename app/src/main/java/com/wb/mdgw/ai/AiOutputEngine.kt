@@ -151,9 +151,15 @@ object AiOutputEngine {
         }
     }
 
-    /** Markdown → Word .docx 字节：复用公文引擎，保证版式与 Word 模块一致 */
-    fun markdownToDocx(markdown: String): ByteArray {
-        val gov = MdToGongwen.convert(markdown, MdToGongwen.Options(autoDetectFormat = true))
+    /** Markdown → Word .docx 字节：复用公文引擎，保证版式与 Word 模块一致（默认排版） */
+    fun markdownToDocx(markdown: String): ByteArray = markdownToDocx(markdown, MdToGongwen.Options())
+
+    /**
+     * Markdown → Word .docx 字节，使用指定的排版配置。
+     * 供用户自定义排版方案使用：Word 页选好的方案，AI 助手导出时复用同一套。
+     */
+    fun markdownToDocx(markdown: String, options: MdToGongwen.Options): ByteArray {
+        val gov = MdToGongwen.convert(markdown, options)
         return gov.toDocx()
     }
 

@@ -23,6 +23,8 @@ object SettingsStore {
     private const val K_PAGE_NUMBER = "page_number"
     private const val K_TITLE_FONT = "title_font"
     private const val K_SIGN_RIGHT_CHARS = "sign_right_chars"
+    /** 当前生效的自定义排版方案 id（空表示使用内置规范） */
+    private const val K_CURRENT_FORMAT_ID = "current_format_id"
     private const val K_DARK_MODE = "dark_mode"
     private const val K_PPTX_TONE = "pptx_tone"
     private const val K_PPTX_AUTO_PAGINATE = "pptx_auto_paginate"
@@ -60,6 +62,13 @@ object SettingsStore {
 
     fun saveSpec(ctx: Context, spec: GovDocSpec) {
         prefs(ctx).edit().putString(K_SPEC, spec.specName).apply()
+    }
+
+    /** 当前生效的自定义排版方案 id；空表示使用内置规范 */
+    fun currentFormatId(ctx: Context): String = prefs(ctx).getString(K_CURRENT_FORMAT_ID, "").orEmpty()
+
+    fun saveCurrentFormatId(ctx: Context, id: String) {
+        prefs(ctx).edit().putString(K_CURRENT_FORMAT_ID, id).apply()
     }
 
     /** 中文直引号转弯引号 */

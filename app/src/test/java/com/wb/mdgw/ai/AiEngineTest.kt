@@ -135,7 +135,7 @@ class AiEngineTest {
     @Test
     fun `预设完整性`() {
         assertEquals(8, AiPresets.PROVIDERS.size)
-        assertEquals(6, AiPresets.SPECIALISTS.size)
+        assertEquals(7, AiPresets.SPECIALISTS.size)
         assertTrue(AiPresets.SPECIALISTS.all { it.systemPrompt.length > 100 })
         assertTrue(AiPresets.SPECIALISTS.all { it.presetOptions.isNotEmpty() })
         assertTrue(AI_LEGAL_DISCLAIMER.contains("核对原文"))
