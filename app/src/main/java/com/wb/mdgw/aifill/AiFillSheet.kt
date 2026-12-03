@@ -415,8 +415,8 @@ fun AiFillSheet(
             }
 
             if (mode == AiFillCore.MODE_EXTERNAL) {
-                // 外部模型模式：复制提示词 → 豆包跑 → 粘回 JSON（一行说明，细节不铺陈）
-                Text("复制提示词 → 豆包跑 → 粘回 JSON · 不耗 App Token",
+                // 外部模型模式：主推「仅复制提示词」——用户在豆包先贴原文，只复制提示词过去
+                Text("推荐：豆包先贴原文 → 仅复制提示词 → 粘回 JSON · 不耗 App Token",
                     fontSize = 11.sp, color = BrandTokens.BrandInk, modifier = Modifier.padding(top = 6.dp))
 
                 // 案件原文：折叠，点「含案件」或手动展开才显示
@@ -447,22 +447,24 @@ fun AiFillSheet(
                     )
                 }
 
+                // 主推：仅复制提示词（用户在豆包里先贴好原文，这里只复制指令+字段清单）
                 Button(
-                    onClick = { copyExternalPrompt(withDocument = true) },
+                    onClick = { copyExternalPrompt(withDocument = false) },
                     modifier = Modifier.fillMaxWidth().padding(top = 8.dp),
                     colors = ButtonDefaults.buttonColors(containerColor = BrandTokens.BrandRed)
                 ) {
                     Icon(Icons.Default.ContentCopy, contentDescription = null, modifier = Modifier.size(16.dp))
                     Spacer(Modifier.width(6.dp))
-                    Text(if (copiedKind == "full") "✓ 已复制完整提示词" else "复制完整提示词（含案件）")
+                    Text(if (copiedKind == "plain") "✓ 已复制提示词（粘到豆包即可）"
+                        else "仅复制提示词（推荐，原文自己贴）")
                 }
                 OutlinedButton(
-                    onClick = { copyExternalPrompt(withDocument = false) },
+                    onClick = { copyExternalPrompt(withDocument = true) },
                     modifier = Modifier.fillMaxWidth().padding(top = 4.dp),
                     colors = ButtonDefaults.outlinedButtonColors(contentColor = BrandTokens.BrandRed),
                     border = androidx.compose.foundation.BorderStroke(1.dp, BrandTokens.BrandRed)
                 ) {
-                    Text(if (copiedKind == "plain") "✓ 已复制纯提示词" else "仅复制提示词（原文自己贴）")
+                    Text(if (copiedKind == "full") "✓ 已复制完整提示词" else "复制完整提示词（含案件原文）")
                 }
                 Row(Modifier.fillMaxWidth().padding(top = 10.dp), verticalAlignment = Alignment.CenterVertically) {
                     Text("② 粘贴模型返回的 JSON", fontSize = 12.sp, fontWeight = FontWeight.Bold,
