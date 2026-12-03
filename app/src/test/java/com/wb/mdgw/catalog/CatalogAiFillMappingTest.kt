@@ -17,11 +17,15 @@ class CatalogAiFillMappingTest {
     @Test
     fun `fields include submitter date and all evidence items`() {
         val fields = CatalogAiFillMapping.fields(form())
-        assertEquals(10, fields.size)
+        // 2 条已有证据 × 4 + 提交人/日期 = 10；按 minRows=10 预留后共 2 + 10*4 = 42
+        assertEquals(2 + 10 * 4, fields.size)
         assertEquals("提交人", fields[0].label)
         assertEquals("张三", fields[0].current)
         assertEquals("借条", fields.first { it.key == "ev_0_name" }.current)
         assertEquals("证明借款事实", fields.first { it.key == "ev_0_purpose" }.current)
+        // 预留槽位：超出当前条目数的 key 存在且 current 为空，供 AI 输出多条证据
+        assertEquals("", fields.first { it.key == "ev_9_name" }.current)
+        assertTrue(fields.any { it.key == "ev_9_source" })
     }
 
     @Test
@@ -48,6 +52,45 @@ class CatalogAiFillMappingTest {
         assertEquals("新增证据", newForm.items[2].name)
         assertEquals("新增证明目的", newForm.items[2].purpose)
         assertEquals(setOf("submitter", "ev_0_name", "ev_2_name", "ev_2_purpose"), applied)
+    }
+
+    @Test
+    fun `mergeDynamic accepts keys beyond current item count`() {
+        // 模拟外部模型返回了 5 条证据，而当前表单只有 2 条
+        val result = AiFillCore.AiFillResult(values = mapOf(
+            "submitter" to "王五",
+            "ev_0_name" to "借条一",
+            "ev_3_name" to "微信记录",
+            "ev_4_purpose" to "证明交付",
+            "ev_9_source" to "原告留存",
+            "bogus_key" to "应被丢弃"
+        ))
+        val outcome = CatalogAiFillMapping.mergeDynamic(form(), result, null, overwrite = true)
+        assertEquals(setOf("submitter", "ev_0_name", "ev_3_name", "ev_4_purpose", "ev_9_source"),
+            outcome.appliedKeys.toSet())
+        assertTrue("bogus_key" in outcome.skippedKeys)
+
+        val (newForm, applied) = CatalogAiFillMapping.withApplied(form(), outcome.values)
+        assertEquals(10, newForm.items.size)   // 扩容到 ev_9
+        assertEquals("微信记录", newForm.items[3].name)
+        assertEquals("证明交付", newForm.items[4].purpose)
+        assertEquals("原告留存", newForm.items[9].source)
+        assertEquals(5, applied.size)
+    }
+
+    @Test
+    fun `external model json flows through parse merge and expand`() {
+        // 外部模型粘贴回的 JSON：走与 App 内完全相同的 parseResponse → mergeDynamic → withApplied
+        val json = """{"caseName":"","values":{"submitter":"赵六","ev_0_name":"合同原件","ev_1_name":"转账凭证","ev_1_pages":"2-3"}}"""
+        val parsed = AiFillCore.parseResponse(json)
+        val keys = parsed.values.keys + parsed.repeatedRows.keys
+        val outcome = CatalogAiFillMapping.mergeDynamic(form(), parsed, keys, overwrite = true)
+        val (newForm, applied) = CatalogAiFillMapping.withApplied(form(), outcome.values)
+        assertEquals("赵六", newForm.submitter)
+        assertEquals("合同原件", newForm.items[0].name)
+        assertEquals("转账凭证", newForm.items[1].name)
+        assertEquals("2-3", newForm.items[1].pages)
+        assertEquals(4, applied.size)
     }
 
     @Test

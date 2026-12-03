@@ -28,11 +28,15 @@ object CatalogAiFillMapping {
     fun fields(form: EvidenceForm): List<AiFillCore.FillField> = buildList {
         add(AiFillCore.FillField(TITLE, "提交人", form.submitter))
         add(AiFillCore.FillField(DATE, "落款日期", form.date))
-        form.items.forEachIndexed { i, item ->
-            add(AiFillCore.FillField(evidenceKey(i, NAME), "证据${i + 1} · 名称", item.name))
-            add(AiFillCore.FillField(evidenceKey(i, PAGES), "证据${i + 1} · 页数", item.pages))
-            add(AiFillCore.FillField(evidenceKey(i, PURPOSE), "证据${i + 1} · 证明目的", item.purpose))
-            add(AiFillCore.FillField(evidenceKey(i, SOURCE), "证据${i + 1} · 证据来源", item.source))
+        // 按 minRows 预留空槽位：外部模型须在字段清单里看到足够的 ev_N_* key，
+        // 才敢把原文里的多条证据逐条输出；空槽位 current 为空，写回时由 withApplied 自动扩容。
+        val slots = maxOf(form.items.size, form.minRows.coerceIn(0, 200))
+        repeat(slots) { i ->
+            val item = form.items.getOrNull(i)
+            add(AiFillCore.FillField(evidenceKey(i, NAME), "证据${i + 1} · 名称", item?.name.orEmpty()))
+            add(AiFillCore.FillField(evidenceKey(i, PAGES), "证据${i + 1} · 页数", item?.pages.orEmpty()))
+            add(AiFillCore.FillField(evidenceKey(i, PURPOSE), "证据${i + 1} · 证明目的", item?.purpose.orEmpty()))
+            add(AiFillCore.FillField(evidenceKey(i, SOURCE), "证据${i + 1} · 证据来源", item?.source.orEmpty()))
         }
     }
 
@@ -51,6 +55,41 @@ object CatalogAiFillMapping {
             SOURCE -> item.source
             else -> ""
         }
+    }
+
+    /**
+     * 证据目录专用合并：放行所有 `ev_<序号>_<字段>` 动态 key，不受当前字段清单限制。
+     * 通用 mergeValues 用「当前 fields 的 key 集合」做白名单，会把 AI 新识别出的
+     * 第 N 条证据（超出当前条目数）整条丢弃；这里只校验 key 格式 + selected + overwrite + 空值，
+     * 让 withApplied 的自动扩容真正生效。
+     */
+    fun mergeDynamic(
+        form: EvidenceForm,
+        result: AiFillCore.AiFillResult,
+        selectedKeys: Set<String>? = null,
+        overwrite: Boolean = false
+    ): AiFillCore.MergeOutcome {
+        val applied = mutableListOf<String>()
+        val skipped = mutableListOf<String>()
+        val values = LinkedHashMap<String, String>()
+        for ((key, raw) in result.values) {
+            val v = raw.trim()
+            if (v.isBlank() || !isEvidenceKey(key)) { skipped += key; continue }
+            if (selectedKeys != null && key !in selectedKeys) { skipped += key; continue }
+            if (!overwrite && currentValue(form, key).isNotBlank()) { skipped += key; continue }
+            values[key] = v
+            applied += key
+        }
+        return AiFillCore.MergeOutcome(values, applied, skipped)
+    }
+
+    /** key 是否为证据目录认可的字段：submitter / date / ev_<序号>_<四字段之一> */
+    private fun isEvidenceKey(key: String): Boolean {
+        if (key == TITLE || key == DATE) return true
+        val parts = key.split("_")
+        if (parts.size != 3 || parts[0] != "ev") return false
+        if (parts[1].toIntOrNull() == null) return false
+        return parts[2] in setOf(NAME, PAGES, PURPOSE, SOURCE)
     }
 
     /** 构造带 AI 值写回的表单副本（返回新表单 + 实际写入的字段 key） */

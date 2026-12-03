@@ -289,7 +289,8 @@ fun AiFillSheet(
         editedCaseName = ""
         autoFilledFor = text
         error = null
-        val applied = adapter.apply(p, keys, overwrite)
+        // 外部模式粘贴整份 JSON 通常意图是整体替换：动态列表类表单（证据目录）强制覆盖已填字段
+        val applied = adapter.apply(p, keys, overwrite || adapter.forceOverwriteOnExternal())
         persistCache(applied)
         val extra = adapter.lastApplyNotice()
         Toast.makeText(

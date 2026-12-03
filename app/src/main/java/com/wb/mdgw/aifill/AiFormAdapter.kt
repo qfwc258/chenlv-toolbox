@@ -34,6 +34,13 @@ interface AiFormAdapter {
         overwrite: Boolean
     ): Set<String>
 
+    /**
+     * 外部模型「解析并填入表格」时是否强制覆盖已填字段。
+     * 证据目录这类动态列表返回 true——用户粘贴整份 JSON 的意图就是整体替换。
+     * 默认 false 保持其它模块「不覆盖已填」的既有语义。
+     */
+    fun forceOverwriteOnExternal(): Boolean = false
+
     /** 该字段当前是否为空——用于判断缓存里的 AI 值是否被用户清空 */
     fun isFieldBlank(key: String): Boolean
 

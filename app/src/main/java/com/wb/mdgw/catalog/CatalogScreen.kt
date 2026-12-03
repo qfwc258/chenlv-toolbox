@@ -347,13 +347,16 @@ private fun EvidenceAiFillSheet(
             override val scopeKey: String get() = "catalog|evidence"
             override val title: String get() = "AI 填表 · 证据目录"
             override fun fields() = com.wb.mdgw.catalog.CatalogAiFillMapping.fields(formState.value)
+            // 证据目录是动态列表：外部模型可能返回超出当前条目数的新证据，
+            // 用 mergeDynamic 放行所有 ev_N_* key，避免通用白名单把新增条目整条丢弃。
+            override fun forceOverwriteOnExternal(): Boolean = true
             override fun apply(
                 result: com.wb.mdgw.aifill.AiFillCore.AiFillResult,
                 selectedKeys: Set<String>,
                 overwrite: Boolean
             ): Set<String> {
-                val outcome = com.wb.mdgw.aifill.AiFillCore.mergeValues(
-                    fields(), result, overwrite, selectedKeys
+                val outcome = com.wb.mdgw.catalog.CatalogAiFillMapping.mergeDynamic(
+                    formState.value, result, selectedKeys, overwrite
                 )
                 val (newForm, applied) = com.wb.mdgw.catalog.CatalogAiFillMapping.withApplied(
                     formState.value, outcome.values
