@@ -45,6 +45,14 @@ fun DocGenAiFillSheet(
                 return merged.appliedKeys.toSet()
             }
 
+            /**
+             * 外部模型粘贴整份 JSON 的意图是整体替换——强制覆盖已填字段。
+             * 否则「解析并填入表格」会按默认「只填空」语义把已有值的字段全部跳过，
+             * 表现为「已填入 0 项」（生成文书表单自带大量默认值，尤其明显）。
+             * 与证据目录适配器行为对齐。
+             */
+            override fun forceOverwriteOnExternal(): Boolean = true
+
             override fun isFieldBlank(key: String): Boolean =
                 docState.value.fieldLines().firstOrNull { it.key == key }?.value.isNullOrBlank()
 

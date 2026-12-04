@@ -99,6 +99,35 @@ class DocGenAiFillEngineTest {
     }
 
     @Test
+    fun `external paste overwrite fills an already filled form`() {
+        // 复现「外部粘贴 JSON 提示已填入 0 项」的修复语义：
+        // 表单字段本就非空（默认结构自带值/上一轮填过），overwrite=false 全跳过，
+        // overwrite=true（外部强制覆盖）则整体填入。
+        val filledDoc = FieldDoc(
+            lines = listOf(
+                RuleLine.field("leib", "刑事"),
+                RuleLine.field("weitr", "旧值"),
+                RuleLine.field("anyou", "旧案由"),
+                RuleLine.field("wtxm", "旧项目")
+            )
+        )
+        val incoming = DocGenAiFillEngine.AiFillResult(
+            values = mapOf(
+                "leib" to "刑事", "weitr" to "邓立辉", "anyou" to "非法经营罪", "wtxm" to "刑事辩护（一审）"
+            )
+        )
+        val skipped = DocGenAiFillEngine.merge(filledDoc, incoming, overwriteExisting = false)
+        assertEquals("外部不覆盖时全部跳过 → 0 项", 0, skipped.appliedKeys.size)
+
+        val applied = DocGenAiFillEngine.merge(filledDoc, incoming, overwriteExisting = true)
+        assertEquals("外部强制覆盖时全部填入", 4, applied.appliedKeys.size)
+        val map = applied.lines.filter { it.isField }.associate { it.key to it.value }
+        assertEquals("邓立辉", map["weitr"])
+        assertEquals("非法经营罪", map["anyou"])
+        assertEquals("刑事辩护（一审）", map["wtxm"])
+    }
+
+    @Test
     fun `buildUserMessageFromDocument embeds original text and fields`() {
         val msg = DocGenAiFillEngine.buildUserMessageFromDocument(
             sampleDoc(), "原告张三诉被告李四买卖合同纠纷", "从原文拆解并填入所有字段"
