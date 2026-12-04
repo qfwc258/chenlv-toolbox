@@ -285,9 +285,14 @@ fun DocGenScreen(onBack: () -> Unit) {
      * 快照是该类型「结构 + 已填内容」的权威来源，随每次编辑实时写入——
      * 否则填完不切类型就退出时快照落后，下次进入会被旧快照覆盖导致内容丢失。
      */
-    fun persistLines(newLines: List<RuleLine>) {
-        lines = newLines
-        val doc = FieldDoc(newLines, System.currentTimeMillis(), aiFilledKeys, aiFilledAt)
+    fun persistLines(newLines: List<RuleLine>, linkEntrust: Boolean = true) {
+        // 民事法援：案由变化（手动编辑 / 档案带入 / 导入 / 重置等）时联动委托项目（劳动→六，其余→三）。
+        // 切换类型时 linkEntrust=false——彼时 caseTypeId 仍是旧类型，且目标类型自带正确委托项目默认值。
+        val finalLines = if (linkEntrust) {
+            DocGenFieldRules.applyEntrustLink(lines, newLines, caseTypeId)
+        } else newLines
+        lines = finalLines
+        val doc = FieldDoc(finalLines, System.currentTimeMillis(), aiFilledKeys, aiFilledAt)
         FieldRuleStore.save(context, doc)
         TypeStructureStore.save(context, selectedType, doc)
     }
@@ -295,12 +300,14 @@ fun DocGenScreen(onBack: () -> Unit) {
     /**
      * AI 填表专用落盘：写入字段值的同时记录「哪些 key 由 AI 生成」。
      * 不覆盖用户手动填过的值由引擎 merge 保证；这里只同步角标元数据。
+     * AI 可能改写案由，故同样做委托项目联动。
      */
     fun persistAiFill(newLines: List<RuleLine>, aiKeys: Set<String>) {
-        lines = newLines
+        val finalLines = DocGenFieldRules.applyEntrustLink(lines, newLines, caseTypeId)
+        lines = finalLines
         aiFilledKeys = aiKeys.toSet()
         aiFilledAt = System.currentTimeMillis()
-        val doc = FieldDoc(newLines, aiFilledAt, aiFilledKeys, aiFilledAt)
+        val doc = FieldDoc(finalLines, aiFilledAt, aiFilledKeys, aiFilledAt)
         FieldRuleStore.save(context, doc)
         TypeStructureStore.save(context, selectedType, doc)
     }
@@ -518,7 +525,8 @@ fun DocGenScreen(onBack: () -> Unit) {
             // persistLines 实时写「当前类型」快照（此时 selectedType 已 == code），无需在此重复落盘
             aiFilledKeys = finalAiKeys
             aiFilledAt = finalAiAt
-            persistLines(finalLines)
+            // 切换类型不走联动：此刻 caseTypeId 仍是旧类型，目标结构自带正确默认值
+            persistLines(finalLines, linkEntrust = false)
             caseTypeId = structId
             SettingsStore.saveDocgenCaseType(context, structId)
             userDefaults = overrides

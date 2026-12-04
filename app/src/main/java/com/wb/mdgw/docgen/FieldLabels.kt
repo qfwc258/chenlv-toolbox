@@ -28,7 +28,7 @@ object FieldLabels {
         // 法定代理人
         "dailr" to "法定代理人",
         "wdgx" to "与当事人关系",
-        "dlrdh" to "代理人电话",
+        "dlrdh" to "法定代理人电话（受援人）",
         "dlrsfz" to "代理人身份证",
         // 授权
         "wtxm" to "委托项目",

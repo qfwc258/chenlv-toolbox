@@ -61,6 +61,25 @@ class CaseTypeStructureTest {
     }
 
     @Test
+    fun `legal aid fixed values follow the business rule`() {
+        // 法援授权委托书的三项口径：类别 / 委托项目 / 授权权限，属于与模板的填充契约
+        val criminal = structure("criminal_legal_aid").filter { it.isField }.associate { it.key to it.value }
+        assertEquals("刑事", criminal["leib"])
+        assertEquals("（一）", criminal["wtxm"])
+        assertEquals("刑事辩护", criminal["quanx"])
+
+        val civil = structure("civil_legal_aid").filter { it.isField }.associate { it.key to it.value }
+        assertEquals("民事", civil["leib"])
+        assertEquals("（三）", civil["wtxm"])
+        assertEquals("一般授权，包括代为立案、参与调解、出庭及发表法律意见等事项", civil["quanx"])
+    }
+
+    @Test
+    fun `agent phone label makes clear it is the recipient legal representative`() {
+        assertEquals("法定代理人电话（受援人）", FieldLabels.labelOf("dlrdh"))
+    }
+
+    @Test
     fun `case type ids match the store builtins`() {
         // CaseTypeStore 的 id 就是资源文件名，改名不同步会静默回退到通用结构
         val ids = CaseTypeStore.DEFAULT.map { it.id }

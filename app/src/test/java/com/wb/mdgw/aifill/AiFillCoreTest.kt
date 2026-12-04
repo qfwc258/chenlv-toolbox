@@ -25,6 +25,16 @@ class AiFillCoreTest {
         val element = AiFillCore.systemPrompt(AiFillCore.MODE_EXTRACT, AiFillCore.Flavor.ELEMENT)
         assertTrue("官方原表原文骨架" in element)
         assertTrue("勾选框" in element)
+
+        // 法援口径：代理人电话专指受援人法定代理人，不能填成律师电话；两种模式与外部提示词都要带
+        for (prompt in listOf(instruct, extract)) {
+            assertTrue("dlrdh" in prompt)
+            assertTrue("受援人本人的法定代理人" in prompt)
+            assertTrue("不是法律援助律师" in prompt || "不是法律援助" in prompt)
+        }
+        val external = AiFillCore.buildExternalPrompt(emptyList(), "", "", AiFillCore.Flavor.GENERIC, false)
+        assertTrue("dlrdh" in external)
+        assertTrue("受援人本人的法定代理人" in external)
     }
 
     // ---------- 预览区手动修改覆盖 ----------
