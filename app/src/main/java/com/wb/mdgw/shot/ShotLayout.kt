@@ -17,7 +17,7 @@ import kotlin.math.max
  *
  * 两个工程化不变量（无论切分还是整图、几列均成立）：
  * - **单段（格）永不跨页**：显示宽 `imgW` 由「列宽」与「单页可用高 ÷ 该格纵横比」的较小者
- *   反推，配合窄边距（四边 1cm，可用高 10.91"），保证 `imgW × aspect ≤ maxSegH`。
+ *   反推（左右边距固定 1cm；上边距可调、下边距固定 1cm），保证 `imgW × aspect ≤ maxSegH`。
  * - **整列不溢出页宽**：`columns × imgW ≤ usableW`。
  *
  * 单位约定：英寸（布局主单位）→ EMU（docx DrawingML，[com.wb.mdgw.inchToEmu]）/
@@ -41,17 +41,32 @@ object ShotLayout {
 
     // ---------- 页面常量（A4 竖版 + 截图/排版文档专用窄边距） ----------
 
-    /** 排版文档页边距（厘米，四边相同）。公文国标边距太宽，放不下高比例段 */
+    /** 排版文档页边距（厘米，四边相同，作为默认值）。公文国标边距太宽，放不下高比例段 */
     const val MARGIN_CM = 1.0
     const val PAGE_W_CM = 21.0
     const val PAGE_H_CM = 29.7
     private const val CM_PER_INCH = 2.54
 
-    /** 可用正文宽度（英寸）：19.0cm = 7.4803" */
+    /** 页面上边距可调范围（厘米）：0（贴边）~ 5（顶部大幅留白） */
+    const val MIN_TOP_MARGIN_CM = 0.0
+    const val MAX_TOP_MARGIN_CM = 5.0
+
+    /** 可用正文宽度（英寸）：19.0cm = 7.4803"。左右边距固定，与上边距无关 */
     val USABLE_W_IN: Double = (PAGE_W_CM - 2 * MARGIN_CM) / CM_PER_INCH
 
-    /** 可用正文高度（英寸）：27.7cm = 10.9094" */
-    val USABLE_H_IN: Double = (PAGE_H_CM - 2 * MARGIN_CM) / CM_PER_INCH
+    /**
+     * 按上边距计算可用正文高度（英寸）。下边距固定为 [MARGIN_CM]，
+     * 上边距由用户在 UI 设定（0~5cm，超出由本函数 clamp）。
+     */
+    fun usableHIn(topMarginCm: Double): Double =
+        (PAGE_H_CM - coerceTopMargin(topMarginCm) - MARGIN_CM) / CM_PER_INCH
+
+    /** 默认上边距（1cm）下的可用高度，供旧调用/测试直接引用 */
+    val USABLE_H_IN: Double = usableHIn(MARGIN_CM)
+
+    /** 把用户设定的上边距钳制到合法区间（NaN 回退默认）— 布局与引擎共用同一口径 */
+    fun coerceTopMargin(cm: Double): Double =
+        if (cm.isNaN()) MARGIN_CM else cm.coerceIn(MIN_TOP_MARGIN_CM, MAX_TOP_MARGIN_CM)
 
     /** 默认列数（[DEFAULT_COLS]）下的单列宽（英寸）：USABLE_W_IN / DEFAULT_COLS ≈ 3.7402" */
     val COL_W_IN: Double = USABLE_W_IN / DEFAULT_COLS
@@ -62,8 +77,11 @@ object ShotLayout {
     /** 图宽相对列宽的舍入垫（英寸），防止 EMU 取整后微超列宽被 Word 缩放 */
     private const val COL_PAD_IN = 0.02
 
-    /** 单段（格）显示高度上限（英寸）：10.9094 - 0.15 = 10.7594" */
-    val MAX_SEG_H_IN: Double = USABLE_H_IN - SAFE_IN
+    /** 按上边距计算单段（格）显示高度上限（英寸） */
+    fun maxSegHIn(topMarginCm: Double): Double = usableHIn(topMarginCm) - SAFE_IN
+
+    /** 默认上边距（1cm）下的单段高度上限：10.9094 - 0.15 = 10.7594"，供旧调用/测试直接引用 */
+    val MAX_SEG_H_IN: Double = maxSegHIn(MARGIN_CM)
 
     /** JPEG 粗略估算系数：字节 ≈ 像素数 × 0.4 / 1e6 MB（截图类内容经验值） */
     private const val BYTES_PER_MILLION_PX = 0.4 * 1024 * 1024
@@ -89,7 +107,9 @@ object ShotLayout {
         /** 导出 PDF 是否自动加页码（默认开，底部居中） */
         val addPageNumber: Boolean = true,
         /** 页码位置：0=底部居中 1=左下 2=右下 3=顶部居中 4=左上 5=右上 */
-        val pageNumberPosition: Int = 0
+        val pageNumberPosition: Int = 0,
+        /** 页面上边距（厘米，0~5），默认 1；其余三边固定 1cm。增大时图片自动缩小以保持单段不跨页 */
+        val topMarginCm: Double = MARGIN_CM
     )
 
     /**
@@ -142,6 +162,9 @@ object ShotLayout {
         val ratio = if (split) config.splitRatio.coerceIn(MIN_RATIO, MAX_RATIO) else 1.0
         val cols = config.columns.coerceIn(MIN_COLS, MAX_COLS)
         val colW = USABLE_W_IN / cols
+        // 上边距参与可用高度计算：调大 → 可用高变小 → 显示宽随之缩小，单段仍不跨页
+        val usableH = usableHIn(config.topMarginCm)
+        val maxSegH = maxSegHIn(config.topMarginCm)
 
         val valid = images.filter { it.widthPx > 0 && it.heightPx > 0 }
 
@@ -174,9 +197,9 @@ object ShotLayout {
         // 3) 核心自适应：显示宽取「列宽」与「单页可用高 ÷ 纵横比」的较小者，
         //    由此保证 imgW × aspect ≤ maxSegH（单格不跨页）且 columns × imgW ≤ usableW（列不溢出）
         val imgW = if (split) {
-            minOf(colW - COL_PAD_IN, MAX_SEG_H_IN / max(ratio, 1e-4))
+            minOf(colW - COL_PAD_IN, maxSegH / max(ratio, 1e-4))
         } else {
-            minOf(colW - COL_PAD_IN, MAX_SEG_H_IN / max(maxAspect, 1e-4))
+            minOf(colW - COL_PAD_IN, maxSegH / max(maxAspect, 1e-4))
         }
 
         // 4) 由统一显示宽反推每格显示高（末段/矮图按真实像素高，不拉伸）
@@ -199,7 +222,7 @@ object ShotLayout {
         // 6) 页数估算（保守近似，与原实现一致）：按「每页可容纳的名义行数」取整。
         //    名义行高 = imgW × maxAspect（切分=imgW×ratio）；实际渲染用真实 dispH 逐行
         //    排版并换页，永不跨页，因此此估值只会偏多、不会少。
-        val rowsPerPage = max(1, floor(USABLE_H_IN / max(imgW * maxAspect, 1e-4)).toInt())
+        val rowsPerPage = max(1, floor(usableH / max(imgW * maxAspect, 1e-4)).toInt())
         val pages = ceil(rows.toDouble() / rowsPerPage).toInt().coerceAtLeast(if (rows == 0) 0 else 1)
 
         return Plan(

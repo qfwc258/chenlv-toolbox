@@ -245,4 +245,55 @@ class ShotLayoutTest {
         assertEquals(p.segments[8], p.cell(2, 2))
         assertNull(p.cell(3, 0))
     }
+
+    // ---- 页面上边距专项 ----
+
+    @Test
+    fun usableHeightShrinksAsTopMarginGrows() {
+        // 上边距增大 → 可用高度线性减小：每 +1cm，可用高 -1cm
+        assertEquals(ShotLayout.USABLE_H_IN, ShotLayout.usableHIn(1.0), 1e-9)
+        assertTrue(ShotLayout.usableHIn(3.0) < ShotLayout.usableHIn(1.0))
+        assertEquals((29.7 - 3.0 - 1.0) / 2.54, ShotLayout.usableHIn(3.0), 1e-9)
+        // 单段上限同步收缩
+        assertEquals(ShotLayout.usableHIn(3.0) - 0.15, ShotLayout.maxSegHIn(3.0), 1e-9)
+    }
+
+    @Test
+    fun topMarginClampedToRange() {
+        // 超范围 / NaN 均被 clamp 到合法区间，页面高不会为负或溢出
+        assertEquals(ShotLayout.usableHIn(ShotLayout.MIN_TOP_MARGIN_CM), ShotLayout.usableHIn(-99.0), 1e-9)
+        assertEquals(ShotLayout.usableHIn(ShotLayout.MAX_TOP_MARGIN_CM), ShotLayout.usableHIn(99.0), 1e-9)
+        assertEquals(ShotLayout.usableHIn(ShotLayout.MARGIN_CM), ShotLayout.usableHIn(Double.NaN), 1e-9)
+        // 公共钳制函数：引擎与布局共用，超范围输入不得穿透
+        assertEquals(ShotLayout.MAX_TOP_MARGIN_CM, ShotLayout.coerceTopMargin(99.0), 1e-9)
+        assertEquals(ShotLayout.MIN_TOP_MARGIN_CM, ShotLayout.coerceTopMargin(-1.0), 1e-9)
+        assertEquals(ShotLayout.MARGIN_CM, ShotLayout.coerceTopMargin(Double.NaN), 1e-9)
+    }
+
+    @Test
+    fun largerTopMarginShrinksImageButKeepsSegmentOnPage() {
+        val img = listOf(ShotLayout.ImageInput(1080, 8000))
+        val normal = ShotLayout.plan(img, ShotLayout.ShotConfig(topMarginCm = 1.0))
+        val bigTop = ShotLayout.plan(img, ShotLayout.ShotConfig(topMarginCm = 4.0))
+        // 上边距大 → 图片显示宽变小（自动缩小）
+        assertTrue(bigTop.imgWIn < normal.imgWIn)
+        // 核心不变量：两种边距下每段都不跨页
+        assertTrue(normal.segments.all { it.dispHIn <= ShotLayout.maxSegHIn(1.0) + 1e-9 })
+        assertTrue(bigTop.segments.all { it.dispHIn <= ShotLayout.maxSegHIn(4.0) + 1e-9 })
+        // 列宽不溢出（左右边距固定）
+        assertTrue(bigTop.cols * bigTop.imgWIn <= ShotLayout.USABLE_W_IN + 1e-9)
+    }
+
+    @Test
+    fun defaultTopMarginKeepsLegacyBehavior() {
+        // 不传 topMarginCm（默认值）应与旧签名完全一致
+        val legacy = ShotLayout.plan(listOf(ShotLayout.ImageInput(1080, 8000)), 3.6)
+        val explicit = ShotLayout.plan(
+            listOf(ShotLayout.ImageInput(1080, 8000)),
+            ShotLayout.ShotConfig(splitRatio = 3.6, topMarginCm = ShotLayout.MARGIN_CM)
+        )
+        assertEquals(legacy.imgWIn, explicit.imgWIn, 1e-9)
+        assertEquals(legacy.pages, explicit.pages)
+        assertEquals(legacy.segments.size, explicit.segments.size)
+    }
 }

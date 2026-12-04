@@ -279,11 +279,13 @@ object ShotEngine {
         val total = plan.segments.size
 
         // ---------- docx：截图文档专用窄边距 + gridless（防行网格撑破页高） ----------
+        // 上边距可由用户设定，其余三边固定 1cm（与 ShotLayout 的可用高度口径一致）
+        val topMarginCm = ShotLayout.coerceTopMargin(config.topMarginCm)
         val writer = DocxWriter(
             page = PageSetup(
                 widthCm = ShotLayout.PAGE_W_CM,
                 heightCm = ShotLayout.PAGE_H_CM,
-                topCm = ShotLayout.MARGIN_CM,
+                topCm = topMarginCm,
                 bottomCm = ShotLayout.MARGIN_CM,
                 leftCm = ShotLayout.MARGIN_CM,
                 rightCm = ShotLayout.MARGIN_CM
@@ -294,7 +296,8 @@ object ShotEngine {
         // ---------- 第一遍：纯计算每段在 PDF 页面上的落位 ----------
         val pageW = 595.28f  // 21cm × 28.3465pt/cm
         val pageH = 841.89f  // 29.7cm
-        val margin = (ShotLayout.MARGIN_CM * 28.3465).toFloat()
+        val margin = (ShotLayout.MARGIN_CM * 28.3465).toFloat()          // 左右/下边距（固定 1cm）
+        val topMarginPt = (topMarginCm * 28.3465).toFloat()              // 上边距（可调）
         val usableW = pageW - 2 * margin
         // 列中心 x 坐标：columns 列沿可用宽度均匀分布（单列即居中整宽）
         val colCenterX = FloatArray(plan.cols) { c ->
@@ -303,7 +306,7 @@ object ShotEngine {
         val imgWPt = (plan.imgWIn * 72).toFloat()
 
         val slots = ArrayList<Slot>(total)
-        var yPt = margin
+        var yPt = topMarginPt
         var pageNo = 1
         for (row in 0 until plan.rows) {
             // 行高 = 本行各列中显示高的最大值（矮格不占多余行）
@@ -314,7 +317,7 @@ object ShotEngine {
             }
             if (rowHPt > 0f && yPt + rowHPt > pageH - margin) {
                 pageNo++
-                yPt = margin
+                yPt = topMarginPt
             }
             for (col in 0 until plan.cols) {
                 val seg = plan.cell(row, col) ?: continue

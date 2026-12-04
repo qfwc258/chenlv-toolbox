@@ -103,6 +103,7 @@ fun ShotScreen(initialUri: Uri? = null, snackbar: SnackbarHostState, onOpenPdf: 
     var rowsText by remember { mutableStateOf("") } // 空 = 自动行数
     var addPageNumber by remember { mutableStateOf(true) }
     var pageNumberPos by remember { mutableStateOf(0) } // 0 底居中 1 左下 2 右下 3 顶居中 4 左上 5 右上
+    var topMarginText by remember { mutableStateOf("1.0") } // 页面上边距（cm），非法输入按默认 1.0
 
     var busy by remember { mutableStateOf(false) }
     var doneSeg by remember { mutableStateOf(0) }
@@ -124,15 +125,18 @@ fun ShotScreen(initialUri: Uri? = null, snackbar: SnackbarHostState, onOpenPdf: 
     val columns: Int = colsText.toIntOrNull()?.takeIf { it > 0 } ?: ShotLayout.DEFAULT_COLS
     /** 行数（可选）；空 / ≤0 = 自动（ceil(段数/列数)） */
     val rows: Int? = rowsText.toIntOrNull()?.takeIf { it > 0 }
+    /** 页面上边距（cm）；非法输入按默认 1.0，范围由 plan 内部 clamp */
+    val topMarginCm: Double = topMarginText.toDoubleOrNull() ?: ShotLayout.MARGIN_CM
 
-    /** 当前排版配置（切分开关 / 比例 / 行列 / 页码） */
+    /** 当前排版配置（切分开关 / 比例 / 行列 / 页码 / 上边距） */
     val config = ShotLayout.ShotConfig(
         splitLongImage = splitLongImage,
         splitRatio = ratio,
         columns = columns,
         rows = rows,
         addPageNumber = addPageNumber,
-        pageNumberPosition = pageNumberPos
+        pageNumberPosition = pageNumberPos,
+        topMarginCm = topMarginCm
     )
 
     /** 实时布局预估（选图 / 配置变化即重算，纯计算无位图开销） */
@@ -480,6 +484,22 @@ fun ShotScreen(initialUri: Uri? = null, snackbar: SnackbarHostState, onOpenPdf: 
                         modifier = Modifier.fillMaxWidth()
                     )
 
+                    // 页面上边距：顶部留白（cm），其余三边固定 1cm
+                    OutlinedTextField(
+                        value = topMarginText,
+                        onValueChange = { topMarginText = it.filter { c -> c.isDigit() || c == '.' }.take(4) },
+                        label = { Text("页面上边距（cm）") },
+                        supportingText = {
+                            Text(
+                                "范围 ${ShotLayout.MIN_TOP_MARGIN_CM.toInt()} ~ ${ShotLayout.MAX_TOP_MARGIN_CM.toInt()}，默认 ${ShotLayout.MARGIN_CM.toInt()}；" +
+                                    "调大顶部留白，图片自动缩小以保持单段不跨页"
+                            )
+                        },
+                        singleLine = true,
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                        modifier = Modifier.fillMaxWidth()
+                    )
+
                     // PDF 页码开关
                     Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
                         Column(Modifier.weight(1f)) {
@@ -601,6 +621,7 @@ fun ShotScreen(initialUri: Uri? = null, snackbar: SnackbarHostState, onOpenPdf: 
                             "· 长截图：开启「切分长图」，按高度比例切成多段自动排版（比例 1.0 ~ 5.0）\n" +
                             "· 普通照片：关闭「切分长图」，整图直接按网格摆放（如 2×2、3×3 归档）\n" +
                             "· 列数（1 ~ 6）与行数（可选）均可自定义，实时预览行列与页数\n" +
+                            "· 页面上边距（0 ~ 5cm）可调，用于顶部留白；调大后图片自动缩小、单段不跨页\n" +
                             "· 支持一次选择多张，按选择顺序合并进同一文档\n" +
                             "· 相册「分享」图片到本应用可直达此页\n" +
                             "· 纯本地处理，图片不会上传",
