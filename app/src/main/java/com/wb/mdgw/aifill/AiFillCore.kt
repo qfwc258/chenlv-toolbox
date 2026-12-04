@@ -55,6 +55,11 @@ object AiFillCore {
         val summary: String = ""
     ) {
         val hasValues: Boolean get() = values.any { it.value.isNotBlank() } || repeatedRows.any { it.value.any { s -> s.isNotBlank() } }
+
+        /** 有实质内容的字段 key（智能勾选用）：值为空的字段不勾，勾了也会被合并规则跳过 */
+        val nonBlankKeys: Set<String> get() =
+            values.filterValues { it.isNotBlank() }.keys +
+                repeatedRows.filterValues { rows -> rows.any { it.isNotBlank() } }.keys
     }
 
     /** 统一字段描述。hint 可放官方原表骨架，供 AI 保格式回填。 */
@@ -104,7 +109,12 @@ object AiFillCore {
         append("这些字段若用户未提供就留空字符串；")
         append("4) 只补全「诉讼请求」「事实与理由」「代理意见」「证明目的」等表述性内容，措辞严谨、客观；")
         append("5) 法律依据不确定时写「（待核对）」，不得写具体条号；")
-        append("6) 用户已填内容（current 非空）保持原样，不要改写；")
+        if (mode == MODE_EXTRACT) {
+            append("6) 以原文为准：原文明确写出的字段（即使 current 非空也要按原文重新填写），" +
+                "不要因为 current 有值就留空或沿用旧值；原文完全未提及的字段才保留 current 原样；")
+        } else {
+            append("6) 用户已填内容（current 非空）保持原样，不要改写；")
+        }
         append("7) 材料未提供的重要缺口写入 missingChecklist 数组提醒律师补填。")
         if (mode == MODE_EXTRACT) {
             append("\n【粘贴文书拆解专用】原文明确写出的当事人姓名、身份证号、住址、电话、案号、金额等，如实照抄，不得改写；")

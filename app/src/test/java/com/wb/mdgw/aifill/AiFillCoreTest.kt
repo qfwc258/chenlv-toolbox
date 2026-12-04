@@ -274,4 +274,43 @@ class AiFillCoreTest {
         val parsed = AiFillCore.parseResponse(fenced)
         assertEquals("张三", parsed.values["row_原告"])
     }
+
+    // ---------- 智能勾选：只勾有内容的字段 ----------
+
+    @Test
+    fun `nonBlankKeys excludes empty values and empty repeated rows`() {
+        val r = AiFillCore.AiFillResult(
+            values = mapOf(
+                "row_原告" to "张三",
+                "row_被告" to "   ",
+                "row_案号" to ""
+            ),
+            repeatedRows = mapOf(
+                "row_被执行人法人" to listOf("甲公司", ""),
+                "row_证人" to listOf("", "  ")
+            )
+        )
+        assertEquals(setOf("row_原告", "row_被执行人法人"), r.nonBlankKeys)
+        assertTrue(r.hasValues)
+    }
+
+    @Test
+    fun `nonBlankKeys empty when all values blank`() {
+        val r = AiFillCore.AiFillResult(values = mapOf("a" to "", "b" to "  "))
+        assertTrue(r.nonBlankKeys.isEmpty())
+        assertFalse(r.hasValues)
+    }
+
+    // ---------- 拆解模式提示词：以原文为准 ----------
+
+    @Test
+    fun `extract prompt tells AI to overwrite filled fields with document text`() {
+        val extract = AiFillCore.systemPrompt(AiFillCore.MODE_EXTRACT)
+        assertTrue("以原文为准" in extract)
+        assertTrue("即使 current 非空" in extract)
+
+        val instruct = AiFillCore.systemPrompt(AiFillCore.MODE_INSTRUCT)
+        assertTrue("保持原样" in instruct)
+        assertFalse("以原文为准" in instruct)
+    }
 }

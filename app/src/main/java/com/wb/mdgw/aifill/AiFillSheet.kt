@@ -130,8 +130,9 @@ fun AiFillSheet(
         if (!streaming && rawResult.isNotBlank() && autoFilledFor != rawResult) {
             autoFilledFor = rawResult
             val p = AiFillCore.parseResponse(rawResult)
-            // 勾选集合只在本次新识别时重置；缓存复用沿用用户上次的勾选，不擅自全选
-            selected = (p.values.keys + p.repeatedRows.keys).toSet()
+            // 智能勾选：只勾选有实质内容的字段；空值/缺口字段不勾（勾了也会被合并跳过）
+            // 勾选集合只在本次新识别时重置；缓存复用沿用用户上次的勾选
+            selected = p.nonBlankKeys
             val applied = adapter.apply(effectiveResult(p), selected, overwrite)
             val extraNotice = adapter.lastApplyNotice()
             if (applied.isNotEmpty()) {
@@ -156,6 +157,17 @@ fun AiFillSheet(
             else -> AiFillCore.parseResponse(rawResult)
         }
     }
+    // 流式生成中：把已完整收到的非空字段实时勾选，用户能看到字段"边蹦边勾"，
+    // 而不是等生成完才突然全选。生成完成后上面的 LaunchedEffect 会用 nonBlankKeys 重新精确勾选。
+    LaunchedEffect(parsed, streaming) {
+        if (streaming && parsed != null) {
+            val incoming = parsed.nonBlankKeys
+            if (incoming.isNotEmpty() && !incoming.all { it in selected }) {
+                selected = selected + incoming
+            }
+        }
+    }
+
     val fields = fieldsNow()
     val selectedResult = remember(parsed, selected, editedValues, editedCaseName) {
         parsed?.let { eff ->
@@ -182,6 +194,8 @@ fun AiFillSheet(
             return
         }
         error = null
+        // 每次新拆解都按模式重置覆盖策略：拆解=以原文为准覆盖旧值；补全=只填空白
+        overwrite = (mode == AiFillCore.MODE_EXTRACT)
         rawResult = ""
         selected = emptySet()
         editedValues = emptyMap()
@@ -361,6 +375,8 @@ fun AiFillSheet(
                             mode = idx
                             instruction = if (idx == AiFillCore.MODE_INSTRUCT)
                                 AiFillCore.QUICK_PROMPTS.first() else AiFillCore.EXTRACT_PROMPTS.first()
+                            // 拆解模式整份提取以原文为准 → 自动开覆盖；指令补全只补空白 → 关覆盖
+                            overwrite = (idx == AiFillCore.MODE_EXTRACT)
                             error = null
                         }) {
                         Text(label, fontSize = 11.sp,
