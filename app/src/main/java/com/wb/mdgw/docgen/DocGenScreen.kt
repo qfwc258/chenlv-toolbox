@@ -2,11 +2,16 @@ package com.wb.mdgw.docgen
 
 import com.wb.mdgw.UI_TOUCH_TARGET
 
+import com.wb.mdgw.aifill.AiFillCore
 import com.wb.mdgw.UI_SPACE_MD
 
 import com.wb.mdgw.UI_SPACE_CARD
 
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.content.Context
 import android.content.Intent
+import android.widget.Toast
 import android.net.Uri
 import android.provider.Settings
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -42,6 +47,7 @@ import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.ArrowDropDown
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.ContentPaste
 import androidx.compose.material.icons.filled.LinearScale
 import androidx.compose.material.icons.filled.CreateNewFolder
 import androidx.compose.material.icons.filled.Delete
@@ -54,6 +60,7 @@ import androidx.compose.material.icons.filled.FileUpload
 import androidx.compose.material.icons.filled.Folder
 import androidx.compose.material.icons.filled.FolderOpen
 import androidx.compose.material.icons.filled.KeyboardArrowDown
+import androidx.compose.material.icons.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.KeyboardArrowUp
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.Person
@@ -244,7 +251,7 @@ fun DocGenScreen(onBack: () -> Unit) {
     var deleteGroupFor by remember { mutableStateOf<String?>(null) }
     var newGroupAfter by remember { mutableStateOf<String?>(null) }
     var showNewGroup by remember { mutableStateOf(false) }
-    // AI 填表浮层（两种模式：粘贴文书拆解 / 指令补全）
+    // AI 填表浮层（两种模式：粘贴文书拆解 / 外部模型）
     var showAiFill by remember { mutableStateOf(false) }
     // 外部模型 JSON 自动联动类型：等目标类型表单重组完成后再执行填入，避免写进旧结构
     var pendingTypeApply by remember { mutableStateOf<(() -> Unit)?>(null) }
@@ -580,6 +587,63 @@ fun DocGenScreen(onBack: () -> Unit) {
         action()
     }
 
+    // ---------- 快捷入口：剪贴板 JSON 一键解析填入（无需浮层） ----------
+    // 可识别候选：只含绑定了字段结构的类型（内置 1/5/8/9）
+    val quickCandidates = remember(typeList, caseTypes) {
+        typeList.mapNotNull { item ->
+            val sid = item.caseTypeId.ifBlank { DocTypeStore.caseTypeIdFor(item.code) }
+                .takeIf { it.isNotBlank() && caseTypes.any { c -> c.id == it } }
+                ?: return@mapNotNull null
+            DocGenTypeResolver.Candidate(
+                code = item.code,
+                label = item.label,
+                caseTypeId = sid,
+                keys = DefaultFields.keys(context, sid).toSet()
+            )
+        }
+    }
+
+    /** 把解析结果按当前 lines 合并落盘（覆盖已填，与浮层外部模式一致） */
+    fun applyQuickFill(p: AiFillCore.AiFillResult, notice: String = "") {
+        val merged = DocGenAiFillEngine.merge(FieldDoc(lines), DocGenAiFillEngine.fromCore(p), overwriteExisting = true)
+        persistAiFill(merged.lines, merged.appliedKeys.toSet())
+        val msg = "已填入 ${merged.appliedKeys.size} 项" +
+            if (notice.isNotBlank()) "；$notice" else if (merged.skippedKeys.isNotEmpty()) "（已跳过 ${merged.skippedKeys.size} 项非本表字段）" else ""
+        Toast.makeText(context, msg, Toast.LENGTH_LONG).show()
+    }
+
+    /** 快捷按钮点击：从剪贴板读 JSON → 解析 → 自动识别类型 → 填入，全程无浮层 */
+    fun quickFillFromClipboard() {
+        val text = try {
+            val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+            cm.primaryClip?.getItemAt(0)?.text?.toString().orEmpty()
+        } catch (_: Exception) { "" }
+        if (text.isBlank()) {
+            Toast.makeText(context, "剪贴板没有文本，请先复制 JSON", Toast.LENGTH_SHORT).show()
+            return
+        }
+        val p = AiFillCore.parseResponse(text)
+        if (!p.hasValues && p.caseName.isBlank()) {
+            Toast.makeText(context, "未能从剪贴板解析出字段，请确认复制的是完整 JSON", Toast.LENGTH_SHORT).show()
+            return
+        }
+        // 识别目标类型
+        val resolved = if (quickCandidates.isEmpty()) null else DocGenTypeResolver.resolve(
+            docType = p.docType,
+            jsonValues = p.values,
+            candidates = quickCandidates,
+            currentCode = selectedType
+        )
+        if (resolved != null && resolved.shouldSwitch) {
+            val label = quickCandidates.firstOrNull { it.code == resolved.code }?.label ?: resolved.code
+            // 先切类型，等目标表单重组完成后（onDone 走 pendingTypeApply，重组后触发）再填入
+            switchGenType(resolved.code) { applyQuickFill(p, "已识别为「$label」（${resolved.reason}）") }
+            Toast.makeText(context, "已识别为「$label」，正在切换表格并填入（${resolved.reason}）", Toast.LENGTH_SHORT).show()
+        } else {
+            applyQuickFill(p)
+        }
+    }
+
     // ---------- 分组管理 ----------
     fun doRenameGroup(old: String, new: String) {
         val nl = DefaultFields.renameGroup(lines, old, new)
@@ -801,6 +865,41 @@ fun DocGenScreen(onBack: () -> Unit) {
                 .padding(horizontal = 12.dp),
             verticalArrangement = Arrangement.spacedBy(6.dp)
         ) {
+            // ---------- 外部模型填表快捷入口：一键读剪贴板 JSON → 识别类型 → 填入（无浮层） ----------
+            item {
+                Card(
+                    modifier = Modifier.fillMaxWidth().padding(top = 4.dp).clickable { quickFillFromClipboard() },
+                    shape = UI_RADIUS_LG,
+                    colors = CardDefaults.cardColors(
+                        containerColor = com.wb.mdgw.BrandTokens.BrandRed.copy(alpha = 0.10f)
+                    )
+                ) {
+                    Row(
+                        Modifier.fillMaxWidth().padding(horizontal = UI_SPACE_CARD, vertical = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Icon(
+                            Icons.Default.ContentPaste,
+                            contentDescription = null,
+                            modifier = Modifier.size(20.dp),
+                            tint = com.wb.mdgw.BrandTokens.BrandRed
+                        )
+                        Spacer(Modifier.size(8.dp))
+                        Column(Modifier.weight(1f)) {
+                            Text("粘贴 JSON 一键填表", fontWeight = FontWeight.SemiBold, fontSize = 13.sp,
+                                color = com.wb.mdgw.BrandTokens.BrandRed)
+                            Text("读剪贴板 → 自动识别类型并填入，无需打开浮层",
+                                fontSize = 10.sp, color = com.wb.mdgw.BrandTokens.BrandInk)
+                        }
+                        Icon(
+                            Icons.Default.KeyboardArrowRight,
+                            contentDescription = null,
+                            modifier = Modifier.size(18.dp),
+                            tint = com.wb.mdgw.BrandTokens.BrandRed
+                        )
+                    }
+                }
+            }
             // ---------- 模板目录（默认折叠为一行状态条） ----------
             item {
                 Card(

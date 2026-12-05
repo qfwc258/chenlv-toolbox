@@ -44,8 +44,8 @@ import kotlinx.coroutines.launch
  * 全 App 统一的「AI 填表」浮层。
  *
  * 任何需要 AI 填表的页面只需实现 [AiFormAdapter] 并提供 scopeKey，即可获得：
- *  - 粘贴文书拆解 / 指令补全双模式；
- *  - 粘贴板一键粘贴、快捷指令、流式输出、随时停止；
+ *  - 粘贴文书拆解 / 外部模型双模式（已移除指令补全）；
+ *  - 粘贴板一键粘贴、流式输出、随时停止；
  *  - 识别完成自动填入、逐条勾选微调、覆盖已填开关；
  *  - 结果缓存复用（免 Token）、被清空 AI 值一键恢复。
  */
@@ -72,13 +72,8 @@ fun AiFillSheet(
     // 始终默认打开「外部模型」模式：不耗 App Token，复制提示词到豆包等免费模型跑即可。
     // 无论有无缓存都强制外部模式（用户每次进来都走这条最省成本的链路）。
     var mode by remember { mutableIntStateOf(AiFillCore.MODE_EXTERNAL) }
-    val prompts = if (mode == AiFillCore.MODE_INSTRUCT) AiFillCore.QUICK_PROMPTS else AiFillCore.EXTRACT_PROMPTS
-    var instruction by remember {
-        mutableStateOf(
-            cached?.instruction?.takeIf { it.isNotBlank() }
-                ?: AiFillCore.EXTRACT_PROMPTS.first()
-        )
-    }
+    // 指令补全已移除：拆解与外部模型统一用这一条固定任务指令，不再有快捷指令横条/输入框
+    val instruction = AiFillCore.EXTRACT_PROMPTS.first()
     var document by remember { mutableStateOf(cached?.document.orEmpty()) }
     var rawResult by remember { mutableStateOf(cached?.rawResult.orEmpty()) }
     var streaming by remember { mutableStateOf(false) }
@@ -381,16 +376,13 @@ fun AiFillSheet(
                 horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 listOf(
                     AiFillCore.MODE_EXTRACT to "粘贴文书拆解",
-                    AiFillCore.MODE_INSTRUCT to "指令补全",
                     AiFillCore.MODE_EXTERNAL to "外部模型"
                 ).forEach { (idx, label) ->
                     Surface(shape = UI_RADIUS_LG,
                         color = if (mode == idx) BrandTokens.BrandRed else Color(0xFFF0EEEA),
                         modifier = Modifier.clickable {
                             mode = idx
-                            instruction = if (idx == AiFillCore.MODE_INSTRUCT)
-                                AiFillCore.QUICK_PROMPTS.first() else AiFillCore.EXTRACT_PROMPTS.first()
-                            // 拆解模式整份提取以原文为准 → 自动开覆盖；指令补全只补空白 → 关覆盖
+                            // 拆解模式整份提取以原文为准 → 自动开覆盖
                             overwrite = (idx == AiFillCore.MODE_EXTRACT)
                             error = null
                         }) {
@@ -405,8 +397,6 @@ fun AiFillSheet(
                         modifier = Modifier.clickable {
                             AiFillCacheStore.delete(context, adapter.scopeKey)
                             document = ""; rawResult = ""
-                            instruction = if (mode == AiFillCore.MODE_INSTRUCT)
-                                AiFillCore.QUICK_PROMPTS.first() else AiFillCore.EXTRACT_PROMPTS.first()
                             selected = emptySet(); editedValues = emptyMap(); editedCaseName = ""
                             autoFilledFor = null; fillNotice = ""; error = null
                             Toast.makeText(context, "缓存已清空", Toast.LENGTH_SHORT).show()
@@ -530,53 +520,27 @@ fun AiFillSheet(
                     Text("解析并填入表格")
                 }
             } else {
-            // 快捷指令
-            Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(vertical = 6.dp),
-                horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                prompts.forEach { p ->
-                    Surface(shape = UI_RADIUS_LG,
-                        color = if (instruction == p) BrandTokens.BrandRed.copy(alpha = 0.12f) else Color(0xFFF4F4F5),
-                        modifier = Modifier.clickable { instruction = p }) {
-                        Text(p, fontSize = 11.sp,
-                            color = if (instruction == p) BrandTokens.BrandRed else BrandTokens.BrandInk,
-                            modifier = Modifier.padding(horizontal = UI_SPACE_CARD, vertical = 6.dp))
-                    }
+            // 粘贴文书拆解：单一动作——从原文拆解并填入所有字段（指令固定，不再有快捷指令/输入框）
+            if (streaming) {
+                OutlinedButton(
+                    onClick = { client.cancel() },
+                    modifier = Modifier.fillMaxWidth().padding(top = 8.dp),
+                    colors = ButtonDefaults.outlinedButtonColors(contentColor = BrandTokens.BrandRed)
+                ) {
+                    Icon(Icons.Default.Stop, contentDescription = null, modifier = Modifier.size(16.dp))
+                    Spacer(Modifier.width(6.dp))
+                    Text("停止生成")
                 }
-            }
-
-            // 指令输入 + 发送
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                TextField(
-                    value = instruction, onValueChange = { instruction = it },
-                    modifier = Modifier.weight(1f).background(Color(0xFFF4F4F5), UI_RADIUS_LG),
-                    placeholder = { Text("告诉 AI 要拆解/补全哪些字段…", fontSize = 12.sp) },
-                    singleLine = true, enabled = !streaming,
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Text),
-                    colors = TextFieldDefaults.colors(
-                        focusedContainerColor = Color.Transparent, unfocusedContainerColor = Color.Transparent,
-                        disabledContainerColor = Color.Transparent,
-                        focusedIndicatorColor = Color.Transparent, unfocusedIndicatorColor = Color.Transparent,
-                        disabledIndicatorColor = Color.Transparent, cursorColor = BrandTokens.BrandRed
-                    ),
-                    textStyle = LocalTextStyle.current.copy(fontSize = 13.sp)
-                )
-                Spacer(Modifier.width(8.dp))
-                if (streaming) {
-                    FilledTonalIconButton(onClick = { client.cancel() }, shape = CircleShape) {
-                        Icon(Icons.Default.Stop, contentDescription = "停止")
-                    }
-                } else {
-                    FilledIconButton(
-                        onClick = { ask() },
-                        enabled = instruction.isNotBlank() &&
-                            (mode == AiFillCore.MODE_INSTRUCT || document.isNotBlank()),
-                        shape = CircleShape,
-                        colors = IconButtonDefaults.filledIconButtonColors(
-                            containerColor = BrandTokens.BrandRed, disabledContainerColor = Color(0xFFE8E4DE)
-                        )
-                    ) {
-                        Icon(Icons.AutoMirrored.Filled.Send, contentDescription = "发送")
-                    }
+            } else {
+                Button(
+                    onClick = { ask() },
+                    enabled = document.isNotBlank(),
+                    modifier = Modifier.fillMaxWidth().padding(top = 8.dp),
+                    colors = ButtonDefaults.buttonColors(containerColor = BrandTokens.BrandRed)
+                ) {
+                    Icon(Icons.Default.AutoAwesome, contentDescription = null, modifier = Modifier.size(16.dp))
+                    Spacer(Modifier.width(6.dp))
+                    Text(if (rawResult.isBlank()) "从原文拆解并填入所有字段" else "重新拆解并填入所有字段")
                 }
             }
             } // end if (mode != EXTERNAL) / else
