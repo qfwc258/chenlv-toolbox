@@ -143,7 +143,7 @@ fun PromptSaverScreen(onBack: () -> Unit) {
                     Row(
                         Modifier.fillMaxWidth()
                             .clickable { editingId = item.id }
-                            .padding(horizontal = 16.dp, vertical = 14.dp),
+                            .padding(horizontal = 16.dp, vertical = 8.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Text(
