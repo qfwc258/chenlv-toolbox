@@ -49,4 +49,45 @@ class GitBackupCoreTest {
         assertTrue(msg.contains("12"))
         assertTrue(GitBackupCore.commitMessage("t", 5, 0, 0, 0).contains("无变更"))
     }
+
+    @Test
+    fun `extra dir id is stable and reveals no path`() {
+        val uri = "content://com.android.externalstorage.documents/tree/primary%3ADocuments"
+        val id = GitBackupCore.extraDirId(uri)
+        assertEquals(id, GitBackupCore.extraDirId(uri))
+        assertEquals(8, id.length)
+        assertTrue(id.matches(Regex("[0-9a-f]{8}")))
+        assertFalse(id.contains("Documents"))
+        assertNotEquals(id, GitBackupCore.extraDirId(uri + "x"))
+    }
+
+    @Test
+    fun `extra path whitelist allows nested files but blocks traversal and bad ids`() {
+        val id = GitBackupCore.extraDirId("content://x/tree/primary%3ADocs")
+        assertTrue(GitBackupCore.isAllowedPath("extra/$id/a.txt"))
+        assertTrue(GitBackupCore.isAllowedPath("extra/$id/子目录/文件.docx"))
+        assertFalse(GitBackupCore.isAllowedPath("extra/$id/../../secret.txt"))
+        assertFalse(GitBackupCore.isAllowedPath("extra/nothex/a.txt"))
+        assertFalse(GitBackupCore.isAllowedPath("extra/$id/"))
+        assertFalse(GitBackupCore.isAllowedPath("extra/a.txt"))
+    }
+
+    @Test
+    fun `extra relative path extraction`() {
+        val id = GitBackupCore.extraDirId("content://x/tree/primary%3ADocs")
+        assertEquals("a/b.txt", GitBackupCore.extraRelativePath("extra/$id/a/b.txt"))
+        assertNull(GitBackupCore.extraRelativePath("data/x.json"))
+        assertNull(GitBackupCore.extraRelativePath("extra/badid/a.txt"))
+        assertNull(GitBackupCore.extraRelativePath("extra/$id/"))
+    }
+
+    @Test
+    fun `sanitize relative path rejects traversal and empty segments`() {
+        assertEquals("a/b/c.txt", GitBackupCore.sanitizeRelative("a/b/c.txt"))
+        assertNull(GitBackupCore.sanitizeRelative("a/../b.txt"))
+        assertNull(GitBackupCore.sanitizeRelative("/a/b.txt"))
+        assertNull(GitBackupCore.sanitizeRelative("a//b.txt"))
+        assertNull(GitBackupCore.sanitizeRelative("a\\b.txt"))
+        assertNull(GitBackupCore.sanitizeRelative("C:secret.txt"))
+    }
 }

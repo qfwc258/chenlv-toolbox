@@ -43,6 +43,14 @@
 -dontwarn org.jspecify.annotations.**
 
 # ---------- JGit（Git 备份）----------
+# 【关键】JGit 内部大量使用反射实例化类，最典型的是 org.eclipse.jgit.internal.JGitText：
+# 它的 get() 通过 JGit NLS 机制的 Class.getDeclaredConstructor() 反射构造自身。
+# R8 混淆会把类名改成短名（如 s7.a）并移除无参构造，导致推送时抛
+# java.lang.Error: NoSuchMethodException: s7.a.<init>[] 崩溃（main 线程直接杀死 App）。
+# 因此必须整体保留 JGit 的类名与成员（含无参构造），否则 clone/pull/push 任一路径都可能崩。
+-keep class org.eclipse.jgit.** { *; }
+-keepclassmembers class org.eclipse.jgit.** { public <init>(); }
+
 # JGit 是桌面/server 端库，部分可选路径引用了 Android 不存在的 JDK 类：
 # - java.lang.management / javax.management：GC 锁与 JMX 监控，本 App 不调用；
 # - org.ietf.jgss：SPNEGO  Negotiate 认证，本 App 只用 HTTPS 用户名+令牌 Basic 认证。

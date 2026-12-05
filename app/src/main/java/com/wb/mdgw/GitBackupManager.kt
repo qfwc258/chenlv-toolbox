@@ -1,6 +1,9 @@
 package com.wb.mdgw
 
+import android.content.ContentResolver
 import android.content.Context
+import android.net.Uri
+import android.provider.DocumentsContract
 import org.eclipse.jgit.api.Git
 import org.eclipse.jgit.lib.Constants
 import org.eclipse.jgit.lib.ObjectId
@@ -12,6 +15,7 @@ import org.eclipse.jgit.transport.URIish
 import org.eclipse.jgit.transport.UsernamePasswordCredentialsProvider
 import org.eclipse.jgit.treewalk.TreeWalk
 import java.io.File
+import java.io.InputStream
 
 /**
  * Git 备份：把应用数据以标准 git 仓库形式提交并推送到远程私有仓库。
@@ -75,7 +79,7 @@ object GitBackupManager {
                     .call()
             }
 
-            val fileCount = syncWorkingTree(context, repoDir)
+            val fileCount = syncWorkingTree(context, repoDir) + syncExtraDirs(context, repoDir, config)
 
             val status = git.status().call()
             val added = status.added.size
@@ -171,7 +175,8 @@ object GitBackupManager {
             } finally {
                 walk.close()
             }
-            return count
+            // 附加目录（系统文件选择器授权）单独恢复，写回用户选中的目录
+            return count + restoreExtraDirs(context, repoDir, GitBackupConfigStore.load(context))
         } finally {
             repo.close()
         }
@@ -230,5 +235,155 @@ object GitBackupManager {
             }
         }
         return count
+    }
+
+    // ==================== 附加目录（SAF 持久授权） ====================
+
+    private val extraProjection = arrayOf(
+        DocumentsContract.Document.COLUMN_DOCUMENT_ID,
+        DocumentsContract.Document.COLUMN_DISPLAY_NAME,
+        DocumentsContract.Document.COLUMN_MIME_TYPE,
+        DocumentsContract.Document.COLUMN_SIZE
+    )
+
+    /** 检查 SAF tree URI 是否仍持有读/写持久授权（授权可能被用户在系统设置里撤销） */
+    private fun hasPersistedPermission(
+        resolver: ContentResolver,
+        uri: Uri,
+        write: Boolean
+    ): Boolean = resolver.persistedUriPermissions.any { p ->
+        p.uri == uri && p.isReadPermission && (!write || p.isWritePermission)
+    }
+
+    /**
+     * 把用户选中的附加目录同步到仓库 extra/<id>/ 下。
+     * 每次先清空 extra 根，保证远程删除的文件在 commit 中体现为删除。
+     */
+    private fun syncExtraDirs(
+        context: Context,
+        repoDir: File,
+        config: GitBackupConfigStore.Config
+    ): Int {
+        val extraRoot = File(repoDir, GitBackupCore.EXTRA_DIR)
+        extraRoot.deleteRecursively()
+        val resolver = context.contentResolver
+        var count = 0
+        config.extraDirs.forEach { dir ->
+            val treeUri = runCatching { Uri.parse(dir.uri) }.getOrNull() ?: return@forEach
+            if (!hasPersistedPermission(resolver, treeUri, write = false)) return@forEach
+            val targetDir = File(extraRoot, GitBackupCore.extraDirId(dir.uri))
+            val rootDocId = runCatching { DocumentsContract.getTreeDocumentId(treeUri) }.getOrNull()
+                ?: return@forEach
+            walkTree(resolver, treeUri, rootDocId, "") { rel, input ->
+                val safeRel = GitBackupCore.sanitizeRelative(rel) ?: return@walkTree
+                val dest = File(targetDir, safeRel)
+                dest.parentFile?.mkdirs()
+                input.use { src -> dest.outputStream().use { out -> src.copyTo(out) } }
+                count++
+            }
+        }
+        return count
+    }
+
+    /** 递归遍历 SAF 目录树；目录按 MIME_TYPE_DIR 判定，超过大小上限的文件跳过 */
+    private fun walkTree(
+        resolver: ContentResolver,
+        treeUri: Uri,
+        parentDocId: String,
+        rel: String,
+        onFile: (String, InputStream) -> Unit
+    ) {
+        val childrenUri = DocumentsContract.buildChildDocumentsUriUsingTree(treeUri, parentDocId)
+        resolver.query(childrenUri, extraProjection, null, null, null)?.use { c ->
+            val idxId = c.getColumnIndex(DocumentsContract.Document.COLUMN_DOCUMENT_ID)
+            val idxName = c.getColumnIndex(DocumentsContract.Document.COLUMN_DISPLAY_NAME)
+            val idxMime = c.getColumnIndex(DocumentsContract.Document.COLUMN_MIME_TYPE)
+            val idxSize = c.getColumnIndex(DocumentsContract.Document.COLUMN_SIZE)
+            if (idxId < 0 || idxName < 0 || idxMime < 0) return
+            while (c.moveToNext()) {
+                val docId = c.getString(idxId) ?: continue
+                val name = c.getString(idxName) ?: continue
+                val mime = c.getString(idxMime) ?: continue
+                val childRel = if (rel.isEmpty()) name else "$rel/$name"
+                if (mime == DocumentsContract.Document.MIME_TYPE_DIR) {
+                    walkTree(resolver, treeUri, docId, childRel, onFile)
+                } else {
+                    if (idxSize >= 0 && c.getLong(idxSize) > GitBackupCore.MAX_EXTRA_FILE_BYTES) continue
+                    val docUri = DocumentsContract.buildDocumentUriUsingTree(treeUri, docId)
+                    runCatching { resolver.openInputStream(docUri) }.getOrNull()?.use { onFile(childRel, it) }
+                }
+            }
+        }
+    }
+
+    /** 从仓库 extra/<id>/ 恢复文件到用户选中的 SAF 目录（需写权限） */
+    private fun restoreExtraDirs(
+        context: Context,
+        repoDir: File,
+        config: GitBackupConfigStore.Config
+    ): Int {
+        val extraRoot = File(repoDir, GitBackupCore.EXTRA_DIR)
+        if (!extraRoot.exists()) return 0
+        val resolver = context.contentResolver
+        var count = 0
+        config.extraDirs.forEach { dir ->
+            val treeUri = runCatching { Uri.parse(dir.uri) }.getOrNull() ?: return@forEach
+            if (!hasPersistedPermission(resolver, treeUri, write = true)) return@forEach
+            val srcDir = File(extraRoot, GitBackupCore.extraDirId(dir.uri))
+            if (!srcDir.exists()) return@forEach
+            val rootDocId = runCatching { DocumentsContract.getTreeDocumentId(treeUri) }.getOrNull()
+                ?: return@forEach
+            srcDir.walkTopDown().filter { it.isFile }.forEach { f ->
+                val rel = f.relativeTo(srcDir).path.replace('\\', '/')
+                if (GitBackupCore.sanitizeRelative(rel) == null) return@forEach
+                val parts = rel.split('/')
+                var parentDocId = rootDocId
+                for (seg in parts.dropLast(1)) {
+                    parentDocId = runCatching {
+                        ensureDoc(resolver, treeUri, parentDocId, seg, directory = true)
+                    }.getOrNull() ?: return@forEach
+                }
+                val docId = runCatching {
+                    ensureDoc(resolver, treeUri, parentDocId, parts.last(), directory = false)
+                }.getOrNull() ?: return@forEach
+                val docUri = DocumentsContract.buildDocumentUriUsingTree(treeUri, docId)
+                runCatching { resolver.openOutputStream(docUri) }.getOrNull()?.use { out ->
+                    f.inputStream().use { it.copyTo(out) }
+                    count++
+                }
+            }
+        }
+        return count
+    }
+
+    /** 在 SAF 目录中查找同名文档，不存在则创建；返回 documentId */
+    private fun ensureDoc(
+        resolver: ContentResolver,
+        treeUri: Uri,
+        parentDocId: String,
+        name: String,
+        directory: Boolean
+    ): String? {
+        val childrenUri = DocumentsContract.buildChildDocumentsUriUsingTree(treeUri, parentDocId)
+        resolver.query(
+            childrenUri,
+            arrayOf(
+                DocumentsContract.Document.COLUMN_DOCUMENT_ID,
+                DocumentsContract.Document.COLUMN_DISPLAY_NAME
+            ),
+            null, null, null
+        )?.use { c ->
+            val idxId = c.getColumnIndex(DocumentsContract.Document.COLUMN_DOCUMENT_ID)
+            val idxName = c.getColumnIndex(DocumentsContract.Document.COLUMN_DISPLAY_NAME)
+            while (c.moveToNext()) {
+                if (idxId >= 0 && idxName >= 0 && c.getString(idxName) == name) {
+                    return c.getString(idxId)
+                }
+            }
+        }
+        val mime = if (directory) DocumentsContract.Document.MIME_TYPE_DIR else "application/octet-stream"
+        val parentUri = DocumentsContract.buildDocumentUriUsingTree(treeUri, parentDocId)
+        return DocumentsContract.createDocument(resolver, parentUri, mime, name)
+            ?.let { DocumentsContract.getDocumentId(it) }
     }
 }

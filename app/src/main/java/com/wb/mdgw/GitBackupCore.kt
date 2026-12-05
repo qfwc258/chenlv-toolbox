@@ -1,5 +1,7 @@
 package com.wb.mdgw
 
+import kotlinx.serialization.Serializable
+import java.security.MessageDigest
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -14,9 +16,34 @@ object GitBackupCore {
 
     const val DATA_DIR = "data"
     const val PREFS_DIR = "prefs"
+    /** 附加目录在仓库中的存放根目录 */
+    const val EXTRA_DIR = "extra"
+
+    /** 单个附加文件上限（10MB），防止误选超大目录把仓库撑爆 */
+    const val MAX_EXTRA_FILE_BYTES = 10L * 1024 * 1024
+
+    /** 附加目录在仓库中只用 8 位十六进制 id 作路径，不泄露原始 URI / 路径 */
+    private val EXTRA_ID_REGEX = Regex("[0-9a-f]{8}")
+
+    /** 用户通过系统文件选择器添加的附加备份目录（URI 持久化授权） */
+    @Serializable
+    data class ExtraDir(
+        val id: String,
+        val uri: String,
+        val name: String
+    )
 
     /** 仓库快照路径：data 目录下的 .json 与 prefs 目录下的 .xml */
     data class SnapshotEntry(val path: String, val bytes: ByteArray)
+
+    /**
+     * 由 SAF tree URI 生成稳定目录 id：同一目录每次得到相同 id，
+     * 且不含原始路径信息，避免把用户目录结构写进 git 仓库。
+     */
+    fun extraDirId(uri: String): String {
+        val digest = MessageDigest.getInstance("SHA-256").digest(uri.toByteArray(Charsets.UTF_8))
+        return digest.take(4).joinToString("") { "%02x".format(it) }
+    }
 
     /** 允许的快照路径，防止把无关文件写进仓库 */
     fun isAllowedPath(path: String): Boolean {
@@ -28,8 +55,34 @@ object GitBackupCore {
                 parts[1].endsWith(".json") && parts[1].length > 5
             parts.size == 2 && parts[0] == PREFS_DIR ->
                 parts[1].endsWith(".xml") && parts[1].length > 4
+            // extra/<8位id>/<相对路径...>：层级不限，文件名不得为空
+            parts.size >= 3 && parts[0] == EXTRA_DIR ->
+                parts[1].matches(EXTRA_ID_REGEX) && parts.drop(2).all { it.isNotBlank() && it != "." }
             else -> false
         }
+    }
+
+    /** 从仓库路径中取出 extra/<id>/ 之后的相对路径；非附加路径返回 null */
+    fun extraRelativePath(path: String): String? {
+        val p = path.replace('\\', '/')
+        val prefix = "$EXTRA_DIR/"
+        if (!p.startsWith(prefix)) return null
+        val rest = p.removePrefix(prefix)
+        val id = rest.substringBefore("/")
+        if (!id.matches(EXTRA_ID_REGEX)) return null
+        return rest.substringAfter("/", "").takeIf { it.isNotBlank() }
+    }
+
+    /**
+     * 净化 SAF 返回的相对路径：拒绝空段、点目录、反斜杠与冒号，
+     * 避免恶意文件名借助 .. 或绝对路径写出仓库目录。
+     */
+    fun sanitizeRelative(rel: String): String? {
+        // SAF 文件名中的反斜杠是合法字符，不能当路径分隔符，否则写回时会错位
+        if (rel.contains('\\')) return null
+        val parts = rel.split('/')
+        if (parts.any { it.isBlank() || it == "." || it == ".." || it.contains(':') }) return null
+        return parts.joinToString("/")
     }
 
     /** 仓库地址必须是 http(s)，且含域名与路径 */

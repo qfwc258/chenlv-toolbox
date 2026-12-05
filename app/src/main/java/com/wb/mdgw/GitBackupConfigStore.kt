@@ -1,6 +1,8 @@
 package com.wb.mdgw
 
 import android.content.Context
+import kotlinx.serialization.encodeToString
+import kotlinx.serialization.json.Json
 
 /**
  * Git 备份配置（SharedPreferences）。
@@ -18,6 +20,9 @@ object GitBackupConfigStore {
     private const val KEY_BRANCH = "branch"
     private const val KEY_AUTHOR = "author_name"
     private const val KEY_EMAIL = "author_email"
+    private const val KEY_EXTRA_DIRS = "extra_dirs"
+
+    private val json = Json { ignoreUnknownKeys = true }
 
     data class Config(
         val repoUrl: String = "",
@@ -25,13 +30,19 @@ object GitBackupConfigStore {
         val token: String = "",
         val branch: String = "main",
         val authorName: String = "陈律工具箱",
-        val authorEmail: String = "backup@chenlv.local"
+        val authorEmail: String = "backup@chenlv.local",
+        /** 通过系统文件选择器添加、已获持久授权的附加备份目录 */
+        val extraDirs: List<GitBackupCore.ExtraDir> = emptyList()
     ) {
         val ready: Boolean get() = GitBackupCore.isValidRepoUrl(repoUrl) && token.isNotBlank()
     }
 
     private fun sp(context: Context) =
         context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+
+    private fun decodeExtraDirs(raw: String?): List<GitBackupCore.ExtraDir> =
+        if (raw.isNullOrBlank()) emptyList()
+        else runCatching { json.decodeFromString<List<GitBackupCore.ExtraDir>>(raw) }.getOrDefault(emptyList())
 
     fun load(context: Context): Config = sp(context).run {
         Config(
@@ -40,7 +51,8 @@ object GitBackupConfigStore {
             token = getString(KEY_TOKEN, "").orEmpty(),
             branch = getString(KEY_BRANCH, "main").orEmpty().ifBlank { "main" },
             authorName = getString(KEY_AUTHOR, "陈律工具箱").orEmpty().ifBlank { "陈律工具箱" },
-            authorEmail = getString(KEY_EMAIL, "backup@chenlv.local").orEmpty().ifBlank { "backup@chenlv.local" }
+            authorEmail = getString(KEY_EMAIL, "backup@chenlv.local").orEmpty().ifBlank { "backup@chenlv.local" },
+            extraDirs = decodeExtraDirs(getString(KEY_EXTRA_DIRS, null))
         )
     }
 
@@ -52,6 +64,7 @@ object GitBackupConfigStore {
             putString(KEY_BRANCH, config.branch.trim().ifBlank { "main" })
             putString(KEY_AUTHOR, config.authorName.trim())
             putString(KEY_EMAIL, config.authorEmail.trim())
+            putString(KEY_EXTRA_DIRS, json.encodeToString(config.extraDirs))
             apply()
         }
     }

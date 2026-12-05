@@ -1,6 +1,11 @@
 package com.wb.mdgw
 
+import android.content.Intent
+import android.net.Uri
+import android.provider.DocumentsContract
 import android.widget.Toast
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
@@ -11,6 +16,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.ArrowBack
 import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.Folder
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -60,6 +66,27 @@ fun GitBackupScreen(onBack: () -> Unit) {
         GitBackupConfigStore.save(context, config)
     }
 
+    // 系统文件选择器：添加附加目录并申请持久读写授权（重启后仍有效）
+    val addDirLauncher = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri ->
+        if (uri == null) return@rememberLauncherForActivityResult
+        val flags = Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION
+        val granted = runCatching {
+            context.contentResolver.takePersistableUriPermission(uri, flags)
+        }.isSuccess
+        if (!granted) {
+            status = "无法获取该目录的持久访问权限，请重试"
+            return@rememberLauncherForActivityResult
+        }
+        val id = GitBackupCore.extraDirId(uri.toString())
+        if (config.extraDirs.any { it.id == id }) {
+            status = "该目录已添加"
+        } else {
+            val name = treeDisplayName(uri)
+            update { c -> c.copy(extraDirs = c.extraDirs + GitBackupCore.ExtraDir(id, uri.toString(), name)) }
+            status = "已添加目录：$name"
+        }
+    }
+
     Scaffold(
         topBar = {
             TopAppBar(
@@ -87,7 +114,7 @@ fun GitBackupScreen(onBack: () -> Unit) {
                 )
             ) {
                 Text(
-                    "此功能会把便签、日程、档案、草稿与设置上传到你配置的远程仓库。请使用私有仓库并妥善保管访问令牌；数据一旦推送，无法在本 App 内撤回。",
+                    "此功能会把便签、日程、档案、草稿、设置以及你选择的附加目录上传到你配置的远程仓库。请使用私有仓库并妥善保管访问令牌；数据一旦推送，无法在本 App 内撤回。",
                     fontSize = 12.sp,
                     color = MaterialTheme.colorScheme.onErrorContainer,
                     modifier = Modifier.padding(12.dp)
@@ -123,6 +150,57 @@ fun GitBackupScreen(onBack: () -> Unit) {
                 update { c -> c.copy(authorEmail = it) }
             }
 
+            // 附加目录：把用户指定的外部目录一并推送到仓库 extra/ 下
+            Divider()
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text("附加目录", fontSize = 14.sp, fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold)
+                Spacer(Modifier.weight(1f))
+                TextButton(onClick = { addDirLauncher.launch(null) }) { Text("添加目录", fontSize = 12.sp) }
+            }
+            Text(
+                "选择后会把该目录的文件一并推送到仓库 extra/ 下（单文件上限 10MB）；回退时会写回原目录。授权可能被系统在设置里撤销，届时会跳过该目录。",
+                fontSize = 11.sp,
+                color = Color(0xFF999999)
+            )
+            if (config.extraDirs.isEmpty()) {
+                Text("未添加，仅备份应用数据与设置", fontSize = 12.sp, color = Color(0xFF999999))
+            } else {
+                config.extraDirs.forEach { dir ->
+                    Card(Modifier.fillMaxWidth()) {
+                        Row(
+                            Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Icon(
+                                Icons.Default.Folder, contentDescription = null,
+                                tint = BrandTokens.BrandRed,
+                                modifier = Modifier.size(18.dp)
+                            )
+                            Spacer(Modifier.width(8.dp))
+                            Column(Modifier.weight(1f)) {
+                                Text(dir.name, fontSize = 13.sp)
+                                Text("仓库标识 ${dir.id}", fontSize = 10.sp, color = Color(0xFF999999))
+                            }
+                            IconButton(onClick = {
+                                val uri = runCatching { Uri.parse(dir.uri) }.getOrNull()
+                                if (uri != null) {
+                                    runCatching {
+                                        context.contentResolver.releasePersistableUriPermission(
+                                            uri,
+                                            Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION
+                                        )
+                                    }
+                                }
+                                update { c -> c.copy(extraDirs = c.extraDirs.filter { it.id != dir.id }) }
+                                status = "已移除目录：${dir.name}"
+                            }) {
+                                Icon(Icons.Default.Delete, contentDescription = "移除目录", tint = BrandTokens.BrandRed)
+                            }
+                        }
+                    }
+                }
+            }
+
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Button(
                     onClick = {
@@ -133,8 +211,15 @@ fun GitBackupScreen(onBack: () -> Unit) {
                         busy = true
                         status = "正在提交并推送…"
                         scope.launch {
+                            // 兜底捕获 Throwable：JGit 内部可能抛 Error（如反射失败），
+                            // 不能让后台线程的异常把整个 App 杀掉。
                             val outcome = withContext(Dispatchers.IO) {
-                                GitBackupManager.backup(context, config)
+                                runCatching { GitBackupManager.backup(context, config) }.getOrElse { e ->
+                                    GitBackupManager.BackupOutcome(
+                                        ok = false,
+                                        message = "备份失败：${GitBackupCore.redact(e.message ?: e.javaClass.simpleName, config.token)}"
+                                    )
+                                }
                             }
                             status = outcome.message
                             busy = false
@@ -195,7 +280,7 @@ fun GitBackupScreen(onBack: () -> Unit) {
             }
 
             Text(
-                "回退只恢复该版本包含的数据文件，不会删除之后新增的文件；恢复后需重启 App 才能生效。",
+                "回退会恢复该版本包含的数据文件与附加目录，不会删除之后新增的文件；应用数据恢复后需重启 App 才能生效。",
                 fontSize = 11.sp,
                 color = Color(0xFF999999)
             )
@@ -250,3 +335,10 @@ private fun Field(
 
 private fun formatTime(ms: Long): String =
     SimpleDateFormat("yyyy-MM-dd HH:mm", Locale.CHINA).format(Date(ms))
+
+/** 从 SAF tree URI 中取出可读的目录名（如 primary:Documents → Documents） */
+private fun treeDisplayName(uri: Uri): String {
+    val docId = runCatching { DocumentsContract.getTreeDocumentId(uri) }.getOrNull()
+        ?: return "附加目录"
+    return docId.substringAfter(':', docId).ifBlank { "附加目录" }
+}
