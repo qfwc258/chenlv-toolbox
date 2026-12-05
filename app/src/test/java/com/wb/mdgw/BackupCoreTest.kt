@@ -37,6 +37,23 @@ class BackupCoreTest {
     }
 
     @Test
+    fun `令牌配置不进备份也不被恢复`() {
+        assertFalse(BackupCore.isExportablePref(BackupCore.EXCLUDED_PREF))
+        assertTrue(BackupCore.isExportablePref("gov_doc_settings.xml"))
+        assertFalse(BackupCore.isAllowed("prefs/${BackupCore.EXCLUDED_PREF}"))
+
+        val entries = listOf(
+            BackupCore.Entry(BackupCore.MANIFEST, """{"version":1}""".toByteArray()),
+            BackupCore.Entry("prefs/settings.xml", "<map/>".toByteArray()),
+            BackupCore.Entry("prefs/${BackupCore.EXCLUDED_PREF}", "token".toByteArray())
+        )
+        val out = BackupCore.unpack(BackupCore.pack(entries))
+        assertEquals(2, out.size)
+        assertTrue(out.any { it.path == "prefs/settings.xml" })
+        assertFalse(out.any { it.path.contains("git_backup") })
+    }
+
+    @Test
     fun `解包丢弃越界路径`() {
         val bos = ByteArrayOutputStream()
         ZipOutputStream(bos).use { zos ->

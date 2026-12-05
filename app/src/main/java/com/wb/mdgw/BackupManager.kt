@@ -24,9 +24,10 @@ object BackupManager {
                 runCatching { entries += BackupCore.Entry("data/${f.name}", f.readBytes()) }
             }
         }
-        val prefsDir = File(context.filesDir, "shared_prefs")
+        // 标准 SharedPreferences 位于 filesDir 的上一级，不是 filesDir/shared_prefs
+        val prefsDir = File(context.filesDir.parentFile, "shared_prefs")
         prefsDir.listFiles()?.forEach { f ->
-            if (f.isFile && f.name.endsWith(".xml")) {
+            if (f.isFile && BackupCore.isExportablePref(f.name)) {
                 runCatching { entries += BackupCore.Entry("prefs/${f.name}", f.readBytes()) }
             }
         }
@@ -59,7 +60,7 @@ object BackupManager {
                         count++
                     }
                     e.path.startsWith("prefs/") -> {
-                        val dir = File(context.filesDir, "shared_prefs")
+                        val dir = File(context.filesDir.parentFile, "shared_prefs")
                         if (!dir.exists()) dir.mkdirs()
                         File(dir, e.path.removePrefix("prefs/")).writeBytes(e.bytes)
                         count++

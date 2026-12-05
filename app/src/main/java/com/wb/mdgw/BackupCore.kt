@@ -18,6 +18,13 @@ object BackupCore {
 
     const val MANIFEST = "manifest.json"
 
+    /** Git 备份的访问令牌配置：绝不能进 zip，恢复时也必须丢弃 */
+    const val EXCLUDED_PREF = "git_backup_config.xml"
+
+    /** 是否允许作为设置项导出/恢复（排除含令牌的配置） */
+    fun isExportablePref(name: String): Boolean =
+        name.endsWith(".xml") && name.length > 4 && name != EXCLUDED_PREF
+
     data class Entry(val path: String, val bytes: ByteArray)
 
     fun isAllowed(path: String): Boolean {
@@ -27,7 +34,7 @@ object BackupCore {
         val parts = p.split('/')
         return when {
             parts.size == 2 && parts[0] == "data" -> parts[1].endsWith(".json") && parts[1].length > 5
-            parts.size == 2 && parts[0] == "prefs" -> parts[1].endsWith(".xml") && parts[1].length > 4
+            parts.size == 2 && parts[0] == "prefs" -> isExportablePref(parts[1])
             else -> false
         }
     }
