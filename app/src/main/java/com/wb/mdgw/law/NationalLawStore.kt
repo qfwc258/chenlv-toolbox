@@ -9,14 +9,18 @@ import java.util.zip.GZIPInputStream
 /**
  * 全国法规离线库加载与索引。
  *
- * assets/law/national-laws.json.gz 由 china-law-mcp 的 laws.db 导出，
+ * assets/law/national-laws.json.gzip 由 china-law-mcp 的 laws.db 导出，
  * 运行时解压并构建「法名 → 法律」「法律+条号 → 条文」索引，
  * 供精确核验与全文检索使用。纯 JVM 逻辑在 [NationalLawEngine]。
+ *
+ * 注意：扩展名必须是 .gzip 而非 .gz —— AGP 打包时会自动把 assets 内的 .gz 解压
+ * 成同名 .json（11MB 未压缩），导致 APK 体积膨胀 8MB+。改成 .gzip 后 AGP 不再
+ * 自动解压，运行时由 [readRaw] 用 GZIPInputStream 解压，体积与加载逻辑都正确。
  */
 object NationalLawStore {
 
-    private const val ASSET_GZ = "law/national-laws.json.gz"
-    // AGP 打包时会自动解压 assets 内的 .gz（变为 .json），故同时兼容未压缩文件名
+    private const val ASSET_GZ = "law/national-laws.json.gzip"
+    // 兼容旧包：AGP 自动解压 .gz 后的未压缩文件名
     private const val ASSET_JSON = "law/national-laws.json"
     private val json = Json { ignoreUnknownKeys = true; coerceInputValues = true }
 
@@ -27,13 +31,13 @@ object NationalLawStore {
 
     /** 读取 assets（测试环境资产缺失时返回 null，不抛异常） */
     fun readRaw(context: Context): String? {
-        // 优先读 .gz（源码态 / 加 noCompress 后的包）
+        // 优先读 .gzip（正确打包态：AGP 不再自动解压）
         try {
             context.assets.open(ASSET_GZ).use { input ->
                 GZIPInputStream(input).bufferedReader(Charsets.UTF_8).use { return it.readText() }
             }
-        } catch (e: Exception) { /* 继续尝试未压缩文件名 */ }
-        // 兼容 AGP 自动解压后的 .json
+        } catch (e: Exception) { /* 继续尝试旧包未压缩文件名 */ }
+        // 兼容旧包：AGP 曾把 .gz 自动解压成的 .json
         try {
             context.assets.open(ASSET_JSON).bufferedReader(Charsets.UTF_8).use { return it.readText() }
         } catch (e: Exception) { /* 两种文件名都不存在 */ }

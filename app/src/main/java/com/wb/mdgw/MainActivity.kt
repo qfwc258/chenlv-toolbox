@@ -422,9 +422,11 @@ private fun HomeScreen(onOpen: (Route) -> Unit) {
         LazyVerticalGrid(
             columns = GridCells.Fixed(3),
             modifier = Modifier.fillMaxSize().padding(pad),
-            contentPadding = PaddingValues(start = UI_SPACE_MD, end = 14.dp, top = 14.dp, bottom = 20.dp),
-            horizontalArrangement = Arrangement.spacedBy(12.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp)
+            // 紧凑化：外边距与间距收紧，一屏多显示一行；卡片自身高度在 FeatureCard 里
+            // 为长标题留足两行空间，避免省略号截断（见 FeatureCard）。
+            contentPadding = PaddingValues(start = UI_SPACE_MD, end = 10.dp, top = 10.dp, bottom = 14.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
             items(features, key = { it.route.name }) { f ->
                 if (editMode) {
@@ -538,8 +540,8 @@ private fun FeatureCard(feature: Feature, onClick: () -> Unit) {
     Card(
         modifier = Modifier
             .fillMaxWidth()
-            // 从 104dp 降到 92dp：内容（40dp 图标 + 8dp 间距 + ~18dp 标题）= 66dp，
-            // 剩余 26dp 留白比例约 30%，比原 46dp/45% 更紧凑，一屏多看一行。
+            // 紧凑但保证完整：图标 36 + 间距 6 + 标题最多两行(2×16=32) = 74dp，
+            // 92dp 高度留 18dp 缓冲，长标题（诉讼费与律师费 / AI 法律助手）可换行完整显示。
             .height(92.dp)
             .clickable(onClick = onClick),
         shape = UI_RADIUS_SM,     // 直角微圆，比 Material3 默认 12dp 略小，更稳重
@@ -573,7 +575,7 @@ private fun FeatureCard(feature: Feature, onClick: () -> Unit) {
                 // 图标：朱砂红 8% 透明圆形背景 + 朱砂红图标 = 印章意象
                 Box(
                     Modifier
-                        .size(40.dp)
+                        .size(36.dp)
                         .background(
                             color = BrandTokens.BrandSealRed,
                             shape = CircleShape
@@ -583,22 +585,24 @@ private fun FeatureCard(feature: Feature, onClick: () -> Unit) {
                     Icon(
                         feature.icon,
                         contentDescription = null,
-                        modifier = Modifier.size(20.dp),
+                        modifier = Modifier.size(19.dp),
                         tint = if (highlighted) BrandTokens.BrandRed
                             else MaterialTheme.colorScheme.primary
                     )
                 }
-                Spacer(Modifier.height(8.dp))
+                Spacer(Modifier.height(6.dp))
                 Text(
                     feature.title,
                     fontFamily = FontFamily.Serif,
-                    fontSize = 14.sp,
+                    fontSize = 13.sp,
                     fontWeight = FontWeight.SemiBold,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
+                    // 允许两行完整显示长标题；去掉省略号截断，宁可换行不让用户看不全功能名
+                    maxLines = 2,
+                    overflow = TextOverflow.Clip,
+                    lineHeight = 16.sp,
                     color = if (highlighted) BrandTokens.BrandInk
                         else MaterialTheme.colorScheme.onBackground,
-                    letterSpacing = 0.5.sp
+                    letterSpacing = 0.3.sp
                 )
             }
         }

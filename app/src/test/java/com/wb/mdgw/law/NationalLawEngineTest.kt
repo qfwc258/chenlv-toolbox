@@ -17,8 +17,8 @@ class NationalLawEngineTest {
         @JvmStatic
         @BeforeClass
         fun loadCorpus() {
-            val f = File("src/main/assets/law/national-laws.json.gz")
-            if (!f.exists()) throw IllegalStateException("缺少 national-laws.json.gz，路径：$f")
+            val f = File("src/main/assets/law/national-laws.json.gzip")
+            if (!f.exists()) throw IllegalStateException("缺少 national-laws.json.gzip，路径：$f")
             val raw = f.inputStream().use { inp ->
                 java.util.zip.GZIPInputStream(inp).bufferedReader(Charsets.UTF_8).use { it.readText() }
             }

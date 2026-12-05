@@ -77,10 +77,11 @@ android {
         }
     }
 
-    // 防止 AGP 把 assets 内的 .gz 自动解压成 .json（解压后文件名变化会导致
-    // NationalLawStore 找不到 national-laws.json.gz，全国法规库显示 0）。
+    // 法规库用 .gzip 扩展名（非 .gz）：AGP 会自动把 assets 内的 .gz 解压成同名 .json，
+    // 既把 2.4MB 压缩包膨胀成 11MB 明文、又让 NationalLawStore 读不到预期文件名。
+    // .gzip 不触发自动解压；noCompress 保证已压缩的字节不再被二次压缩。
     androidResources {
-        noCompress += "gz"
+        noCompress += "gzip"
     }
 
     buildTypes {
