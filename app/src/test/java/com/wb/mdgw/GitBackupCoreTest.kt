@@ -105,4 +105,27 @@ class GitBackupCoreTest {
         assertNull(GitBackupCore.sanitizeRelative("../evil"))
         assertEquals("", GitBackupCore.sanitizeRelative("../evil") ?: "")
     }
+
+    @Test
+    fun `extra file limit is raised to cover legal database files`() {
+        // 法律库 db / 媒体文件常超 10MB；旧上限会把它们全部静默跳过，远程只剩空目录名
+        assertEquals(100L * 1024 * 1024, GitBackupCore.MAX_EXTRA_FILE_BYTES)
+    }
+
+    @Test
+    fun `extra sync notice surfaces skipped files and stays silent when none`() {
+        val clean = GitBackupManager.ExtraSyncResult(12, 0, 0, emptyList())
+        assertEquals(0, clean.skipped)
+        assertEquals("", clean.notice())
+
+        val skipped = GitBackupManager.ExtraSyncResult(
+            files = 8, oversized = 2, unreadable = 1,
+            sample = listOf("pylaw/全国法规.db", "pylaw/照片/a.jpg")
+        )
+        assertEquals(3, skipped.skipped)
+        val notice = skipped.notice()
+        assertTrue(notice.contains("2 个超 100MB"))
+        assertTrue(notice.contains("1 个文件无法读取"))
+        assertTrue(notice.contains("pylaw/全国法规.db"))
+    }
 }

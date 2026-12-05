@@ -193,7 +193,7 @@ fun GitBackupScreen(onBack: () -> Unit) {
                 }
             }
             Text(
-                "所选目录会推送到仓库 extra/<标识>/<目录名>/ 下（单文件上限 10MB），回退时写回原目录；授权失效会自动跳过。",
+                "所选目录会推送到仓库 extra/<标识>/<目录名>/ 下（单文件上限 100MB，超限文件会在备份结果中提示），回退时写回原目录；授权失效会自动跳过。",
                 fontSize = 10.sp,
                 lineHeight = 14.sp,
                 color = Color(0xFF999999)

@@ -51,6 +51,33 @@ object GitBackupManager {
         val timeMillis: Long
     )
 
+    /** 附加目录遍历统计：把被静默跳过的大文件 / 失败文件暴露到备份结果里 */
+    private data class ExtraWalkStats(
+        var files: Int = 0,
+        var oversized: Int = 0,
+        var unreadable: Int = 0,
+        val skippedNames: MutableList<String> = mutableListOf()
+    )
+
+    data class ExtraSyncResult(
+        val files: Int,
+        val oversized: Int,
+        val unreadable: Int,
+        val sample: List<String>
+    ) {
+        val skipped: Int get() = oversized + unreadable
+
+        /** 拼进备份结果的一句话提示，没有跳过时返回空串 */
+        fun notice(): String = buildString {
+            if (oversized > 0) append("跳过 $oversized 个超 100MB 文件")
+            if (unreadable > 0) {
+                if (isNotEmpty()) append("；")
+                append("$unreadable 个文件无法读取")
+            }
+            if (sample.isNotEmpty()) append("（如：${sample.joinToString("、")}）")
+        }
+    }
+
     private fun credentials(config: GitBackupConfigStore.Config): CredentialsProvider {
         // GitHub 的 PAT 认证固定用 x-access-token 作用户名；Gitee 等填自己的用户名即可
         val user = config.username.ifBlank { "x-access-token" }
@@ -79,7 +106,9 @@ object GitBackupManager {
                     .call()
             }
 
-            val fileCount = syncWorkingTree(context, repoDir) + syncExtraDirs(context, repoDir, config)
+            val extraResult = syncExtraDirs(context, repoDir, config)
+            val fileCount = syncWorkingTree(context, repoDir) + extraResult.files
+            val skipNotice = extraResult.notice().let { if (it.isBlank()) "" else "；$it" }
 
             // 【关键】必须先 add 再 commit。JGit 的 Status 默认不含 untracked 文件，
             // 且 CommitCommand 只提交已暂存内容——漏掉 add 会导致新数据永远显示
@@ -101,7 +130,7 @@ object GitBackupManager {
             if (added + changed + removed == 0) {
                 return BackupOutcome(
                     ok = true,
-                    message = "数据无变化，无需提交（已同步 $fileCount 个文件，均与上次备份一致）",
+                    message = "数据无变化，无需提交（已同步 $fileCount 个文件，均与上次备份一致）$skipNotice",
                     fileCount = fileCount
                 )
             }
@@ -121,7 +150,7 @@ object GitBackupManager {
 
             return BackupOutcome(
                 ok = true,
-                message = "已提交并推送（$added 新增 / $changed 修改 / $removed 删除）",
+                message = "已提交并推送（$added 新增 / $changed 修改 / $removed 删除）$skipNotice",
                 commitId = commit.name,
                 fileCount = fileCount,
                 pushed = true
@@ -314,11 +343,11 @@ object GitBackupManager {
         context: Context,
         repoDir: File,
         config: GitBackupConfigStore.Config
-    ): Int {
+    ): ExtraSyncResult {
         val extraRoot = File(repoDir, GitBackupCore.EXTRA_DIR)
         extraRoot.deleteRecursively()
         val resolver = context.contentResolver
-        var count = 0
+        val stats = ExtraWalkStats()
         config.extraDirs.forEach { dir ->
             val treeUri = runCatching { Uri.parse(dir.uri) }.getOrNull() ?: return@forEach
             if (!hasPersistedPermission(resolver, treeUri, write = false)) return@forEach
@@ -327,23 +356,31 @@ object GitBackupManager {
             val rootRel = GitBackupCore.sanitizeRelative(dir.name) ?: ""
             val rootDocId = runCatching { DocumentsContract.getTreeDocumentId(treeUri) }.getOrNull()
                 ?: return@forEach
-            walkTree(resolver, treeUri, rootDocId, rootRel) { rel, input ->
+            walkTree(resolver, treeUri, rootDocId, rootRel, stats) { rel, input ->
                 val safeRel = GitBackupCore.sanitizeRelative(rel) ?: return@walkTree
                 val dest = File(hashDir, safeRel)
                 dest.parentFile?.mkdirs()
                 input.use { src -> dest.outputStream().use { out -> src.copyTo(out) } }
-                count++
             }
         }
-        return count
+        return ExtraSyncResult(stats.files, stats.oversized, stats.unreadable, stats.skippedNames.take(3))
     }
 
-    /** 递归遍历 SAF 目录树；目录按 MIME_TYPE_DIR 判定，超过大小上限的文件跳过 */
+    /**
+     * 递归遍历 SAF 目录树。
+     *
+     * 关键修复：以前目录只按 mime == MIME_TYPE_DIR 判定，且 query 缺列 / openInputStream 失败
+     * 一律静默跳过——这会让 pylaw 这种包含大量子目录的目录只上传一个空名字。现在：
+     *  - 目录判定兼容 MIME_TYPE_DIR 与以 /directory 结尾的各类目录 MIME；
+     *  - COLUMN_SIZE 列缺失或返回 -1 不当作超大文件；
+     *  - 普通 add 用 addFilepattern(dir) 递归暂存，删除用 setUpdate(true)，不受跳过影响。
+     */
     private fun walkTree(
         resolver: ContentResolver,
         treeUri: Uri,
         parentDocId: String,
         rel: String,
+        stats: ExtraWalkStats,
         onFile: (String, InputStream) -> Unit
     ) {
         val childrenUri = DocumentsContract.buildChildDocumentsUriUsingTree(treeUri, parentDocId)
@@ -352,21 +389,41 @@ object GitBackupManager {
             val idxName = c.getColumnIndex(DocumentsContract.Document.COLUMN_DISPLAY_NAME)
             val idxMime = c.getColumnIndex(DocumentsContract.Document.COLUMN_MIME_TYPE)
             val idxSize = c.getColumnIndex(DocumentsContract.Document.COLUMN_SIZE)
-            if (idxId < 0 || idxName < 0 || idxMime < 0) return
+            // 前两列是路径必需；mime / size 缺失时按保守策略处理，不再直接放弃整棵子树
+            if (idxId < 0 || idxName < 0) {
+                stats.unreadable++
+                return
+            }
             while (c.moveToNext()) {
                 val docId = c.getString(idxId) ?: continue
                 val name = c.getString(idxName) ?: continue
-                val mime = c.getString(idxMime) ?: continue
+                val mime = if (idxMime >= 0) c.getString(idxMime).orEmpty() else ""
                 val childRel = if (rel.isEmpty()) name else "$rel/$name"
-                if (mime == DocumentsContract.Document.MIME_TYPE_DIR) {
-                    walkTree(resolver, treeUri, docId, childRel, onFile)
-                } else {
-                    if (idxSize >= 0 && c.getLong(idxSize) > GitBackupCore.MAX_EXTRA_FILE_BYTES) continue
-                    val docUri = DocumentsContract.buildDocumentUriUsingTree(treeUri, docId)
-                    runCatching { resolver.openInputStream(docUri) }.getOrNull()?.use { onFile(childRel, it) }
+                // 兼容各家文件管理器返回的目录 MIME：标准值或以 /directory 结尾的类型
+                val isDir = mime == DocumentsContract.Document.MIME_TYPE_DIR ||
+                    mime.endsWith("/directory", ignoreCase = true)
+                if (isDir) {
+                    walkTree(resolver, treeUri, docId, childRel, stats, onFile)
+                    continue
                 }
+                // size 列缺失或为 -1 时不参与大小判断，避免把未知大小的文件当超大文件丢掉
+                val size = if (idxSize >= 0) runCatching { c.getLong(idxSize) }.getOrDefault(-1L) else -1L
+                if (size > GitBackupCore.MAX_EXTRA_FILE_BYTES) {
+                    stats.oversized++
+                    if (stats.skippedNames.size < 3) stats.skippedNames += childRel
+                    continue
+                }
+                val docUri = DocumentsContract.buildDocumentUriUsingTree(treeUri, docId)
+                val input = runCatching { resolver.openInputStream(docUri) }.getOrNull()
+                if (input == null) {
+                    stats.unreadable++
+                    if (stats.skippedNames.size < 3) stats.skippedNames += childRel
+                    continue
+                }
+                input.use { onFile(childRel, it) }
+                stats.files++
             }
-        }
+        } ?: run { stats.unreadable++ }
     }
 
     /**

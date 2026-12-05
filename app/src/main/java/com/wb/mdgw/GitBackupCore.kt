@@ -19,8 +19,12 @@ object GitBackupCore {
     /** 附加目录在仓库中的存放根目录 */
     const val EXTRA_DIR = "extra"
 
-    /** 单个附加文件上限（10MB），防止误选超大目录把仓库撑爆 */
-    const val MAX_EXTRA_FILE_BYTES = 10L * 1024 * 1024
+    /**
+     * 单个附加文件上限。法律库 / 媒体目录里的单文件常超 10MB（旧值会把它们全部静默跳过，
+     * 导致远程仓库只留下一个空目录名）。提到 100MB 覆盖绝大多数合理场景；
+     * 超限的个别文件仍会被跳过并在备份结果里明确提示，避免误选超大目录把仓库撑爆。
+     */
+    const val MAX_EXTRA_FILE_BYTES = 100L * 1024 * 1024
 
     /** 附加目录在仓库中只用 8 位十六进制 id 作路径，不泄露原始 URI / 路径 */
     private val EXTRA_ID_REGEX = Regex("[0-9a-f]{8}")
