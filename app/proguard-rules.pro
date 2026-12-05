@@ -41,3 +41,14 @@
 
 # jspecify 空值注解（jsoup 依赖）：仅为编译期元数据，运行时无需类。
 -dontwarn org.jspecify.annotations.**
+
+# ---------- JGit（Git 备份）----------
+# JGit 是桌面/server 端库，部分可选路径引用了 Android 不存在的 JDK 类：
+# - java.lang.management / javax.management：GC 锁与 JMX 监控，本 App 不调用；
+# - org.ietf.jgss：SPNEGO  Negotiate 认证，本 App 只用 HTTPS 用户名+令牌 Basic 认证。
+# 这些类仅在未被调用的分支上被引用，忽略缺失警告即可，不影响 clone/commit/push。
+-dontwarn java.lang.management.**
+-dontwarn javax.management.**
+-dontwarn org.ietf.jgss.**
+# slf4j-api 的绑定器：Android 无实现，LoggerFactory 会降级到 NOP logger，不影响 git 操作。
+-dontwarn org.slf4j.impl.**
