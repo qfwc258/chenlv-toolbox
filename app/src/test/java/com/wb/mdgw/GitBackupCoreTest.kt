@@ -128,4 +128,17 @@ class GitBackupCoreTest {
         assertTrue(notice.contains("1 个文件无法读取"))
         assertTrue(notice.contains("pylaw/全国法规.db"))
     }
+
+    @Test
+    fun `extra sync result carries per-directory diagnostic reports`() {
+        // 远程打不开目录时，诊断报告能直接告诉用户每个目录扫到了什么
+        val result = GitBackupManager.ExtraSyncResult(
+            files = 42, oversized = 0, unreadable = 0,
+            sample = emptyList(),
+            dirReports = listOf("pylaw：扫描 6 个子目录 / 42 个文件", "空目录A：扫描 0 个子目录 / 0 个文件")
+        )
+        assertEquals(2, result.dirReports.size)
+        assertTrue(result.dirReports[0].contains("42 个文件"))
+        assertTrue(result.dirReports[1].contains("0 个文件"))
+    }
 }

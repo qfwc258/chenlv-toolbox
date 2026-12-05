@@ -4,6 +4,7 @@ import android.content.ContentResolver
 import android.content.Context
 import android.net.Uri
 import android.provider.DocumentsContract
+import androidx.documentfile.provider.DocumentFile
 import org.eclipse.jgit.api.Git
 import org.eclipse.jgit.lib.Constants
 import org.eclipse.jgit.lib.ObjectId
@@ -26,6 +27,9 @@ import java.io.InputStream
  * 所有网络操作都必须由调用方放到后台线程执行（UI 侧用 Dispatchers.IO）。
  */
 object GitBackupManager {
+
+    /** 附加目录诊断文件名（放在 extra/ 根，随备份一并推送，便于远程排查） */
+    private const val DIAGNOSTIC_FILE = "_diagnostic.txt"
 
     /** 本地仓库位置（应用私有目录，不会进入 zip 备份范围） */
     fun localRepoDir(context: Context): File = File(context.filesDir, "git_backup/repo")
@@ -54,16 +58,23 @@ object GitBackupManager {
     /** 附加目录遍历统计：把被静默跳过的大文件 / 失败文件暴露到备份结果里 */
     private data class ExtraWalkStats(
         var files: Int = 0,
+        var dirs: Int = 0,
         var oversized: Int = 0,
         var unreadable: Int = 0,
         val skippedNames: MutableList<String> = mutableListOf()
     )
 
+    /**
+     * 附加目录同步结果。
+     * [dirReports] 是每个目录的可读诊断（目录名 / 扫描到几层 / 文件数 / 跳过数），
+     * 会一并写进仓库 extra/_diagnostic.txt 与备份结果，远程打不开时能直接看到根因。
+     */
     data class ExtraSyncResult(
         val files: Int,
         val oversized: Int,
         val unreadable: Int,
-        val sample: List<String>
+        val sample: List<String>,
+        val dirReports: List<String> = emptyList()
     ) {
         val skipped: Int get() = oversized + unreadable
 
@@ -316,13 +327,6 @@ object GitBackupManager {
 
     // ==================== 附加目录（SAF 持久授权） ====================
 
-    private val extraProjection = arrayOf(
-        DocumentsContract.Document.COLUMN_DOCUMENT_ID,
-        DocumentsContract.Document.COLUMN_DISPLAY_NAME,
-        DocumentsContract.Document.COLUMN_MIME_TYPE,
-        DocumentsContract.Document.COLUMN_SIZE
-    )
-
     /** 检查 SAF tree URI 是否仍持有读/写持久授权（授权可能被用户在系统设置里撤销） */
     private fun hasPersistedPermission(
         resolver: ContentResolver,
@@ -348,82 +352,107 @@ object GitBackupManager {
         extraRoot.deleteRecursively()
         val resolver = context.contentResolver
         val stats = ExtraWalkStats()
+        val reports = mutableListOf<String>()
+
         config.extraDirs.forEach { dir ->
-            val treeUri = runCatching { Uri.parse(dir.uri) }.getOrNull() ?: return@forEach
-            if (!hasPersistedPermission(resolver, treeUri, write = false)) return@forEach
+            val treeUri = runCatching { Uri.parse(dir.uri) }.getOrNull()
+            if (treeUri == null) {
+                reports += "${dir.name}：URI 解析失败，已跳过"
+                return@forEach
+            }
+            if (!hasPersistedPermission(resolver, treeUri, write = false)) {
+                reports += "${dir.name}：持久授权已失效，请重新添加目录"
+                return@forEach
+            }
+            // 用 DocumentFile 官方 API 打开 tree 根，避免手写 SAF 遍历在
+            // documentId / 子项枚举上的各种兼容问题（pylaw 反复上传成空目录的根因）
+            val root = DocumentFile.fromTreeUri(context, treeUri)
+            if (root == null || !root.isDirectory) {
+                reports += "${dir.name}：无法打开目录（DocumentFile.fromTreeUri 返回 null）"
+                return@forEach
+            }
             val hashDir = File(extraRoot, GitBackupCore.extraDirId(dir.uri))
             // 目录名拼进相对路径前缀：extra/<hash>/pylaw/<原相对路径...>
-            val rootRel = GitBackupCore.sanitizeRelative(dir.name) ?: ""
-            val rootDocId = runCatching { DocumentsContract.getTreeDocumentId(treeUri) }.getOrNull()
-                ?: return@forEach
-            walkTree(resolver, treeUri, rootDocId, rootRel, stats) { rel, input ->
-                val safeRel = GitBackupCore.sanitizeRelative(rel) ?: return@walkTree
+            val rootRel = GitBackupCore.sanitizeRelative(dir.name) ?: "附加目录"
+            val before = stats.files
+            val beforeDirs = stats.dirs
+
+            walkDocumentTree(context, root, rootRel, stats) { rel, input ->
+                val safeRel = GitBackupCore.sanitizeRelative(rel) ?: return@walkDocumentTree
                 val dest = File(hashDir, safeRel)
                 dest.parentFile?.mkdirs()
                 input.use { src -> dest.outputStream().use { out -> src.copyTo(out) } }
             }
+            reports += "${dir.name}：扫描 ${stats.dirs - beforeDirs} 个子目录 / ${stats.files - before} 个文件" +
+                if (stats.skippedNames.isNotEmpty()) "；跳过 ${stats.oversized + stats.unreadable} 个" else ""
         }
-        return ExtraSyncResult(stats.files, stats.oversized, stats.unreadable, stats.skippedNames.take(3))
+
+        // 诊断报告写入仓库，远程打不开目录时能直接看到每个目录扫到了什么
+        if (reports.isNotEmpty()) {
+            val diag = File(extraRoot, DIAGNOSTIC_FILE)
+            diag.writeText(
+                buildString {
+                    appendLine("附加目录备份诊断（每次备份自动覆盖）")
+                    appendLine("生成时间：${GitBackupCore.stampOf(System.currentTimeMillis())}")
+                    appendLine("说明：若某目录显示 0 个文件，通常是 SAF 授权失效或目录本身为空。")
+                    appendLine()
+                    reports.forEach { appendLine("- $it") }
+                    if (stats.skippedNames.isNotEmpty()) {
+                        appendLine()
+                        appendLine("跳过的文件（最多 3 个示例）：")
+                        stats.skippedNames.forEach { appendLine("  · $it") }
+                    }
+                },
+                Charsets.UTF_8
+            )
+        }
+        return ExtraSyncResult(stats.files, stats.oversized, stats.unreadable, stats.skippedNames.take(3), reports)
     }
 
     /**
-     * 递归遍历 SAF 目录树。
+     * 递归遍历 SAF 目录树（基于 androidx.documentfile.DocumentFile）。
      *
-     * 关键修复：以前目录只按 mime == MIME_TYPE_DIR 判定，且 query 缺列 / openInputStream 失败
-     * 一律静默跳过——这会让 pylaw 这种包含大量子目录的目录只上传一个空名字。现在：
-     *  - 目录判定兼容 MIME_TYPE_DIR 与以 /directory 结尾的各类目录 MIME；
-     *  - COLUMN_SIZE 列缺失或返回 -1 不当作超大文件；
-     *  - 普通 add 用 addFilepattern(dir) 递归暂存，删除用 setUpdate(true)，不受跳过影响。
+     * 为什么弃用手写 ContentResolver.query + buildChildDocumentsUriUsingTree：
+     * 那套写法对 documentId 的拼接要求极为苛刻，某些手机 / 文件管理器下 query 直接返回空
+     * 或子项 docId 无法再次用于 buildChildDocumentsUriUsingTree，结果就是只上传一个空目录名
+     * （pylaw 反复出现的问题）。DocumentFile.listFiles() 由 AndroidX 维护，内部处理了这些兼容细节。
      */
-    private fun walkTree(
-        resolver: ContentResolver,
-        treeUri: Uri,
-        parentDocId: String,
+    private fun walkDocumentTree(
+        context: Context,
+        dir: DocumentFile,
         rel: String,
         stats: ExtraWalkStats,
         onFile: (String, InputStream) -> Unit
     ) {
-        val childrenUri = DocumentsContract.buildChildDocumentsUriUsingTree(treeUri, parentDocId)
-        resolver.query(childrenUri, extraProjection, null, null, null)?.use { c ->
-            val idxId = c.getColumnIndex(DocumentsContract.Document.COLUMN_DOCUMENT_ID)
-            val idxName = c.getColumnIndex(DocumentsContract.Document.COLUMN_DISPLAY_NAME)
-            val idxMime = c.getColumnIndex(DocumentsContract.Document.COLUMN_MIME_TYPE)
-            val idxSize = c.getColumnIndex(DocumentsContract.Document.COLUMN_SIZE)
-            // 前两列是路径必需；mime / size 缺失时按保守策略处理，不再直接放弃整棵子树
-            if (idxId < 0 || idxName < 0) {
+        val children = runCatching { dir.listFiles() }.getOrNull()
+        if (children == null) {
+            stats.unreadable++
+            if (stats.skippedNames.size < 3) stats.skippedNames += "$rel/（目录读取失败）"
+            return
+        }
+        children.forEach { child ->
+            val name = child.name ?: return@forEach
+            val childRel = "$rel/$name"
+            if (child.isDirectory) {
+                stats.dirs++
+                walkDocumentTree(context, child, childRel, stats, onFile)
+                return@forEach
+            }
+            val size = runCatching { child.length() }.getOrDefault(-1L)
+            if (size > GitBackupCore.MAX_EXTRA_FILE_BYTES) {
+                stats.oversized++
+                if (stats.skippedNames.size < 3) stats.skippedNames += childRel
+                return@forEach
+            }
+            val input = runCatching { context.contentResolver.openInputStream(child.uri) }.getOrNull()
+            if (input == null) {
                 stats.unreadable++
-                return
+                if (stats.skippedNames.size < 3) stats.skippedNames += childRel
+                return@forEach
             }
-            while (c.moveToNext()) {
-                val docId = c.getString(idxId) ?: continue
-                val name = c.getString(idxName) ?: continue
-                val mime = if (idxMime >= 0) c.getString(idxMime).orEmpty() else ""
-                val childRel = if (rel.isEmpty()) name else "$rel/$name"
-                // 兼容各家文件管理器返回的目录 MIME：标准值或以 /directory 结尾的类型
-                val isDir = mime == DocumentsContract.Document.MIME_TYPE_DIR ||
-                    mime.endsWith("/directory", ignoreCase = true)
-                if (isDir) {
-                    walkTree(resolver, treeUri, docId, childRel, stats, onFile)
-                    continue
-                }
-                // size 列缺失或为 -1 时不参与大小判断，避免把未知大小的文件当超大文件丢掉
-                val size = if (idxSize >= 0) runCatching { c.getLong(idxSize) }.getOrDefault(-1L) else -1L
-                if (size > GitBackupCore.MAX_EXTRA_FILE_BYTES) {
-                    stats.oversized++
-                    if (stats.skippedNames.size < 3) stats.skippedNames += childRel
-                    continue
-                }
-                val docUri = DocumentsContract.buildDocumentUriUsingTree(treeUri, docId)
-                val input = runCatching { resolver.openInputStream(docUri) }.getOrNull()
-                if (input == null) {
-                    stats.unreadable++
-                    if (stats.skippedNames.size < 3) stats.skippedNames += childRel
-                    continue
-                }
-                input.use { onFile(childRel, it) }
-                stats.files++
-            }
-        } ?: run { stats.unreadable++ }
+            input.use { onFile(childRel, it) }
+            stats.files++
+        }
     }
 
     /**

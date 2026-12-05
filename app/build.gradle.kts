@@ -168,3 +168,26 @@ dependencies {
     // Git 数据备份：纯 Java Git 实现（本地 commit 历史 + HTTPS 远程私有仓库推送）
     implementation(libs.jgit)
 }
+
+// ============================================================
+// 瘦身：剔除 PDFBox 从 AAR 带入的 CMap 字符编码表（3.4MB）。
+// packaging.resources.excludes 管不到 AAR 内的 assets，故在 mergeAssets 后直接删目录。
+// 这些表只在"抽取 PDF 内嵌 CJK 文字"时才用；本 App 只做加页码/合并/拆分/盖章，
+// 且 PDFBox 失败时有安卓原生 PdfRenderer 兜底，故可安全剔除。
+// 保留 ttf/afm/glyphlist（几百 KB），维持标准字体与基本度量可用。
+// ============================================================
+android.applicationVariants.all {
+    val variant = this
+    tasks.matching { it.name == "merge${variant.name.replaceFirstChar { it.uppercase() }}Assets" }
+        .configureEach {
+            doLast {
+                val cmapDir = outputs.files.singleFile
+                    .resolve("com/tom_roush/fontbox/resources/cmap")
+                if (cmapDir.exists()) {
+                    val removed = cmapDir.walkTopDown().count { it.isFile }
+                    cmapDir.deleteRecursively()
+                    println("[slim] ${variant.name}: removed $removed CMap files (${cmapDir.absolutePath})")
+                }
+            }
+        }
+}
