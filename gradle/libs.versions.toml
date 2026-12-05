@@ -19,6 +19,7 @@ junit = "4.13.2"
 serialization = "1.6.3"
 commonmark = "0.30.0"
 jsoup = "1.17.2"
+jgit = "5.13.3.202401111512-r"
 
 [libraries]
 core-ktx = { group = "androidx.core", name = "core-ktx", version.ref = "coreKtx" }
@@ -54,6 +55,9 @@ commonmark-gfm-tables = { group = "org.commonmark", name = "commonmark-ext-gfm-t
 commonmark-gfm-strikethrough = { group = "org.commonmark", name = "commonmark-ext-gfm-strikethrough", version.ref = "commonmark" }
 commonmark-task-list = { group = "org.commonmark", name = "commonmark-ext-task-list-items", version.ref = "commonmark" }
 jsoup = { group = "org.jsoup", name = "jsoup", version.ref = "jsoup" }
+
+# Git 备份：纯 Java Git 实现（HTTPS 远程推送 / 本地历史）
+jgit = { group = "org.eclipse.jgit", name = "org.eclipse.jgit", version.ref = "jgit" }
 
 [plugins]
 android-application = { id = "com.android.application", version.ref = "agp" }

@@ -11,12 +11,14 @@ class AiFillCoreTest {
     fun `system prompts carry anti hallucination rules and mode flavor`() {
         val instruct = AiFillCore.systemPrompt(AiFillCore.MODE_INSTRUCT)
         assertTrue("不得编造" in instruct)
-        assertTrue("待核对" in instruct)
+        assertTrue("留空" in instruct)
+        assertFalse("待核对" in instruct)
         assertFalse("原文明确写出" in instruct)
 
         val extract = AiFillCore.systemPrompt(AiFillCore.MODE_EXTRACT)
         assertTrue("原文明确写出" in extract)
         assertTrue("如实照抄" in extract)
+        assertFalse("待核对" in extract)
         // 案名（草稿顶部「案名 / 当事人」框）必须在拆解模式被要求识别
         assertTrue("caseName" in extract)
         assertTrue("案名自动识别" in extract)

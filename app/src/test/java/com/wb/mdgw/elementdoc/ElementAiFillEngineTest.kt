@@ -157,7 +157,8 @@ class ElementAiFillEngineTest {
     @Test
     fun extractPrompts_existAndDistinct() {
         assertTrue(ElementAiFillEngine.EXTRACT_PROMPTS.isNotEmpty())
-        assertTrue(ElementAiFillEngine.SYSTEM_PROMPT_EXTRACT.contains("待核对"))
+        assertFalse(ElementAiFillEngine.SYSTEM_PROMPT_EXTRACT.contains("待核对"))
+        assertTrue(ElementAiFillEngine.SYSTEM_PROMPT_EXTRACT.contains("不得追加任何核对类标注"))
         assertTrue(ElementAiFillEngine.SYSTEM_PROMPT_EXTRACT.contains("合理推断"))
         assertNotEquals(ElementAiFillEngine.SYSTEM_PROMPT, ElementAiFillEngine.SYSTEM_PROMPT_EXTRACT)
     }
@@ -173,7 +174,8 @@ class ElementAiFillEngineTest {
         assertTrue("应含原文", msg.contains("原告：张三"))
         assertTrue("应含诉讼请求", msg.contains("100000 元"))
         assertTrue("应含字段清单", msg.contains("\"key\""))
-        assertTrue("应含输出要求", msg.contains("待核对"))
+        assertTrue("应含输出要求", msg.contains("完整行文本"))
+        assertFalse("输出要求不应带待核对", msg.contains("待核对"))
         assertTrue("不含截断提示", !msg.contains("原文过长"))
     }
 

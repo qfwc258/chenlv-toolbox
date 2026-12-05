@@ -1,0 +1,52 @@
+package com.wb.mdgw
+
+import org.junit.Assert.*
+import org.junit.Test
+
+class GitBackupCoreTest {
+
+    @Test
+    fun `repo url must be http(s) with host and path`() {
+        assertTrue(GitBackupCore.isValidRepoUrl("https://github.com/user/repo.git"))
+        assertTrue(GitBackupCore.isValidRepoUrl("http://gitee.com/user/repo.git"))
+        assertFalse(GitBackupCore.isValidRepoUrl("git@github.com:user/repo.git"))
+        assertFalse(GitBackupCore.isValidRepoUrl("https://github.com"))
+        assertFalse(GitBackupCore.isValidRepoUrl("https://user:token@github.com/a/b"))
+        assertFalse(GitBackupCore.isValidRepoUrl(""))
+    }
+
+    @Test
+    fun `mask token hides middle`() {
+        assertEquals("abc••••xyz", GitBackupCore.maskToken("abcdefghxyz"))
+        assertTrue(GitBackupCore.maskToken("1234").all { it == '•' })
+    }
+
+    @Test
+    fun `redact removes token and url userinfo`() {
+        val text = "failed: https://ghp_abc123@github.com/u/r.git with token ghp_abc123"
+        val redacted = GitBackupCore.redact(text, "ghp_abc123")
+        assertFalse(redacted.contains("ghp_abc123"))
+        assertTrue(redacted.contains("***@github.com"))
+        assertTrue(redacted.contains("token ***"))
+    }
+
+    @Test
+    fun `snapshot path whitelist blocks traversal`() {
+        assertTrue(GitBackupCore.isAllowedPath("data/prompts.json"))
+        assertTrue(GitBackupCore.isAllowedPath("prefs/settings.xml"))
+        assertFalse(GitBackupCore.isAllowedPath("data/../../x.json"))
+        assertFalse(GitBackupCore.isAllowedPath("data/x.txt"))
+        assertFalse(GitBackupCore.isAllowedPath("prefs/x.json"))
+        assertFalse(GitBackupCore.isAllowedPath("/data/x.json"))
+        assertFalse(GitBackupCore.isAllowedPath("data/nested/x.json"))
+    }
+
+    @Test
+    fun `commit message contains counts but no secrets`() {
+        val msg = GitBackupCore.commitMessage("2026-12-05 08:38", 12, 3, 2, 1)
+        assertTrue(msg.contains("2026-12-05 08:38"))
+        assertTrue(msg.contains("+3") && msg.contains("~2") && msg.contains("-1"))
+        assertTrue(msg.contains("12"))
+        assertTrue(GitBackupCore.commitMessage("t", 5, 0, 0, 0).contains("无变更"))
+    }
+}

@@ -163,4 +163,7 @@ dependencies {
     implementation(libs.commonmark.gfm.strikethrough)
     implementation(libs.commonmark.task.list)
     implementation(libs.jsoup)
+
+    // Git 数据备份：纯 Java Git 实现（本地 commit 历史 + HTTPS 远程私有仓库推送）
+    implementation(libs.jgit)
 }

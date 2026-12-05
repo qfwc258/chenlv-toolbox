@@ -63,6 +63,7 @@ fun SettingsScreen() {
     var showCss by remember { mutableStateOf(false) }
     var confirmRestore by remember { mutableStateOf<Uri?>(null) }
     var backupBusy by remember { mutableStateOf(false) }
+    var gitBackupOpen by remember { mutableStateOf(false) }
     val restoreLauncher = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri != null) confirmRestore = uri
     }
@@ -73,6 +74,11 @@ fun SettingsScreen() {
     var profileSaved by remember { mutableStateOf(false) }
     val updateController = rememberUpdateController()
     val hasUpdate by UpdateManager.hasUpdate.collectAsState()
+
+    if (gitBackupOpen) {
+        GitBackupScreen(onBack = { gitBackupOpen = false })
+        return
+    }
 
     Column(
         Modifier
@@ -177,6 +183,15 @@ fun SettingsScreen() {
                     TextButton(onClick = { restoreLauncher.launch(arrayOf("application/zip", "*/*")) }) {
                         Text("恢复", fontSize = 14.sp)
                     }
+                }
+            }
+            // Git 备份：远程私有仓库 + 提交历史 + 回退（数据会上传，需用户自行配置）
+            SettingsRow(
+                title = "Git 备份",
+                desc = "推送到私有仓库，保留历史版本；数据将上传至远程"
+            ) {
+                TextButton(onClick = { gitBackupOpen = true }) {
+                    Text("配置", fontSize = 14.sp)
                 }
             }
         }
