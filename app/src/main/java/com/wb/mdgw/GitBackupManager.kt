@@ -304,7 +304,10 @@ object GitBackupManager {
     }
 
     /**
-     * 把用户选中的附加目录同步到仓库 extra/<id>/ 下。
+     * 把用户选中的附加目录同步到仓库 extra/<id>/<目录名>/ 下。
+     *
+     * <id> 仍用哈希防止原始路径泄露与目录冲突；但必须再保留一层用户可读的目录名
+     * （如 pylaw），否则远程仓库里只有一个 8 位哈希，用户根本认不出哪个是自己的文件夹。
      * 每次先清空 extra 根，保证远程删除的文件在 commit 中体现为删除。
      */
     private fun syncExtraDirs(
@@ -319,12 +322,14 @@ object GitBackupManager {
         config.extraDirs.forEach { dir ->
             val treeUri = runCatching { Uri.parse(dir.uri) }.getOrNull() ?: return@forEach
             if (!hasPersistedPermission(resolver, treeUri, write = false)) return@forEach
-            val targetDir = File(extraRoot, GitBackupCore.extraDirId(dir.uri))
+            val hashDir = File(extraRoot, GitBackupCore.extraDirId(dir.uri))
+            // 目录名拼进相对路径前缀：extra/<hash>/pylaw/<原相对路径...>
+            val rootRel = GitBackupCore.sanitizeRelative(dir.name) ?: ""
             val rootDocId = runCatching { DocumentsContract.getTreeDocumentId(treeUri) }.getOrNull()
                 ?: return@forEach
-            walkTree(resolver, treeUri, rootDocId, "") { rel, input ->
+            walkTree(resolver, treeUri, rootDocId, rootRel) { rel, input ->
                 val safeRel = GitBackupCore.sanitizeRelative(rel) ?: return@walkTree
-                val dest = File(targetDir, safeRel)
+                val dest = File(hashDir, safeRel)
                 dest.parentFile?.mkdirs()
                 input.use { src -> dest.outputStream().use { out -> src.copyTo(out) } }
                 count++
@@ -364,7 +369,12 @@ object GitBackupManager {
         }
     }
 
-    /** 从仓库 extra/<id>/ 恢复文件到用户选中的 SAF 目录（需写权限） */
+    /**
+     * 从仓库 extra/<id>/<目录名>/ 恢复文件到用户选中的 SAF 目录（需写权限）。
+     *
+     * 兼容旧备份：若该 id 下没有「目录名」子目录（旧版直接把文件放在 <id>/ 根），
+     * 则退回整个 <id>/ 作为源，保证升级前推的数据仍可回退。
+     */
     private fun restoreExtraDirs(
         context: Context,
         repoDir: File,
@@ -377,8 +387,10 @@ object GitBackupManager {
         config.extraDirs.forEach { dir ->
             val treeUri = runCatching { Uri.parse(dir.uri) }.getOrNull() ?: return@forEach
             if (!hasPersistedPermission(resolver, treeUri, write = true)) return@forEach
-            val srcDir = File(extraRoot, GitBackupCore.extraDirId(dir.uri))
-            if (!srcDir.exists()) return@forEach
+            val hashDir = File(extraRoot, GitBackupCore.extraDirId(dir.uri))
+            if (!hashDir.exists()) return@forEach
+            val namedDir = GitBackupCore.sanitizeRelative(dir.name)?.let { File(hashDir, it) }
+            val srcDir = if (namedDir?.isDirectory == true) namedDir else hashDir
             val rootDocId = runCatching { DocumentsContract.getTreeDocumentId(treeUri) }.getOrNull()
                 ?: return@forEach
             srcDir.walkTopDown().filter { it.isFile }.forEach { f ->

@@ -4,6 +4,7 @@ import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
 
 /**
  * 全 App 统一的「AI 按字段填表」纯 JVM 内核（零 Android 依赖，可单测）。
@@ -41,6 +42,8 @@ object AiFillCore {
 
     @Serializable
     data class AiFillResult(
+        /** 模型识别出的文书类型 code（生成文书模块用；空 = 未识别/不适用） */
+        val docType: String = "",
         val caseName: String = "",
         val signerName: String = "",
         val signDate: String = "",
@@ -262,7 +265,9 @@ object AiFillCore {
         document: String,
         instruction: String,
         flavor: Flavor = Flavor.GENERIC,
-        includeDocument: Boolean = true
+        includeDocument: Boolean = true,
+        /** 模块附加要求（如生成文书的类型清单与 docType 输出约定），空 = 不追加 */
+        extraHint: String = ""
     ): String = buildString {
         append("你是一名法律文书字段拆解助手。请严格按下面的系统指令与任务要求处理文本。\n")
         append("最后只输出一个 JSON 对象，不要输出任何解释、注释或 Markdown 代码块标记。\n\n")
@@ -286,6 +291,9 @@ object AiFillCore {
         if (!includeDocument) {
             append("请只依据用户单独提供的【法律文书原文】拆解字段。")
         }
+        if (extraHint.isNotBlank()) {
+            append("\n\n========== 模块附加要求 ==========\n").append(extraHint.trim())
+        }
     }
 
     // ---------------- 响应解析 ----------------
@@ -293,7 +301,7 @@ object AiFillCore {
     private val json = Json { ignoreUnknownKeys = true; isLenient = true }
     private val META_KEYS = setOf(
         "caseName", "signerName", "signDate", "values", "repeatedRows", "missingChecklist", "summary",
-        "docTitle", "courtName"
+        "docTitle", "courtName", "docType"
     )
 
     /** 从 AI 文本中截取 JSON 对象（容错 ``` 包裹与前后废话） */
@@ -309,11 +317,14 @@ object AiFillCore {
     /** 解析 AI 响应：标准结构优先，兼容顶层平坦 map 与元字段散落 */
     fun parseResponse(raw: String): AiFillResult {
         val text = extractJson(raw) ?: return AiFillResult()
+        val obj = runCatching { json.parseToJsonElement(text) as? JsonObject }.getOrNull()
+        // 模型常把 docType 返回成数字（8）而非字符串；先规范化，避免整体落入平坦 map 兜底而丢元字段
+        val normalized = obj?.let { normalizeDocType(it) }
         return runCatching {
-            val r = json.decodeFromString<AiFillResult>(text)
+            val r = json.decodeFromString<AiFillResult>(normalized?.toString() ?: text)
             // 标准结构：values 或 repeatedRows 任一非空即视为有效结果
             if (r.values.isNotEmpty() || r.repeatedRows.isNotEmpty()) return r
-            val obj = json.parseToJsonElement(text) as? JsonObject ?: return r
+            if (obj == null) return r
             val flat = flatValues(obj)
             r.copy(
                 caseName = r.caseName.ifBlank { obj["caseName"]?.stringValue().orEmpty() },
@@ -324,10 +335,22 @@ object AiFillCore {
             )
         }.getOrElse {
             runCatching {
-                val obj = json.parseToJsonElement(text) as? JsonObject ?: return@runCatching AiFillResult()
-                AiFillResult(values = flatValues(obj), repeatedRows = parseRepeatedRows(obj))
+                val o = obj ?: return@runCatching AiFillResult()
+                AiFillResult(
+                    docType = o["docType"]?.stringValue().orEmpty(),
+                    caseName = o["caseName"]?.stringValue().orEmpty(),
+                    values = flatValues(o),
+                    repeatedRows = parseRepeatedRows(o)
+                )
             }.getOrDefault(AiFillResult())
         }
+    }
+
+    /** docType 允许模型返回数字或字符串，统一转成 JSON 字符串再解码 */
+    private fun normalizeDocType(obj: JsonObject): JsonObject {
+        val node = obj["docType"] as? JsonPrimitive ?: return obj
+        if (node.isString) return obj
+        return JsonObject(obj.toMap() + ("docType" to JsonPrimitive(node.content.trim())))
     }
 
     private fun flatValues(obj: JsonObject): Map<String, String> =

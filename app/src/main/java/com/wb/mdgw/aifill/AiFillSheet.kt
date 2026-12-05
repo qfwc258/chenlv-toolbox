@@ -267,7 +267,8 @@ fun AiFillSheet(
             }
         }
         val prompt = AiFillCore.buildExternalPrompt(
-            fieldsNow(), document, instruction.trim(), adapter.flavor, includeDocument = withDocument
+            fieldsNow(), document, instruction.trim(), adapter.flavor,
+            includeDocument = withDocument, extraHint = adapter.extraPromptHint()
         )
         runCatching {
             val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
@@ -297,22 +298,36 @@ fun AiFillSheet(
             return
         }
         val keys = p.values.keys + p.repeatedRows.keys
-        rawResult = text
-        selected = keys
-        editedValues = emptyMap()
-        editedCaseName = ""
-        autoFilledFor = text
-        error = null
-        // 外部模式粘贴整份 JSON 通常意图是整体替换：动态列表类表单（证据目录）强制覆盖已填字段
-        val applied = adapter.apply(p, keys, overwrite || adapter.forceOverwriteOnExternal())
-        persistCache(applied)
-        val extra = adapter.lastApplyNotice()
-        Toast.makeText(
-            context,
-            "已填入 ${applied.size} 项${if (extra.isNotBlank()) "；$extra" else ""}",
-            Toast.LENGTH_SHORT
-        ).show()
-        safeDismiss()
+
+        fun doApply(typeNotice: String) {
+            rawResult = text
+            selected = keys
+            editedValues = emptyMap()
+            editedCaseName = ""
+            autoFilledFor = text
+            error = null
+            // 外部模式粘贴整份 JSON 通常意图是整体替换：动态列表类表单（证据目录）强制覆盖已填字段
+            val applied = adapter.apply(p, keys, overwrite || adapter.forceOverwriteOnExternal())
+            persistCache(applied)
+            val extra = listOf(typeNotice, adapter.lastApplyNotice()).filter { it.isNotBlank() }
+                .joinToString("；")
+            Toast.makeText(
+                context,
+                "已填入 ${applied.size} 项${if (extra.isNotBlank()) "；$extra" else ""}",
+                Toast.LENGTH_LONG
+            ).show()
+            safeDismiss()
+        }
+
+        val target = adapter.detectTargetType(p)
+        if (target != null && target.code != adapter.currentTypeCode()) {
+            // 自动联动：先切到 JSON 对应的表格类型并重建表单，完成后再把值填入，避免填错当前表单
+            adapter.requestTypeSwitch(target.code) {
+                doApply("已识别为「${target.label}」并切换表格（${target.reason}）")
+            }
+        } else {
+            doApply("")
+        }
     }
 
     // 浮层本身始终全屏（见下方 sheetState）；输入区默认展开，保证一进来就能看到

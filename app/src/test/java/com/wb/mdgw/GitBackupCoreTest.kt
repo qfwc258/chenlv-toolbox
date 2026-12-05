@@ -90,4 +90,19 @@ class GitBackupCoreTest {
         assertNull(GitBackupCore.sanitizeRelative("a\\b.txt"))
         assertNull(GitBackupCore.sanitizeRelative("C:secret.txt"))
     }
+
+    @Test
+    fun `extra dir name is kept in repo path and old layout stays compatible`() {
+        val id = GitBackupCore.extraDirId("content://com.android.externalstorage.documents/tree/primary%3Apylaw")
+        // 新布局：extra/<hash>/pylaw/... —— 目录名必须保留，否则远程认不出文件夹
+        val name = GitBackupCore.sanitizeRelative("pylaw")!!
+        assertEquals("pylaw", name)
+        assertTrue(GitBackupCore.isAllowedPath("extra/$id/$name/mb/1.docx"))
+        assertTrue(GitBackupCore.extraRelativePath("extra/$id/$name/mb/1.docx")!!.startsWith("pylaw/"))
+        // 旧布局：extra/<hash>/... 仍合法，升级前推的数据可回退
+        assertTrue(GitBackupCore.isAllowedPath("extra/$id/mb/1.docx"))
+        // 恶意目录名不得拼进仓库路径
+        assertNull(GitBackupCore.sanitizeRelative("../evil"))
+        assertEquals("", GitBackupCore.sanitizeRelative("../evil") ?: "")
+    }
 }

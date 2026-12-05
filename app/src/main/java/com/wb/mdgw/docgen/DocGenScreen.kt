@@ -246,6 +246,8 @@ fun DocGenScreen(onBack: () -> Unit) {
     var showNewGroup by remember { mutableStateOf(false) }
     // AI 填表浮层（两种模式：粘贴文书拆解 / 指令补全）
     var showAiFill by remember { mutableStateOf(false) }
+    // 外部模型 JSON 自动联动类型：等目标类型表单重组完成后再执行填入，避免写进旧结构
+    var pendingTypeApply by remember { mutableStateOf<(() -> Unit)?>(null) }
     var showBatch by remember { mutableStateOf(false) }
     var showCasePicker by remember { mutableStateOf(false) }
 
@@ -466,7 +468,9 @@ fun DocGenScreen(onBack: () -> Unit) {
         code: String,
         announce: Boolean,
         previousCode: String = selectedType,
-        forceFromTemplate: Boolean = false
+        forceFromTemplate: Boolean = false,
+        /** 表单重建完成后回调（外部模型 JSON 自动联动类型时用，确保填入目标表格） */
+        onDone: (() -> Unit)? = null
     ) {
         val label = typeList.firstOrNull { it.code == code }?.label ?: code
         // 在切协程前快照当前状态，避免扫描期间用户编辑造成读到的 lines / 默认值错位
@@ -541,18 +545,24 @@ fun DocGenScreen(onBack: () -> Unit) {
                     }
                 )
             }
+            // 表单已切到目标类型且重建完成，浮层此刻再把 JSON 值填入才不会写错表格
+            onDone?.invoke()
         }
     }
 
     /** 选择统一「类型」：记住 code 用于生成筛选；切走前存旧类型快照，切回时恢复该类型自定义结构 */
-    fun switchGenType(code: String) {
-        if (typeList.none { it.code == code }) return
+    fun switchGenType(code: String, onDone: (() -> Unit)? = null) {
+        if (typeList.none { it.code == code }) { onDone?.invoke(); return }
         val previous = selectedType
-        if (previous == code) return
+        if (previous == code) { onDone?.invoke(); return }
         selectedType = code
         SettingsStore.saveDocgenSelectedType(context, code)
         // 切换类型静默处理：字段与已填内容各自保留，无需 toast 打断操作
-        rebuildFieldsForType(code, announce = false, previousCode = previous)
+        // onDone 先挂起：等目标类型表单重组完成（DocGenAiFillSheet 拿到新 doc）后再填入
+        rebuildFieldsForType(
+            code, announce = false, previousCode = previous,
+            onDone = if (onDone != null) { { pendingTypeApply = onDone } } else null
+        )
     }
 
     LaunchedEffect(Unit) {
@@ -561,6 +571,13 @@ fun DocGenScreen(onBack: () -> Unit) {
         rescan()
         // 首屏按当前类型的模板预留字段联动一次（静默：无模板时回退内置结构）
         rebuildFieldsForType(selectedType, announce = false)
+    }
+
+    // 外部模型 JSON 联动类型：在目标类型表单重组完成后执行填入
+    LaunchedEffect(pendingTypeApply) {
+        val action = pendingTypeApply ?: return@LaunchedEffect
+        pendingTypeApply = null
+        action()
     }
 
     // ---------- 分组管理 ----------
@@ -1679,6 +1696,8 @@ fun DocGenScreen(onBack: () -> Unit) {
             docTypeCode = selectedType,
             caseKey = caseAnchor.ifBlank { "default" },
             doc = FieldDoc(lines, aiFilledKeys = aiFilledKeys, aiFilledAt = aiFilledAt),
+            typeList = typeList,
+            onSwitchType = { code, done -> switchGenType(code, done) },
             onApply = { newLines, aiKeys -> persistAiFill(newLines, aiKeys) },
             onDismiss = { showAiFill = false }
         )

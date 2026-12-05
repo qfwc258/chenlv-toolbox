@@ -116,4 +116,54 @@ class GitBackupJGitTest {
             dir.deleteRecursively()
         }
     }
+
+    /**
+     * 回归测试：附加目录 extra/<id>/ 下的文件（含子目录）必须能被 addFilepattern("extra") 递归暂存。
+     * 用户反馈「pylaw 文件夹推送后远程看不到」，先确认 JGit 链路是否真的把嵌套文件加进去了。
+     */
+    @Test
+    fun `extra nested files are staged by add pattern`() {
+        val dir = File.createTempFile("gitbackup_extra_test", "").apply { delete(); mkdirs() }
+        try {
+            val git = Git.init().setDirectory(dir).setInitialBranch("main").call()
+            val extra = File(dir, GitBackupCore.EXTRA_DIR).apply { mkdirs() }
+            val id = "81bc647a"
+            val top = File(extra, "$id/pylaw.txt").apply { parentFile.mkdirs(); writeText("top") }
+            val nested = File(extra, "$id/pylaw/子目录/a.txt").apply { parentFile.mkdirs(); writeText("nested") }
+
+            git.add().apply {
+                arrayOf(GitBackupCore.DATA_DIR, GitBackupCore.PREFS_DIR, GitBackupCore.EXTRA_DIR)
+                    .forEach { addFilepattern(it) }
+            }.call()
+            val status = git.status().call()
+            assertTrue("顶层附加文件应被暂存：${status.added}", status.added.contains("extra/$id/pylaw.txt"))
+            assertTrue(
+                "子目录附加文件应被递归暂存：${status.added}",
+                status.added.contains("extra/$id/pylaw/子目录/a.txt")
+            )
+
+            git.commit()
+                .setMessage(GitBackupCore.commitMessage("2026-12-05 17:10", 2, 2, 0, 0))
+                .setAuthor("tester", "test@local")
+                .setCommitter("tester", "test@local")
+                .call()
+
+            // 提交树里必须真实存在这两个路径
+            val repo = FileRepositoryBuilder().setGitDir(File(dir, ".git")).build()
+            val commit = repo.parseCommit(repo.resolve("HEAD"))
+            val paths = mutableSetOf<String>()
+            val walk = TreeWalk(repo).apply { addTree(commit.tree); isRecursive = true }
+            try {
+                while (walk.next()) paths += walk.pathString
+            } finally {
+                walk.close()
+            }
+            assertTrue("提交树缺少 $top", "extra/$id/pylaw.txt" in paths)
+            assertTrue("提交树缺少 $nested", "extra/$id/pylaw/子目录/a.txt" in paths)
+            repo.close()
+            git.close()
+        } finally {
+            dir.deleteRecursively()
+        }
+    }
 }

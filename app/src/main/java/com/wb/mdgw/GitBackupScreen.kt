@@ -6,11 +6,9 @@ import android.provider.DocumentsContract
 import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
@@ -21,9 +19,9 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
@@ -40,6 +38,8 @@ import java.util.Locale
  * Git 备份全屏页：配置远程私有仓库 → 提交并推送 → 查看历史 → 回退。
  *
  * 与设置页原有的 zip 备份并存：zip 是本地快照，这里是远程版本历史。
+ * 布局沿用全 App 紧凑规范：页面边距 12dp、模块间距 8dp、卡片内边距 8~10dp、
+ * 字号 10~13sp，说明文字尽量与标题同行，减少纵向占用。
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -92,12 +92,13 @@ fun GitBackupScreen(onBack: () -> Unit) {
     Scaffold(
         topBar = {
             TopAppBar(
-                title = { Text("Git 备份") },
+                title = { Text("Git 备份", fontSize = 16.sp) },
                 navigationIcon = {
-                    IconButton(onClick = onBack) {
-                        Icon(Icons.Default.ArrowBack, contentDescription = "返回")
+                    IconButton(onClick = onBack, modifier = Modifier.size(40.dp)) {
+                        Icon(Icons.Default.ArrowBack, contentDescription = "返回", modifier = Modifier.size(20.dp))
                     }
-                }
+                },
+                modifier = Modifier.height(52.dp)
             )
         }
     ) { padding ->
@@ -106,96 +107,108 @@ fun GitBackupScreen(onBack: () -> Unit) {
                 .padding(padding)
                 .fillMaxSize()
                 .verticalScroll(rememberScrollState())
-                .padding(horizontal = 16.dp, vertical = 12.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp)
+                .padding(horizontal = 12.dp, vertical = 8.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
-            // 隐私提醒：这是唯一会外传数据的功能
-            Card(
-                colors = CardDefaults.cardColors(
-                    containerColor = MaterialTheme.colorScheme.errorContainer
-                )
+            // 隐私提醒（唯一会外传数据的功能）——收紧为小字块
+            Surface(
+                shape = UI_RADIUS_SM,
+                color = MaterialTheme.colorScheme.errorContainer,
+                modifier = Modifier.fillMaxWidth()
             ) {
                 Text(
-                    "此功能会把便签、日程、档案、草稿、设置以及你选择的附加目录上传到你配置的远程仓库。请使用私有仓库并妥善保管访问令牌；数据一旦推送，无法在本 App 内撤回。",
-                    fontSize = 12.sp,
+                    "此功能会把便签、日程、档案、草稿、设置及所选附加目录上传到你配置的远程仓库。请用私有仓库并妥善保管令牌；数据一旦推送，无法在 App 内撤回。",
+                    fontSize = 11.sp,
+                    lineHeight = 15.sp,
                     color = MaterialTheme.colorScheme.onErrorContainer,
-                    modifier = Modifier.padding(12.dp)
+                    modifier = Modifier.padding(8.dp)
                 )
             }
 
-            Text("仓库配置", fontSize = 14.sp, fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold)
-            Text(
-                "GitHub 令牌需勾选 repo 权限；Gitee 令牌需仓库读写权限。请勿把令牌写进仓库地址。",
-                fontSize = 11.sp,
-                color = Color(0xFF999999)
-            )
+            // 标题行：说明并入行尾，省一整行高度
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text("仓库配置", fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+                Spacer(Modifier.width(8.dp))
+                Text(
+                    "Gitee 用户名必填；GitHub 留空",
+                    fontSize = 10.sp,
+                    color = Color(0xFF999999)
+                )
+            }
 
-            // 显示本地仓库实际绑定的地址，让"改了地址却还推旧仓库"一眼可见
+            // 本地仓库实际绑定的地址（改了地址却还推旧仓库时一眼可见）
             if (localOrigin.isNotBlank()) {
                 val mismatch = localOrigin.trim() != config.repoUrl.trim()
-                Card(
-                    colors = CardDefaults.cardColors(
-                        containerColor = if (mismatch) MaterialTheme.colorScheme.errorContainer
-                        else MaterialTheme.colorScheme.surfaceVariant
-                    )
+                Surface(
+                    shape = UI_RADIUS_SM,
+                    color = if (mismatch) MaterialTheme.colorScheme.errorContainer
+                    else MaterialTheme.colorScheme.surfaceVariant,
+                    modifier = Modifier.fillMaxWidth()
                 ) {
-                    Column(Modifier.padding(12.dp)) {
+                    Column(Modifier.padding(horizontal = 8.dp, vertical = 6.dp)) {
                         Text(
-                            if (mismatch) "⚠ 当前实际推送目标（与上方填写的地址不一致，备份时会自动重建）"
-                            else "当前推送目标",
-                            fontSize = 11.sp,
-                            color = if (mismatch) MaterialTheme.colorScheme.onErrorContainer else Color(0xFF777777)
+                            if (mismatch) "⚠ 当前实际推送目标（与填写地址不一致，备份时自动重建）" else "当前推送目标",
+                            fontSize = 10.sp,
+                            color = if (mismatch) MaterialTheme.colorScheme.onErrorContainer else Color(0xFF888888)
                         )
                         Text(
                             localOrigin,
-                            fontSize = 12.sp,
-                            color = if (mismatch) MaterialTheme.colorScheme.onErrorContainer else MaterialTheme.colorScheme.onSurfaceVariant
+                            fontSize = 11.sp,
+                            color = if (mismatch) MaterialTheme.colorScheme.onErrorContainer
+                            else MaterialTheme.colorScheme.onSurfaceVariant
                         )
                     }
                 }
             }
 
-            Field(label = "仓库地址（HTTPS）", value = config.repoUrl, placeholder = "https://github.com/用户名/仓库.git") { value ->
-                update { c -> c.copy(repoUrl = value) }
+            Field("仓库地址（HTTPS）", config.repoUrl, "https://gitee.com/用户名/仓库.git") {
+                update { c -> c.copy(repoUrl = it) }
             }
-            Field(label = "用户名", value = config.username, placeholder = "GitHub 留空；Gitee 填你的用户名") {
+            Field("用户名", config.username, "Gitee 用户名；GitHub 留空") {
                 update { c -> c.copy(username = it) }
             }
-            Field(
-                label = "访问令牌 Token",
-                value = config.token,
-                placeholder = "私人令牌 / Personal Access Token",
-                password = true
-            ) { update { c -> c.copy(token = it) } }
-            Field(label = "分支", value = config.branch, placeholder = "main") {
-                update { c -> c.copy(branch = it) }
+            Field("访问令牌", config.token, "私人令牌 / Personal Access Token", password = true) {
+                update { c -> c.copy(token = it) }
             }
-            Field(label = "提交作者", value = config.authorName, placeholder = "陈律工具箱") {
-                update { c -> c.copy(authorName = it) }
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Box(Modifier.weight(1f)) {
+                    Field("分支", config.branch, "main") { update { c -> c.copy(branch = it) } }
+                }
+                Box(Modifier.weight(1f)) {
+                    Field("提交作者", config.authorName, "陈律工具箱") {
+                        update { c -> c.copy(authorName = it) }
+                    }
+                }
             }
-            Field(label = "作者邮箱", value = config.authorEmail, placeholder = "backup@chenlv.local") {
+            Field("作者邮箱", config.authorEmail, "backup@chenlv.local") {
                 update { c -> c.copy(authorEmail = it) }
             }
 
-            // 附加目录：把用户指定的外部目录一并推送到仓库 extra/ 下
-            Divider()
+            // 附加目录：用户指定的外部目录一并推送到仓库 extra/<id>/<目录名>/ 下
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Text("附加目录", fontSize = 14.sp, fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold)
+                Text("附加目录", fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
                 Spacer(Modifier.weight(1f))
-                TextButton(onClick = { addDirLauncher.launch(null) }) { Text("添加目录", fontSize = 12.sp) }
+                TextButton(onClick = { addDirLauncher.launch(null) }, contentPadding = PaddingValues(horizontal = 8.dp)) {
+                    Text("添加目录", fontSize = 12.sp)
+                }
             }
             Text(
-                "选择后会把该目录的文件一并推送到仓库 extra/ 下（单文件上限 10MB）；回退时会写回原目录。授权可能被系统在设置里撤销，届时会跳过该目录。",
-                fontSize = 11.sp,
+                "所选目录会推送到仓库 extra/<标识>/<目录名>/ 下（单文件上限 10MB），回退时写回原目录；授权失效会自动跳过。",
+                fontSize = 10.sp,
+                lineHeight = 14.sp,
                 color = Color(0xFF999999)
             )
             if (config.extraDirs.isEmpty()) {
-                Text("未添加，仅备份应用数据与设置", fontSize = 12.sp, color = Color(0xFF999999))
+                Text("未添加，仅备份应用数据与设置", fontSize = 11.sp, color = Color(0xFF999999))
             } else {
                 config.extraDirs.forEach { dir ->
-                    Card(Modifier.fillMaxWidth()) {
+                    Surface(
+                        shape = UI_RADIUS_SM,
+                        color = MaterialTheme.colorScheme.surfaceVariant,
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
                         Row(
-                            Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+                            Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             Icon(
@@ -205,23 +218,31 @@ fun GitBackupScreen(onBack: () -> Unit) {
                             )
                             Spacer(Modifier.width(8.dp))
                             Column(Modifier.weight(1f)) {
-                                Text(dir.name, fontSize = 13.sp)
-                                Text("仓库标识 ${dir.id}", fontSize = 10.sp, color = Color(0xFF999999))
+                                Text(dir.name, fontSize = 12.sp)
+                                Text(
+                                    "仓库内：extra/${dir.id}/${dir.name}",
+                                    fontSize = 10.sp,
+                                    color = Color(0xFF999999)
+                                )
                             }
-                            IconButton(onClick = {
-                                val uri = runCatching { Uri.parse(dir.uri) }.getOrNull()
-                                if (uri != null) {
-                                    runCatching {
-                                        context.contentResolver.releasePersistableUriPermission(
-                                            uri,
-                                            Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION
-                                        )
+                            IconButton(
+                                onClick = {
+                                    val uri = runCatching { Uri.parse(dir.uri) }.getOrNull()
+                                    if (uri != null) {
+                                        runCatching {
+                                            context.contentResolver.releasePersistableUriPermission(
+                                                uri,
+                                                Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION
+                                            )
+                                        }
                                     }
-                                }
-                                update { c -> c.copy(extraDirs = c.extraDirs.filter { it.id != dir.id }) }
-                                status = "已移除目录：${dir.name}"
-                            }) {
-                                Icon(Icons.Default.Delete, contentDescription = "移除目录", tint = BrandTokens.BrandRed)
+                                    update { c -> c.copy(extraDirs = c.extraDirs.filter { it.id != dir.id }) }
+                                    status = "已移除目录：${dir.name}"
+                                },
+                                modifier = Modifier.size(36.dp)
+                            ) {
+                                Icon(Icons.Default.Delete, contentDescription = "移除目录", tint = BrandTokens.BrandRed,
+                                    modifier = Modifier.size(18.dp))
                             }
                         }
                     }
@@ -254,51 +275,59 @@ fun GitBackupScreen(onBack: () -> Unit) {
                             Toast.makeText(context, outcome.message, Toast.LENGTH_LONG).show()
                         }
                     },
-                    enabled = !busy
+                    enabled = !busy,
+                    modifier = Modifier.height(40.dp)
                 ) {
-                    Text(if (busy) "备份中…" else "备份并推送")
+                    Text(if (busy) "备份中…" else "备份并推送", fontSize = 13.sp)
                 }
-                OutlinedButton(onClick = {
-                    GitBackupConfigStore.clearToken(context)
-                    config = config.copy(token = "")
-                    status = "已清除本机保存的令牌"
-                }) { Text("清除令牌") }
+                OutlinedButton(
+                    onClick = {
+                        GitBackupConfigStore.clearToken(context)
+                        config = config.copy(token = "")
+                        status = "已清除本机保存的令牌"
+                    },
+                    modifier = Modifier.height(40.dp)
+                ) { Text("清除令牌", fontSize = 13.sp) }
             }
 
             if (status.isNotBlank()) {
-                Text(status, fontSize = 12.sp, color = BrandTokens.BrandRed)
+                Text(status, fontSize = 11.sp, color = BrandTokens.BrandRed, lineHeight = 15.sp)
             }
 
-            Divider()
+            HorizontalDivider(thickness = 1.dp, color = MaterialTheme.colorScheme.outlineVariant)
 
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Text("提交历史", fontSize = 14.sp, fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold)
+                Text("提交历史", fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
                 Spacer(Modifier.weight(1f))
-                TextButton(onClick = { refreshHistory() }) { Text("刷新", fontSize = 12.sp) }
+                TextButton(onClick = { refreshHistory() }, contentPadding = PaddingValues(horizontal = 8.dp)) {
+                    Text("刷新", fontSize = 12.sp)
+                }
             }
 
             if (history.isEmpty()) {
-                Text("暂无提交记录", fontSize = 12.sp, color = Color(0xFF999999))
+                Text("暂无提交记录", fontSize = 11.sp, color = Color(0xFF999999))
             } else {
                 history.forEach { commit ->
                     // 本 App 的备份提交以「备份 」开头；其他是首次 clone 带下来的仓库原有提交，
                     // 它们不含本 App 的数据文件，回退只会误覆盖，因此不提供回退入口。
                     val isBackup = commit.message.startsWith("备份 ")
-                    Card(
-                        Modifier
+                    Surface(
+                        shape = UI_RADIUS_SM,
+                        color = MaterialTheme.colorScheme.surfaceVariant,
+                        modifier = Modifier
                             .fillMaxWidth()
                             .clickable { if (isBackup) confirmRestore = commit }
                     ) {
                         Row(
-                            Modifier.padding(12.dp),
+                            Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             Column(Modifier.weight(1f)) {
-                                Text(commit.message, fontSize = 13.sp)
+                                Text(commit.message, fontSize = 12.sp)
                                 Row(verticalAlignment = Alignment.CenterVertically) {
                                     Text(
                                         "${commit.shortId} · ${formatTime(commit.timeMillis)}",
-                                        fontSize = 11.sp,
+                                        fontSize = 10.sp,
                                         color = Color(0xFF999999)
                                     )
                                     Spacer(Modifier.width(8.dp))
@@ -310,8 +339,14 @@ fun GitBackupScreen(onBack: () -> Unit) {
                                 }
                             }
                             if (isBackup) {
-                                IconButton(onClick = { confirmRestore = commit }) {
-                                    Icon(Icons.Default.Delete, contentDescription = "回退到此版本", tint = BrandTokens.BrandRed)
+                                IconButton(
+                                    onClick = { confirmRestore = commit },
+                                    modifier = Modifier.size(36.dp)
+                                ) {
+                                    Icon(
+                                        Icons.Default.Delete, contentDescription = "回退到此版本",
+                                        tint = BrandTokens.BrandRed, modifier = Modifier.size(18.dp)
+                                    )
                                 }
                             }
                         }
@@ -320,8 +355,9 @@ fun GitBackupScreen(onBack: () -> Unit) {
             }
 
             Text(
-                "仅「本 App 备份」的提交可回退；「仓库原有提交」是首次连接仓库时带下来的历史，不含本 App 数据。回退只恢复该版本的数据文件与附加目录，不删除之后新增的文件；应用数据恢复后需重启 App 才能生效。",
-                fontSize = 11.sp,
+                "仅「本 App 备份」可回退；「仓库原有提交」是首次连接时带下来的历史，不含本 App 数据。回退只恢复该版本数据与附加目录，不删除之后新增的文件；数据恢复后需重启 App。",
+                fontSize = 10.sp,
+                lineHeight = 14.sp,
                 color = Color(0xFF999999)
             )
         }
@@ -330,8 +366,8 @@ fun GitBackupScreen(onBack: () -> Unit) {
     confirmRestore?.let { target ->
         AlertDialog(
             onDismissRequest = { confirmRestore = null },
-            title = { Text("回退到该版本？") },
-            text = { Text("将用 ${target.shortId} 的数据覆盖当前数据，覆盖后需重启 App。确定继续？") },
+            title = { Text("回退到该版本？", fontSize = 15.sp) },
+            text = { Text("将用 ${target.shortId} 的数据覆盖当前数据，覆盖后需重启 App。确定继续？", fontSize = 13.sp) },
             confirmButton = {
                 TextButton(onClick = {
                     scope.launch {
@@ -353,6 +389,7 @@ fun GitBackupScreen(onBack: () -> Unit) {
     }
 }
 
+/** 紧凑字段：浮动小字 label + 固定 50dp 高，比默认 56dp 输入框省一截 */
 @Composable
 private fun Field(
     label: String,
@@ -364,12 +401,14 @@ private fun Field(
     OutlinedTextField(
         value = value,
         onValueChange = onValue,
-        label = { Text(label) },
-        placeholder = { Text(placeholder, fontSize = 11.sp) },
+        label = { Text(label, fontSize = 11.sp) },
+        placeholder = { Text(placeholder, fontSize = 10.sp) },
         singleLine = true,
-        modifier = Modifier.fillMaxWidth(),
+        textStyle = androidx.compose.ui.text.TextStyle(fontSize = 13.sp),
+        shape = UI_RADIUS_SM,
+        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Next),
         visualTransformation = if (password) PasswordVisualTransformation() else VisualTransformation.None,
-        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Next)
+        modifier = Modifier.fillMaxWidth().height(50.dp)
     )
 }
 
