@@ -81,12 +81,29 @@ object GitBackupManager {
 
             val fileCount = syncWorkingTree(context, repoDir) + syncExtraDirs(context, repoDir, config)
 
+            // 【关键】必须先 add 再 commit。JGit 的 Status 默认不含 untracked 文件，
+            // 且 CommitCommand 只提交已暂存内容——漏掉 add 会导致新数据永远显示
+            // "无变化"、从不提交也不推送（历史里只剩 clone 带下来的旧提交）。
+            // 只暂存本 App 管理的目录，避免把 clone 带下来的其他文件一并提交。
+            val patterns = arrayOf(
+                GitBackupCore.DATA_DIR,
+                GitBackupCore.PREFS_DIR,
+                GitBackupCore.EXTRA_DIR
+            )
+            git.add().apply { patterns.forEach { addFilepattern(it) } }.call()
+            // setUpdate 只处理已跟踪文件，用于暂存被删除的文件（普通 add 不会暂存删除）
+            git.add().setUpdate(true).apply { patterns.forEach { addFilepattern(it) } }.call()
+
             val status = git.status().call()
             val added = status.added.size
             val changed = status.changed.size + status.modified.size
             val removed = status.removed.size + status.missing.size
             if (added + changed + removed == 0) {
-                return BackupOutcome(true, "数据无变化，无需提交", fileCount = fileCount)
+                return BackupOutcome(
+                    ok = true,
+                    message = "数据无变化，无需提交（已同步 $fileCount 个文件，均与上次备份一致）",
+                    fileCount = fileCount
+                )
             }
 
             val commit = git.commit()
@@ -113,6 +130,22 @@ object GitBackupManager {
             return BackupOutcome(false, GitBackupCore.redact(e.message ?: e.javaClass.simpleName, config.token))
         } finally {
             git?.close()
+        }
+    }
+
+    /**
+     * 本地仓库实际绑定的 origin 地址（可能与配置里的不一致）。
+     * 展示给用户核对，避免"填了 A 仓库却一直在推 B 仓库"而不自知。
+     */
+    fun localOrigin(context: Context): String {
+        val gitDir = File(localRepoDir(context), ".git")
+        if (!gitDir.exists()) return ""
+        val repo = runCatching { FileRepositoryBuilder().setGitDir(gitDir).build() }.getOrNull()
+            ?: return ""
+        try {
+            return repo.config.getString("remote", "origin", "url").orEmpty()
+        } finally {
+            repo.close()
         }
     }
 
@@ -182,9 +215,24 @@ object GitBackupManager {
         }
     }
 
-    /** 首次：远程有内容则 clone；空仓库/不可达则本地 init 并绑定 origin */
+    /**
+     * 首次：远程有内容则 clone；空仓库/不可达则本地 init 并绑定 origin。
+     *
+     * 若本地仓库的 origin 与当前配置不一致（用户改过仓库地址），必须丢弃旧仓库重建——
+     * 否则会继续往旧仓库推送，且提交历史里混杂着无关仓库的记录。
+     */
     private fun ensureRepo(repoDir: File, config: GitBackupConfigStore.Config): Git {
-        if (File(repoDir, ".git").exists()) return Git.open(repoDir)
+        if (File(repoDir, ".git").exists()) {
+            val existing = Git.open(repoDir)
+            val origin = runCatching {
+                existing.remoteList().call().firstOrNull { it.name == "origin" }
+                    ?.urIs?.firstOrNull()?.toString()
+            }.getOrNull()
+            if (origin == config.repoUrl.trim()) return existing
+            // 地址变了：关掉旧仓库并删除，避免推错仓库、历史串台
+            existing.close()
+            repoDir.deleteRecursively()
+        }
 
         repoDir.mkdirs()
         return try {

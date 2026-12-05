@@ -69,4 +69,51 @@ class GitBackupJGitTest {
             dir.deleteRecursively()
         }
     }
+
+    /**
+     * 回归测试：JGit 的 Status 默认不包含未跟踪文件，且 CommitCommand 只提交已暂存内容。
+     * 这正是「已填入 0 项 / 数据无变化」类问题的根源——新写入 data/ 的文件必须先 add。
+     */
+    @Test
+    fun `untracked data files need add before status and commit`() {
+        val dir = File.createTempFile("gitbackup_add_test", "").apply { delete(); mkdirs() }
+        try {
+            val git = Git.init().setDirectory(dir).setInitialBranch("main").call()
+            val dataDir = File(dir, GitBackupCore.DATA_DIR).apply { mkdirs() }
+            val file = File(dataDir, "prompts.json")
+            file.writeText("{\"v\":1}", Charsets.UTF_8)
+
+            // 未 add：status 看不到新增文件 → 若据此判断就会误报"数据无变化"
+            val before = git.status().call()
+            assertEquals(0, before.added.size + before.changed.size + before.modified.size)
+
+            // 按生产代码的方式只暂存受管目录
+            val patterns = arrayOf(GitBackupCore.DATA_DIR, GitBackupCore.PREFS_DIR, GitBackupCore.EXTRA_DIR)
+            git.add().apply { patterns.forEach { addFilepattern(it) } }.call()
+            git.add().setUpdate(true).apply { patterns.forEach { addFilepattern(it) } }.call()
+
+            val after = git.status().call()
+            assertEquals(1, after.added.size)
+            assertTrue(after.added.contains("data/prompts.json"))
+
+            git.commit()
+                .setMessage(GitBackupCore.commitMessage("2026-12-05 16:30", 1, 1, 0, 0))
+                .setAuthor("tester", "test@local")
+                .setCommitter("tester", "test@local")
+                .call()
+            assertEquals(1, git.log().call().count())
+
+            // 删除文件后，普通 add 不暂存删除，setUpdate 才生效
+            file.delete()
+            val afterDel = git.status().call()
+            assertEquals(0, afterDel.added.size + afterDel.changed.size + afterDel.modified.size)
+            git.add().setUpdate(true).apply { patterns.forEach { addFilepattern(it) } }.call()
+            val stagedDel = git.status().call()
+            assertTrue(stagedDel.removed.isNotEmpty() || stagedDel.missing.isNotEmpty())
+
+            git.close()
+        } finally {
+            dir.deleteRecursively()
+        }
+    }
 }

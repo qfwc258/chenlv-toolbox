@@ -51,11 +51,13 @@ fun GitBackupScreen(onBack: () -> Unit) {
     var busy by remember { mutableStateOf(false) }
     var status by remember { mutableStateOf("") }
     var history by remember { mutableStateOf<List<GitBackupManager.CommitInfo>>(emptyList()) }
+    var localOrigin by remember { mutableStateOf("") }
     var confirmRestore by remember { mutableStateOf<GitBackupManager.CommitInfo?>(null) }
 
     fun refreshHistory() {
         scope.launch {
             history = withContext(Dispatchers.IO) { GitBackupManager.history(context) }
+            localOrigin = withContext(Dispatchers.IO) { GitBackupManager.localOrigin(context) }
         }
     }
 
@@ -127,6 +129,31 @@ fun GitBackupScreen(onBack: () -> Unit) {
                 fontSize = 11.sp,
                 color = Color(0xFF999999)
             )
+
+            // 显示本地仓库实际绑定的地址，让"改了地址却还推旧仓库"一眼可见
+            if (localOrigin.isNotBlank()) {
+                val mismatch = localOrigin.trim() != config.repoUrl.trim()
+                Card(
+                    colors = CardDefaults.cardColors(
+                        containerColor = if (mismatch) MaterialTheme.colorScheme.errorContainer
+                        else MaterialTheme.colorScheme.surfaceVariant
+                    )
+                ) {
+                    Column(Modifier.padding(12.dp)) {
+                        Text(
+                            if (mismatch) "⚠ 当前实际推送目标（与上方填写的地址不一致，备份时会自动重建）"
+                            else "当前推送目标",
+                            fontSize = 11.sp,
+                            color = if (mismatch) MaterialTheme.colorScheme.onErrorContainer else Color(0xFF777777)
+                        )
+                        Text(
+                            localOrigin,
+                            fontSize = 12.sp,
+                            color = if (mismatch) MaterialTheme.colorScheme.onErrorContainer else MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                }
+            }
 
             Field(label = "仓库地址（HTTPS）", value = config.repoUrl, placeholder = "https://github.com/用户名/仓库.git") { value ->
                 update { c -> c.copy(repoUrl = value) }
@@ -254,10 +281,13 @@ fun GitBackupScreen(onBack: () -> Unit) {
                 Text("暂无提交记录", fontSize = 12.sp, color = Color(0xFF999999))
             } else {
                 history.forEach { commit ->
+                    // 本 App 的备份提交以「备份 」开头；其他是首次 clone 带下来的仓库原有提交，
+                    // 它们不含本 App 的数据文件，回退只会误覆盖，因此不提供回退入口。
+                    val isBackup = commit.message.startsWith("备份 ")
                     Card(
                         Modifier
                             .fillMaxWidth()
-                            .clickable { confirmRestore = commit }
+                            .clickable { if (isBackup) confirmRestore = commit }
                     ) {
                         Row(
                             Modifier.padding(12.dp),
@@ -265,14 +295,24 @@ fun GitBackupScreen(onBack: () -> Unit) {
                         ) {
                             Column(Modifier.weight(1f)) {
                                 Text(commit.message, fontSize = 13.sp)
-                                Text(
-                                    "${commit.shortId} · ${formatTime(commit.timeMillis)}",
-                                    fontSize = 11.sp,
-                                    color = Color(0xFF999999)
-                                )
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    Text(
+                                        "${commit.shortId} · ${formatTime(commit.timeMillis)}",
+                                        fontSize = 11.sp,
+                                        color = Color(0xFF999999)
+                                    )
+                                    Spacer(Modifier.width(8.dp))
+                                    Text(
+                                        if (isBackup) "本 App 备份" else "仓库原有提交",
+                                        fontSize = 10.sp,
+                                        color = if (isBackup) BrandTokens.BrandRed else Color(0xFF999999)
+                                    )
+                                }
                             }
-                            IconButton(onClick = { confirmRestore = commit }) {
-                                Icon(Icons.Default.Delete, contentDescription = "回退到此版本", tint = BrandTokens.BrandRed)
+                            if (isBackup) {
+                                IconButton(onClick = { confirmRestore = commit }) {
+                                    Icon(Icons.Default.Delete, contentDescription = "回退到此版本", tint = BrandTokens.BrandRed)
+                                }
                             }
                         }
                     }
@@ -280,7 +320,7 @@ fun GitBackupScreen(onBack: () -> Unit) {
             }
 
             Text(
-                "回退会恢复该版本包含的数据文件与附加目录，不会删除之后新增的文件；应用数据恢复后需重启 App 才能生效。",
+                "仅「本 App 备份」的提交可回退；「仓库原有提交」是首次连接仓库时带下来的历史，不含本 App 数据。回退只恢复该版本的数据文件与附加目录，不删除之后新增的文件；应用数据恢复后需重启 App 才能生效。",
                 fontSize = 11.sp,
                 color = Color(0xFF999999)
             )
