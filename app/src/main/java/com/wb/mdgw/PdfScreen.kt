@@ -1448,7 +1448,9 @@ private fun SealSection(
                     .width(with(density) { vw.toDp() })
                     .height(with(density) { vh.toDp() })
                     .align(Alignment.Center)
-                    .background(Color.White, UI_RADIUS_SM)
+                    // 页面下方垫灰底：缩放/平移露出页面边界时能明显区分「纸」与「背景」。
+                    // 内层 PDF 页面 Box 仍是白底，只有页面之外的区域才透出这层灰色。
+                    .background(BrandTokens.SubtleGray, UI_RADIUS_SM)
                     .border(1.dp, BrandTokens.Hairline, UI_RADIUS_SM)
                     .clip(UI_RADIUS_SM)
             ) {
@@ -1495,6 +1497,18 @@ private fun SealSection(
                                         lastSpan = if (active.size >= 2)
                                             (active[0].position - active[1].position).getDistance() else 0f
                                         continue
+                                    }
+
+                                    // 【修复】双指缩放时：若落点没命中任何标记（targetId==null），
+                                    // 但已有选中的签名/印章，则锁定该选中标记为操作目标。
+                                    // 此前落点在 PDF 空白处会得到 null，双指缩放就错误地作用到页面。
+                                    // 落点已命中某标记时不覆盖，尊重用户当次点选的目标。
+                                    if (active.size >= 2 && targetId == null) {
+                                        selectedId?.let { sid ->
+                                            if (marks.any { it.id == sid && markBitmaps.containsKey(it.id) }) {
+                                                targetId = sid
+                                            }
+                                        }
                                     }
 
                                     val centroid = active.fold(Offset.Zero) { acc, c -> acc + c.position }

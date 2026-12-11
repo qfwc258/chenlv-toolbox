@@ -254,7 +254,9 @@ fun AppScreen(initialUri: Uri? = null) {
 
                 // 无自带标题栏的页面：统一套一个带返回的标题栏
                 AnimatedVisibility(route == Route.PDF, enter = fadeIn(), exit = fadeOut()) {
-                    SimpleScreenFrame("PDF 处理", onBack = { route = Route.HOME }) {
+                    // PDF 页自行控制内边距（签章预览需满宽、顶部紧凑），去掉统一 body padding 避免双重留白
+                    SimpleScreenFrame("PDF 处理", onBack = { route = Route.HOME },
+                        bodyPadding = androidx.compose.foundation.layout.PaddingValues(0.dp)) {
                         PdfScreen(
                             initialUri = searchRecentUri ?: pendingPdfUri ?: initialUri.takeIf { initialRoute == Route.PDF },
                             snackbar = snackbar
