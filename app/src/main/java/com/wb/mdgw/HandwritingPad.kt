@@ -55,7 +55,10 @@ private class SignatureStroke(val color: Color, val width: Float) {
         times.add(timeMs)
     }
 
-    /** 抬笔时按笔锋档算好每点宽度 */
+    /**
+     * 按笔锋档实时重算每点宽度系数。书写过程中每次加点都调用，
+     * 这样边写边能看到变细效果，而不是等抬笔后才「保持原样」。
+     */
     fun finish(strength: BrushDynamics.Strength) {
         val samples = points.zip(times) { p, t -> BrushDynamics.Sample(p.x, p.y, t) }
         widths = BrushDynamics.widths(samples, strength)
@@ -79,6 +82,11 @@ fun HandwritingPadDialog(
     var inkIndex by remember { mutableIntStateOf(0) }
     var strokeWidth by remember { mutableFloatStateOf(9f) } // 默认「中」
     var brushStrength by remember { mutableStateOf(defaultBrush) }
+    // 手势回调 lambda 不随重组更新：用 rememberUpdatedState 保证切换笔锋/笔宽/笔色档位后
+    // 当前这一笔立刻用新值（pointerInput 用稳定 Unit key，避免换档位时中断正在书写的笔画）
+    val brushStrengthState = rememberUpdatedState(brushStrength)
+    val strokeWidthState = rememberUpdatedState(strokeWidth)
+    val inkIndexState = rememberUpdatedState(inkIndex)
     val strokes = remember { mutableStateListOf<SignatureStroke>() }
     // Path 是可变对象，修改它不会触发重组；用版本号强制 Canvas 重绘。
     var version by remember { mutableIntStateOf(0) }
@@ -149,20 +157,24 @@ fun HandwritingPadDialog(
                         .fillMaxWidth()
                         .background(Color.White, RoundedCornerShape(8.dp))
                         .clip(RoundedCornerShape(8.dp))
-                        .pointerInput(inkIndex, strokeWidth) {
+                        .pointerInput(Unit) {
                             detectDragGestures(
                                 onDragStart = { offset ->
-                                    val s = SignatureStroke(INK_COLORS[inkIndex].color, strokeWidth)
+                                    val s = SignatureStroke(INK_COLORS[inkIndexState.value].color, strokeWidthState.value)
                                     s.add(offset, System.currentTimeMillis())
                                     strokes.add(s)
                                     version++
                                 },
                                 onDrag = { change, _ ->
-                                    strokes.lastOrNull()?.add(change.position, System.currentTimeMillis())
+                                    strokes.lastOrNull()?.let { s ->
+                                        s.add(change.position, System.currentTimeMillis())
+                                        // 实时重算：边写边显示笔锋，抬笔后不再「保持原样」
+                                        s.finish(brushStrengthState.value)
+                                    }
                                     version++
                                 },
-                                onDragEnd = { strokes.lastOrNull()?.finish(brushStrength); version++ },
-                                onDragCancel = { strokes.lastOrNull()?.finish(brushStrength); version++ }
+                                onDragEnd = { strokes.lastOrNull()?.finish(brushStrengthState.value); version++ },
+                                onDragCancel = { strokes.lastOrNull()?.finish(brushStrengthState.value); version++ }
                             )
                         }
                         .onSizeChanged { canvasSize = it }

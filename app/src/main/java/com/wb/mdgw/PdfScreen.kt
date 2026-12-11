@@ -15,6 +15,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectDragGestures
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.detectTransformGestures
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.ui.draw.clip
@@ -1412,6 +1413,18 @@ private fun SealSection(
                     modifier = Modifier
                         .matchParentSize()
                         .pointerInput(Unit) {
+                            // 点选：detectTapGestures 只在「抬起且未位移」时回调，
+                            // 与下方 transform 互补——拖动/缩放走 transform，纯点击走 tap。
+                            // 【关键】标记本体 Box 不能加 .clickable：它在上层消费 down，
+                            // 会让本层的 detectTransformGestures 收不到事件而无法拖动/缩放。
+                            detectTapGestures { offset ->
+                                val docX = (offset.x - vw / 2f - docOffsetX) / docScale + vw / 2f
+                                val docY = (offset.y - vh / 2f - docOffsetY) / docScale + vh / 2f
+                                val hit = marks.asReversed().firstOrNull { m ->
+                                    markBitmaps.containsKey(m.id) && m.hit(docX, docY)
+                                }
+                                if (hit != null) selectedId = hit.id
+                            }
                             detectTransformGestures { centroid, pan, zoom, _ ->
                                 val docX = (centroid.x - vw / 2f - docOffsetX) / docScale + vw / 2f
                                 val docY = (centroid.y - vh / 2f - docOffsetY) / docScale + vh / 2f
@@ -1485,8 +1498,10 @@ private fun SealSection(
                                     if (isSel) 1.dp else 0.dp,
                                     if (isSel) MaterialTheme.colorScheme.primary else Color.Transparent,
                                     RoundedCornerShape(2.dp)
-                                )
-                                .clickable { selectedId = mark.id },
+                                ),
+                            // 【重要】此处不要加 .clickable：它在上层消费了 down 事件，
+                            // 会导致下层手势层的 detectTransformGestures 收不到事件，
+                            // 表现为签名无法拖动/缩放。选中改由手势层的 tap 检测完成。
                             contentAlignment = Alignment.Center
                         ) {
                             Image(
