@@ -46,9 +46,11 @@ private val WIDTH_PRESETS = listOf(
 
 private class SignatureStroke(val color: Color, val width: Float) {
     val path = Path()
+    val points = mutableListOf<Offset>() // 原始触点，用于构造矢量签名
     private var last: Offset? = null
 
     fun add(point: Offset) {
+        points.add(point)
         val previous = last
         if (previous == null) {
             path.moveTo(point.x, point.y)
@@ -73,7 +75,7 @@ private class SignatureStroke(val color: Color, val width: Float) {
 @Composable
 fun HandwritingPadDialog(
     onDismiss: () -> Unit,
-    onDone: (Bitmap, String) -> Unit
+    onDone: (Bitmap, SignatureVector, String) -> Unit
 ) {
     var name by remember { mutableStateOf("我的签名") }
     var inkIndex by remember { mutableIntStateOf(0) }
@@ -232,8 +234,26 @@ fun HandwritingPadDialog(
                                 }
                                 cv.drawPath(s.path.asAndroidPath(), paint)
                             }
-                            val trimmed = SignatureBitmap.trim(bmp)
-                            if (trimmed != null) onDone(trimmed, name)
+                            // 计算紧包围盒（用于矢量归一化）
+                            val pixels = IntArray(bmp.width * bmp.height)
+                            bmp.getPixels(pixels, 0, bmp.width, 0, 0, bmp.width, bmp.height)
+                            val bounds = SignatureGeometry.trimBounds(pixels, bmp.width, bmp.height)
+                            if (bounds != null) {
+                                val raw = strokes.map { s ->
+                                    SignatureVector.Companion.RawStroke(
+                                        s.color.toArgb(), s.width,
+                                        s.points.map { it.x to it.y }
+                                    )
+                                }
+                                val vector = SignatureVector.fromStrokes(raw, bounds)
+                                if (vector != null) {
+                                    // 兜底 PNG：用矢量按默认倍率渲染，保证缩略图/旧路径与矢量一致
+                                    val previewW = bounds.width.coerceAtMost(600)
+                                    val preview = SignatureRender.render(vector, previewW, 1.8f)
+                                        ?: SignatureBitmap.trim(bmp)
+                                    if (preview != null) onDone(preview, vector, name)
+                                }
+                            }
                             onDismiss()
                         },
                         modifier = Modifier.weight(1f)
