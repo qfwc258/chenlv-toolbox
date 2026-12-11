@@ -123,6 +123,36 @@ jobs:
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 
+      - name: Cleanup old source repo releases (keep 5)
+        # 源码仓 Release 仅保留最近 5 个 APK，删除更早的以控制仓库体积。
+        # 清理属维护性操作，失败不阻断构建。
+        continue-on-error: true
+        run: |
+          set +e
+          REPO="qfwc258/chenlv-toolbox"
+          KEEP=5
+          echo "→ 清理 $REPO 旧 Release（保留最近 $KEEP 个）..."
+          count=$(gh api "repos/$REPO/releases?per_page=100" --jq 'length' 2>/dev/null)
+          if [ -z "$count" ] || [ "$count" -le 0 ]; then
+            echo "无法列出 Release，跳过清理。"
+            exit 0
+          fi
+          echo "当前共 $count 个 Release。"
+          if [ "$count" -le "$KEEP" ]; then
+            echo "不超过 $KEEP 个，无需清理。"
+            exit 0
+          fi
+          # gh api 默认按 created_at 降序，.[KEEP:] 即第 KEEP+1 个及更早的需删除
+          to_delete=$(gh api "repos/$REPO/releases?per_page=100" --jq ".[${KEEP}:] | .[].id" 2>/dev/null)
+          for id in $to_delete; do
+            echo "删除旧 Release id=$id"
+            gh api -X DELETE "repos/$REPO/releases/$id" >/dev/null 2>&1
+            if [ $? -eq 0 ]; then echo "  ✓ 已删除"; else echo "  ✗ 删除失败（继续）"; fi
+          done
+          echo "清理完成。"
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
       - name: Publish APK to xccapk (best-effort)
         # 跨仓发布到公开分发仓库 qfwc258/xccapk。
         # 关键约束：本仓自带的 GITHUB_TOKEN 不能写其它仓库，必须用对 xccapk 有
@@ -159,3 +189,35 @@ jobs:
           else
             echo "✓ xccapk 发布成功：${TAG}"
           fi
+
+      - name: Trim old xccapk releases (keep 5)
+        # 分发仓 qfwc258/xccapk 只保留最近 5 个 Release，避免磁盘占用累积。
+        # 与源码仓清理策略一致；令牌缺失或越权时跳过，不影响主构建。
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ secrets.XCCAPK }}
+        run: |
+          set +e
+          KEEP=5
+          REPO=qfwc258/xccapk
+          if [ -z "$GH_TOKEN" ]; then
+            echo "::warning::未配置 secrets.XCCAPK，跳过 xccapk 清理。"
+            exit 0
+          fi
+          if ! gh api repos/$REPO >/dev/null 2>&1; then
+            echo "::warning::令牌无 $REPO 访问权限，跳过清理。"
+            exit 0
+          fi
+          count=$(gh api "repos/$REPO/releases?per_page=100" --jq 'length' 2>/dev/null)
+          echo "当前共 $count 个 Release。"
+          if [ "$count" -le "$KEEP" ]; then
+            echo "不超过 $KEEP 个，无需清理。"
+            exit 0
+          fi
+          to_delete=$(gh api "repos/$REPO/releases?per_page=100" --jq ".[${KEEP}:] | .[].id" 2>/dev/null)
+          for id in $to_delete; do
+            echo "删除旧 Release id=$id"
+            gh api -X DELETE "repos/$REPO/releases/$id" >/dev/null 2>&1
+            if [ $? -eq 0 ]; then echo "  ✓ 已删除"; else echo "  ✗ 删除失败（继续）"; fi
+          done
+          echo "清理完成。"

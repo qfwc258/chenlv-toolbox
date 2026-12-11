@@ -1605,6 +1605,18 @@ private fun SealSection(
                                         last = centroid
                                         lastSpan = span
 
+                                        // 双指捏合聚焦：选中标记后，双指手势优先缩放该标记而非缩放页面。
+                                        // 此前双指捏合始终走 PAGE 模式缩放整页，导致选中的签名无法用双指调整大小。
+                                        if (mode == MarkGestureMode.PAGE && active.size >= 2 && span > 0f) {
+                                            val focus = selectedId?.let { sid -> marks.firstOrNull { it.id == sid } }
+                                            if (focus != null) {
+                                                mode = MarkGestureMode.SCALE
+                                                targetId = focus.id
+                                                startWidth = focus.widthPx
+                                                scaleStartSpan = 0f // 下一帧用当前跨度初始化
+                                            }
+                                        }
+
                                         val id = targetId
                                         val idx = id?.let { i -> marks.indexOfFirst { it.id == i } } ?: -1
                                         when (mode) {
@@ -1699,17 +1711,20 @@ private fun SealSection(
                         val isSel = selectedId == mark.id
                         Box(
                             modifier = Modifier
-                                .offset {
-                                    IntOffset(
-                                        (mark.centerX - wPx / 2f).roundToInt(),
-                                        (mark.centerY - hPx / 2f).roundToInt()
-                                    )
-                                }
                                 .then(
                                     if (wPx > 0f) Modifier.requiredSize(
                                         with(density) { wPx.toDp() }, with(density) { hPx.toDp() }
                                     ) else Modifier
                                 )
+                                // 用浮点 graphicsLayer 平移定位，保留亚像素精度。
+                                // 此前用 IntOffset(... roundToInt()) 每帧取整，慢速拖动时出现
+                                // 像素级跳动、不跟手；graphicsLayer 的 translation 是浮点渲染平移，
+                                // 不被父层 docScale 缩放影响（已由父 graphicsLayer 统一处理），
+                                // 拖动平滑。命中测试走 m.hit 数学计算，不依赖布局位置，故不受影响。
+                                .graphicsLayer {
+                                    translationX = mark.centerX - wPx / 2f
+                                    translationY = mark.centerY - hPx / 2f
+                                }
                                 .border(
                                     if (isSel) 1.dp else 0.dp,
                                     if (isSel) MaterialTheme.colorScheme.primary else Color.Transparent,
