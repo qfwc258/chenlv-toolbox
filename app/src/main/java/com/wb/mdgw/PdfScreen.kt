@@ -533,12 +533,15 @@ fun PdfScreen(initialUri: Uri? = null, snackbar: SnackbarHostState) {
         )
     }
 
+    // 签名/盖章页：一屏固定布局（不滚动、左右不留边距，预览区自适应剩余高度）
+    val sealOneScreen = tab == PdfTab.SEAL && pdfBytes != null
     Column(
         modifier = Modifier
             .fillMaxSize()
-            .verticalScroll(rememberScrollState())
-            .padding(12.dp),
-        verticalArrangement = Arrangement.spacedBy(UI_SPACE_CARD)
+            .then(if (sealOneScreen) Modifier else Modifier.verticalScroll(rememberScrollState()))
+            .padding(horizontal = if (sealOneScreen) 4.dp else 12.dp,
+                vertical = if (sealOneScreen) 6.dp else 12.dp),
+        verticalArrangement = Arrangement.spacedBy(if (sealOneScreen) 6.dp else UI_SPACE_CARD)
     ) {
         // ---------- 功能页签 ----------
         SegmentedTabs(
@@ -589,6 +592,30 @@ fun PdfScreen(initialUri: Uri? = null, snackbar: SnackbarHostState) {
                                 }
                             }
                         }
+                    }
+                }
+            }
+        } else if (sealOneScreen) {
+            // 签名/盖章一屏模式：文件选择压成单行，给预览区让出高度
+            ElevatedCard(shape = UI_RADIUS_MD) {
+                Row(
+                    Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 6.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Icon(Icons.Default.PictureAsPdf, contentDescription = null,
+                        modifier = Modifier.size(18.dp), tint = MaterialTheme.colorScheme.primary)
+                    Spacer(Modifier.width(6.dp))
+                    Column(Modifier.weight(1f)) {
+                        Text(fileName.ifBlank { "选择 PDF 文件" },
+                            fontSize = 13.sp, fontWeight = FontWeight.Medium,
+                            maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        val kb = (pdfBytes?.size ?: 0) / 1024
+                        Text(if (kb > 1024) "${kb / 1024} MB" else "$kb KB",
+                            fontSize = 10.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                    TextButton(onClick = { pdfPicker.launch(arrayOf("application/pdf")) },
+                        enabled = !busy, contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp)) {
+                        Text("更换", fontSize = 12.sp)
                     }
                 }
             }
@@ -663,6 +690,8 @@ fun PdfScreen(initialUri: Uri? = null, snackbar: SnackbarHostState) {
                     context = context, scope = scope, density = density,
                     pdfBytes = pdfBytes!!, fileName = fileName,
                     snackbar = snackbar,
+                    modifier = if (sealOneScreen) Modifier.weight(1f) else Modifier,
+                    oneScreen = sealOneScreen,
                     onBusy = { busy = it }, onError = {
                         errorMessage = it
                         showErrorDialog = true
@@ -1222,6 +1251,8 @@ private fun SealSection(
     pdfBytes: ByteArray,
     fileName: String,
     snackbar: SnackbarHostState,
+    modifier: Modifier = Modifier,
+    oneScreen: Boolean = false,
     onBusy: (Boolean) -> Unit,
     onError: (String) -> Unit
 ) {
@@ -1377,34 +1408,48 @@ private fun SealSection(
         }
     }
 
-    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        // ===== 页码条 =====
+    Column(
+        modifier = modifier.then(if (oneScreen) Modifier.fillMaxSize() else Modifier),
+        verticalArrangement = Arrangement.spacedBy(if (oneScreen) 4.dp else 12.dp)
+    ) {
+        // ===== 页码条（紧凑）=====
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Text("第", fontSize = 14.sp)
-            IconButton(onClick = { if (currentPage > 0) currentPage-- }, enabled = currentPage > 0) {
+            Text("第", fontSize = 13.sp)
+            IconButton(onClick = { if (currentPage > 0) currentPage-- },
+                enabled = currentPage > 0, modifier = Modifier.size(34.dp)) {
                 Icon(Icons.Default.KeyboardArrowLeft, contentDescription = "上一页")
             }
-            Text("${currentPage + 1}", fontSize = 16.sp, fontWeight = FontWeight.Bold)
-            Text("/ 共 $pageCount 页", fontSize = 14.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            IconButton(onClick = { if (currentPage < pageCount - 1) currentPage++ }, enabled = currentPage < pageCount - 1) {
+            Text("${currentPage + 1}", fontSize = 15.sp, fontWeight = FontWeight.Bold)
+            Text("/ 共 $pageCount 页", fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            IconButton(onClick = { if (currentPage < pageCount - 1) currentPage++ },
+                enabled = currentPage < pageCount - 1, modifier = Modifier.size(34.dp)) {
                 Icon(Icons.Default.KeyboardArrowRight, contentDescription = "下一页")
             }
             Spacer(Modifier.weight(1f))
-            TextButton(onClick = { docScale = 1f; docOffsetX = 0f; docOffsetY = 0f }) { Text("重置视图") }
+            TextButton(onClick = { docScale = 1f; docOffsetX = 0f; docOffsetY = 0f },
+                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp)) { Text("重置视图", fontSize = 13.sp) }
         }
 
         // ===== 预览区：PDF 页面带边界框；签名/印章可拖动缩放旋转；文档可缩放平移 =====
-        BoxWithConstraints(Modifier.fillMaxWidth()) {
-            val vw = constraints.maxWidth.toFloat()
+        BoxWithConstraints(
+            Modifier.fillMaxWidth().then(if (oneScreen) Modifier.weight(1f) else Modifier)
+        ) {
+            val maxW = constraints.maxWidth.toFloat()
             val ratio = if (pdfPageW > 0f) pdfPageH / pdfPageW else 1.414f
+            // 一屏模式：按 contain 把整页缩放进「宽/剩余高」内，完整显示且不撑出屏幕；
+            // 非一屏模式保持原逻辑（按宽度撑高）。
+            val vw = if (oneScreen && constraints.maxHeight > 0)
+                minOf(maxW, constraints.maxHeight.toFloat() / ratio)
+            else maxW
             val vh = vw * ratio
             viewW = vw; viewH = vh
 
             Box(
                 modifier = Modifier
-                    .fillMaxWidth()
+                    .width(with(density) { vw.toDp() })
                     .height(with(density) { vh.toDp() })
-                    .background(BrandTokens.SubtleGray, UI_RADIUS_SM)
+                    .align(Alignment.Center)
+                    .background(Color.White, UI_RADIUS_SM)
                     .border(1.dp, BrandTokens.Hairline, UI_RADIUS_SM)
                     .clip(UI_RADIUS_SM)
             ) {
@@ -1412,11 +1457,13 @@ private fun SealSection(
                 Box(
                     modifier = Modifier
                         .matchParentSize()
+                        // 【关键修复】tap 与 transform 必须是两个独立的 pointerInput 修饰符。
+                        // detectTapGestures 内部是 awaitEachGesture 无限循环，若与
+                        // detectTransformGestures 写在同一个 pointerInput{} 里，后者永远
+                        // 不会执行 —— 表现为签名与 PDF 页面都无法拖动/缩放。
+                        // 拆成两个独立修饰符后，Compose 会把同一系列事件依次分发给两者：
+                        // 纯点击由 tap 处理选中，拖动/缩放由 transform 处理，互不阻塞。
                         .pointerInput(Unit) {
-                            // 点选：detectTapGestures 只在「抬起且未位移」时回调，
-                            // 与下方 transform 互补——拖动/缩放走 transform，纯点击走 tap。
-                            // 【关键】标记本体 Box 不能加 .clickable：它在上层消费 down，
-                            // 会让本层的 detectTransformGestures 收不到事件而无法拖动/缩放。
                             detectTapGestures { offset ->
                                 val docX = (offset.x - vw / 2f - docOffsetX) / docScale + vw / 2f
                                 val docY = (offset.y - vh / 2f - docOffsetY) / docScale + vh / 2f
@@ -1425,6 +1472,8 @@ private fun SealSection(
                                 }
                                 if (hit != null) selectedId = hit.id
                             }
+                        }
+                        .pointerInput(Unit) {
                             detectTransformGestures { centroid, pan, zoom, _ ->
                                 val docX = (centroid.x - vw / 2f - docOffsetX) / docScale + vw / 2f
                                 val docY = (centroid.y - vh / 2f - docOffsetY) / docScale + vh / 2f
@@ -1534,20 +1583,34 @@ private fun SealSection(
                                         .background(MaterialTheme.colorScheme.primary)
                                         .border(2.dp, Color.White, RoundedCornerShape(50))
                                         .pointerInput(mark.id) {
+                                            // 【修复】以手柄自身圆心为轴计算角度：
+                                            // pos 是相对手柄 Box 的局部坐标（手柄 22dp 见方，圆心=11dp），
+                                            // 原实现却拿它去减 wPx/2、hPx/2（文档坐标系的标记中心），
+                                            // 两套坐标系混用 → 角度几乎是常量，旋转失效。
+                                            // 手指可按住手柄画圈，移出手柄范围后事件仍会捕获。
+                                            val c = with(density) { 11.dp.toPx() }
                                             var startAngle = 0f
                                             var startRotation = 0f
                                             detectDragGestures(
                                                 onDragStart = { pos ->
-                                                    startAngle = SignatureRender.angleDeg(wPx / 2f, hPx / 2f, pos.x, pos.y)
-                                                    startRotation = mark.rotation
+                                                    startAngle = SignatureRender.angleDeg(c, c, pos.x, pos.y)
+                                                    // pointerInput key=mark.id，lambda 捕获的是首次组合的旧 mark；
+                                                    // 必须从列表按 id 实时读取当前旋转值，否则只能旋转一次。
+                                                    startRotation = marks.firstOrNull { it.id == mark.id }?.rotation
+                                                        ?: mark.rotation
                                                 },
                                                 onDrag = { change, _ ->
-                                                    val ang = SignatureRender.angleDeg(wPx / 2f, hPx / 2f,
+                                                    val ang = SignatureRender.angleDeg(c, c,
                                                         change.position.x, change.position.y)
-                                                    val idx = marks.indexOf(mark)
+                                                    var delta = ang - startAngle
+                                                    // 处理跨越 ±180° 时的跳变
+                                                    while (delta > 180f) delta -= 360f
+                                                    while (delta < -180f) delta += 360f
+                                                    val idx = marks.indexOfFirst { it.id == mark.id }
                                                     if (idx >= 0) {
-                                                        mark.rotation = (startRotation + ang - startAngle).coerceIn(0f, 360f)
-                                                        marks[idx] = mark.copy()
+                                                        marks[idx] = marks[idx].copy(
+                                                            rotation = (startRotation + delta).coerceIn(0f, 360f)
+                                                        )
                                                     }
                                                 }
                                             )
@@ -1564,13 +1627,13 @@ private fun SealSection(
             }
         }
 
-        if (marks.isNotEmpty()) {
+        if (marks.isNotEmpty() && !oneScreen) {
             Text("已放置 ${marks.size} 个标记（签名/印章可混排），点选后拖动、双指缩放或拖右下角旋转。",
                 fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
 
         // ===== 底部工具条 =====
-        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        Column(verticalArrangement = Arrangement.spacedBy(if (oneScreen) 4.dp else 6.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 listOf(MarkSource.SIGN to "签名", MarkSource.SEAL to "印章").forEach { (src, label) ->
                     val isSel = source == src
@@ -1861,11 +1924,12 @@ private fun SealSection(
                     }
                 }
             },
-            modifier = Modifier.fillMaxWidth().height(UI_PRIMARY_BUTTON_HEIGHT), shape = UI_BTN_RADIUS
+            modifier = Modifier.fillMaxWidth().height(if (oneScreen) 44.dp else UI_PRIMARY_BUTTON_HEIGHT),
+            shape = UI_BTN_RADIUS
         ) {
-            Icon(Icons.Default.GppGood, contentDescription = null, modifier = Modifier.size(20.dp))
-            Spacer(Modifier.width(8.dp))
-            Text("签名/盖章并导出（${marks.size} 个标记）", fontSize = 16.sp, fontWeight = FontWeight.Bold)
+            Icon(Icons.Default.GppGood, contentDescription = null, modifier = Modifier.size(18.dp))
+            Spacer(Modifier.width(6.dp))
+            Text("签名/盖章并导出（${marks.size} 个标记）", fontSize = 15.sp, fontWeight = FontWeight.Bold)
         }
     }
 }
