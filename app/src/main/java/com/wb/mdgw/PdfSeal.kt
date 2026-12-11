@@ -27,13 +27,20 @@ object PdfSeal {
      * 由印章中心（PDF 左下角原点）与边长，算出 [PDPageContentStream.drawImage]
      * 所需的左下角矩形 (x, y, w, h)。圆形/方形统一用同一边长。
      */
-    fun sealRect(pdfCenterX: Float, pdfCenterY: Float, sealPtSize: Float): PDRectangle {
-        val half = sealPtSize / 2f
+    fun sealRect(pdfCenterX: Float, pdfCenterY: Float, sealPtSize: Float): PDRectangle =
+        sealRect(pdfCenterX, pdfCenterY, sealPtSize, sealPtSize)
+
+    /**
+     * 长方形标记（手写签名）的绘制矩形：宽度/高度独立，避免把长条签名压成方块。
+     */
+    fun sealRect(pdfCenterX: Float, pdfCenterY: Float, widthPt: Float, heightPt: Float): PDRectangle {
+        val halfW = widthPt / 2f
+        val halfH = heightPt / 2f
         return PDRectangle(
-            (pdfCenterX - half).coerceAtLeast(0f),
-            (pdfCenterY - half).coerceAtLeast(0f),
-            sealPtSize,
-            sealPtSize
+            (pdfCenterX - halfW).coerceAtLeast(0f),
+            (pdfCenterY - halfH).coerceAtLeast(0f),
+            widthPt,
+            heightPt
         )
     }
 
@@ -92,6 +99,31 @@ object PdfSeal {
         PDDocument.load(srcPdf).use { doc ->
             val image = LosslessFactory.createFromImage(doc, bitmap)
             applySeal(doc, pageIndex, sealRect(pdfCenterX, pdfCenterY, sealPtSize), alpha, image, prepend)
+            doc.save(outPdf)
+        }
+    }
+
+    /**
+     * 手写签名批量绘制：同一张签名位图按宽高比绘制到指定页（可多页）。
+     * 签名是长方形，宽度/高度分别给出；alpha 已由调用方预乘到位图里。
+     */
+    fun sealPdfWithMarks(
+        srcPdf: File,
+        outPdf: File,
+        pages: Collection<Int>,
+        pdfCenterX: Float,
+        pdfCenterY: Float,
+        widthPt: Float,
+        heightPt: Float,
+        alpha: Float,
+        bitmap: Bitmap,
+        prepend: Boolean = false
+    ) {
+        PDDocument.load(srcPdf).use { doc ->
+            val valid = pages.filter { it in 0 until doc.numberOfPages }.distinct().ifEmpty { listOf(0) }
+            val image = LosslessFactory.createFromImage(doc, bitmap)
+            val rect = sealRect(pdfCenterX, pdfCenterY, widthPt, heightPt)
+            valid.forEach { page -> applySeal(doc, page, rect, alpha, image, prepend) }
             doc.save(outPdf)
         }
     }

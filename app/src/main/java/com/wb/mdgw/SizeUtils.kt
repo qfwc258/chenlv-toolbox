@@ -36,4 +36,19 @@ object SizeUtils {
     /** 拖拽/缩放时允许的最小、最大边长（pt），防止印章过小或过大 */
     val MIN_SEAL_PT: Float = cmToPt(1.0f)
     val MAX_SEAL_PT: Float = cmToPt(6.0f)
+
+    // ===== 手写签名宽度预设（签名是长方形，按宽度设定，高度按图片比例自动算）=====
+    const val SIGN_SMALL_CM = 3.0f
+    const val SIGN_MEDIUM_CM = 4.5f
+    const val SIGN_LARGE_CM = 6.0f
+
+    enum class SignaturePreset(val label: String, val cm: Float) {
+        SMALL("小", SIGN_SMALL_CM),
+        MEDIUM("中", SIGN_MEDIUM_CM),
+        LARGE("大", SIGN_LARGE_CM)
+    }
+
+    /** 签名宽度范围（pt）：比印章宽，长条签名才不会缩成一团 */
+    val MIN_SIGN_PT: Float = cmToPt(1.5f)
+    val MAX_SIGN_PT: Float = cmToPt(12.0f)
 }

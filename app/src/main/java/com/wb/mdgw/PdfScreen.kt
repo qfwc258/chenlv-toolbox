@@ -52,6 +52,8 @@ import kotlin.math.roundToInt
 
 private enum class PdfTab { SPLIT, MERGE, PAGE_NUM, SEAL }
 private enum class PdfStage { IDLE, LOADED, DONE }
+/** 盖章/签名共用同一套定位预览：这里只区分图片来源。 */
+private enum class MarkSource { SEAL, SIGN }
 
 /** 大文件阈值（MB），超过则弹出警告 */
 private const val LARGE_FILE_MB = 30
@@ -819,7 +821,7 @@ fun PdfScreen(initialUri: Uri? = null, snackbar: SnackbarHostState) {
                     Text("功能说明", fontWeight = FontWeight.Bold)
                     Spacer(Modifier.height(2.dp))
                     Text("• 加页码：在每页按所选位置叠加页码，不改变原文字与版式", fontSize = 14.sp)
-                    Text("• 盖章：选择透明印章 PNG，拖拽定位后衬在文字下方导出", fontSize = 14.sp)
+                    Text("• 盖章/签名：选透明印章 PNG 或直接屏幕手写，拖动定位、缩放旋转后导出", fontSize = 14.sp)
                     Text("• 拆分：按页号一次拆成多份独立 PDF，命名为「证据1-名称[-后缀]」等\n• 合并：多份 PDF 按顺序合成一份，可选加页码", fontSize = 14.sp)
                     Text("• 纯本地处理，文件不上传任何服务器", fontSize = 14.sp)
                     Spacer(Modifier.height(4.dp))
@@ -1246,6 +1248,9 @@ private fun SealSection(
     var currentPage by remember { mutableStateOf(0) }
     if (currentPage >= pageCount && pageCount > 0) currentPage = pageCount - 1
 
+    // 预览定位是否已完成；换图/换签名后要重新按新宽高比初始化
+    var initialized by remember { mutableStateOf(false) }
+
     // 印章图片：选择 PNG → 复制私有目录 → 解码预览
     var sealPath by remember { mutableStateOf<String?>(null) }
     var sealBitmap by remember { mutableStateOf<androidx.compose.ui.graphics.ImageBitmap?>(null) }
@@ -1262,6 +1267,7 @@ private fun SealSection(
                 if (bmp == null) throw IllegalStateException("无法解码该图片，请选择透明 PNG 印章")
                 sealPath = dst.absolutePath
                 sealBitmap = bmp.asImageBitmap()
+                initialized = false
             }.onFailure {
                 onError(friendlyError(it))
             }
@@ -1286,7 +1292,21 @@ private fun SealSection(
     var sealCenterX by remember { mutableStateOf(0f) }
     var sealCenterY by remember { mutableStateOf(0f) }
     var sealScreenSize by remember { mutableStateOf(0f) }
-    var initialized by remember { mutableStateOf(false) }
+
+    // ---------- 手写签名专有状态 ----------
+    var source by remember { mutableStateOf(MarkSource.SEAL) }
+    var showPad by remember { mutableStateOf(false) }
+    var showLibrary by remember { mutableStateOf(false) }
+    var signatures by remember { mutableStateOf(SignatureStore.list(context)) }
+    var applyAllPages by remember { mutableStateOf(false) }
+
+    fun loadSignature(info: SignatureStore.Info) {
+        val bmp = SignatureStore.load(info.path) ?: return
+        sealPath = info.path
+        sealBitmap = bmp.asImageBitmap()
+        initialized = false
+        source = MarkSource.SIGN
+    }
 
     // 当前预览页位图
     var previewBmp by remember { mutableStateOf<androidx.compose.ui.graphics.ImageBitmap?>(null) }
@@ -1324,25 +1344,62 @@ private fun SealSection(
 
     // 由尺寸来源计算厘米值
     val sealCm: Float = selectedPreset?.cm ?: (customCm.toFloatOrNull() ?: 4f)
+    // 签名是长方形，按宽度设定；高度由 PNG 宽高比自动推导。
+    var signPreset by remember { mutableStateOf<SizeUtils.SignaturePreset?>(SizeUtils.SignaturePreset.MEDIUM) }
+    var customSignCm by remember { mutableStateOf("4.5") }
+    val signWidthCm: Float = signPreset?.cm ?: (customSignCm.toFloatOrNull() ?: 4.5f)
+    val markCm: Float = if (source == MarkSource.SIGN) signWidthCm else sealCm
 
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        // 步骤 2 选择印章图片
+        // 步骤 2 选择标记来源：印章图片 / 手写签名
         ElevatedCard(shape = UI_RADIUS_LG) {
             Column(Modifier.padding(UI_SPACE_MD), verticalArrangement = Arrangement.spacedBy(UI_SPACE_CARD)) {
-                StepTitle(2, "选择印章图片")
-                Text("请选择一张透明背景的 PNG 印章（带白底会遮挡文字）。", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                Button(
-                    onClick = { sealPicker.launch(arrayOf("image/png", "image/*")) },
-                    modifier = Modifier.fillMaxWidth(), shape = UI_RADIUS_MD
-                ) {
-                    Icon(Icons.Default.AddPhotoAlternate, contentDescription = null)
-                    Spacer(Modifier.width(8.dp))
-                    Text(if (sealPath == null) "选择印章 PNG" else "重新选择印章")
+                StepTitle(2, "选择标记来源")
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    FilterChip(
+                        selected = source == MarkSource.SEAL,
+                        onClick = { source = MarkSource.SEAL },
+                        label = { Text("印章图片") },
+                        modifier = Modifier.weight(1f)
+                    )
+                    FilterChip(
+                        selected = source == MarkSource.SIGN,
+                        onClick = { source = MarkSource.SIGN },
+                        label = { Text("手写签名") },
+                        modifier = Modifier.weight(1f)
+                    )
                 }
+
+                if (source == MarkSource.SEAL) {
+                    Text("请选择一张透明背景的 PNG 印章（带白底会遮挡文字）。", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Button(
+                        onClick = { sealPicker.launch(arrayOf("image/png", "image/*")) },
+                        modifier = Modifier.fillMaxWidth(), shape = UI_RADIUS_MD
+                    ) {
+                        Icon(Icons.Default.AddPhotoAlternate, contentDescription = null)
+                        Spacer(Modifier.width(8.dp))
+                        Text(if (sealPath == null) "选择印章 PNG" else "重新选择印章")
+                    }
+                } else {
+                    Text("直接在屏幕上手写，笔迹会保存为透明 PNG 并进入下方签名库，下次可直接复用。", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Button(onClick = { showPad = true }, modifier = Modifier.weight(1f), shape = UI_RADIUS_MD) {
+                            Icon(Icons.Default.Edit, contentDescription = null)
+                            Spacer(Modifier.width(6.dp))
+                            Text("手写新签名")
+                        }
+                        OutlinedButton(onClick = { showLibrary = true }, modifier = Modifier.weight(1f), shape = UI_RADIUS_MD) {
+                            Icon(Icons.Default.FolderOpen, contentDescription = null)
+                            Spacer(Modifier.width(6.dp))
+                            Text("签名库(${signatures.size})")
+                        }
+                    }
+                }
+
                 sealBitmap?.let {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Image(
-                            bitmap = it, contentDescription = "已选印章预览",
+                            bitmap = it, contentDescription = "已载入标记预览",
                             modifier = Modifier
                                 .size(48.dp)
                                 .background(Color.White, UI_RADIUS_SM)
@@ -1350,38 +1407,104 @@ private fun SealSection(
                                 .padding(4.dp)
                         )
                         Spacer(Modifier.width(8.dp))
-                        Text("印章已载入", fontSize = 12.sp, color = BrandTokens.StatusSuccess, fontWeight = FontWeight.Medium)
+                        Text(
+                            if (source == MarkSource.SIGN) "签名已载入" else "印章已载入",
+                            fontSize = 12.sp, color = BrandTokens.StatusSuccess, fontWeight = FontWeight.Medium
+                        )
                     }
                 }
             }
         }
 
+        if (showPad) {
+            HandwritingPadDialog(
+                onDismiss = { showPad = false },
+                onDone = { bmp, name ->
+                    val info = SignatureStore.save(context, bmp, name)
+                    signatures = SignatureStore.list(context)
+                    sealPath = info.path
+                    sealBitmap = bmp.asImageBitmap()
+                    initialized = false
+                    source = MarkSource.SIGN
+                }
+            )
+        }
+        if (showLibrary) {
+            SignatureLibraryDialog(
+                items = signatures,
+                onSelect = { info ->
+                    runCatching { SignatureStore.load(info.path) }.getOrNull()?.let { bmp ->
+                        sealPath = info.path
+                        sealBitmap = bmp.asImageBitmap()
+                        initialized = false
+                        source = MarkSource.SIGN
+                    }
+                    showLibrary = false
+                },
+                onDelete = { info ->
+                    SignatureStore.delete(info.path)
+                    if (sealPath == info.path) { sealPath = null; sealBitmap = null }
+                    signatures = SignatureStore.list(context)
+                },
+                onDismiss = { showLibrary = false }
+            )
+        }
+
         // 步骤 3 尺寸与透明度
         ElevatedCard(shape = UI_RADIUS_LG) {
             Column(Modifier.padding(UI_SPACE_MD), verticalArrangement = Arrangement.spacedBy(UI_SPACE_CARD)) {
-                StepTitle(3, "印章尺寸与透明度")
-                Text("预设规格（直径/边长）", fontWeight = FontWeight.Medium)
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    SizeUtils.Preset.values().forEach { p ->
-                        FilterChip(
-                            selected = selectedPreset == p,
-                            onClick = { selectedPreset = p },
-                            label = { Text("${p.label} ${p.cm}cm") },
-                            modifier = Modifier.weight(1f)
-                        )
+                StepTitle(3, if (source == MarkSource.SIGN) "签名尺寸与透明度" else "印章尺寸与透明度")
+                if (source == MarkSource.SEAL) {
+                    Text("预设规格（直径/边长）", fontWeight = FontWeight.Medium)
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        SizeUtils.Preset.values().forEach { p ->
+                            FilterChip(
+                                selected = selectedPreset == p,
+                                onClick = { selectedPreset = p },
+                                label = { Text("${p.label} ${p.cm}cm") },
+                                modifier = Modifier.weight(1f)
+                            )
+                        }
+                    }
+                    OutlinedTextField(
+                        value = customCm,
+                        onValueChange = { v ->
+                            customCm = v.filter { c -> c.isDigit() || c == '.' }
+                            selectedPreset = null
+                        },
+                        label = { Text("自定义边长（厘米）") }, singleLine = true,
+                        keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    Text("当前尺寸：${"%.1f".format(sealCm)} 厘米", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                } else {
+                    Text("预设宽度（高度按手写笔迹比例自动计算）", fontWeight = FontWeight.Medium)
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        SizeUtils.SignaturePreset.values().forEach { p ->
+                            FilterChip(
+                                selected = signPreset == p,
+                                onClick = { signPreset = p },
+                                label = { Text("${p.label} ${p.cm}cm") },
+                                modifier = Modifier.weight(1f)
+                            )
+                        }
+                    }
+                    OutlinedTextField(
+                        value = customSignCm,
+                        onValueChange = { v ->
+                            customSignCm = v.filter { c -> c.isDigit() || c == '.' }
+                            signPreset = null
+                        },
+                        label = { Text("自定义宽度（厘米）") }, singleLine = true,
+                        keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    Text("当前宽度：${"%.1f".format(signWidthCm)} 厘米", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Checkbox(checked = applyAllPages, onCheckedChange = { applyAllPages = it })
+                        Text("应用到全部页面（默认只签当前页）", fontSize = 13.sp)
                     }
                 }
-                OutlinedTextField(
-                    value = customCm,
-                    onValueChange = { v ->
-                        customCm = v.filter { c -> c.isDigit() || c == '.' }
-                        selectedPreset = null
-                    },
-                    label = { Text("自定义边长（厘米）") }, singleLine = true,
-                    keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(keyboardType = KeyboardType.Decimal),
-                    modifier = Modifier.fillMaxWidth()
-                )
-                Text("当前尺寸：${"%.1f".format(sealCm)} 厘米", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 Text("透明度", fontWeight = FontWeight.Medium)
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Slider(
@@ -1405,7 +1528,7 @@ private fun SealSection(
                     OutlinedButton(onClick = { sealRotation = normDeg(sealRotation - 90f) }, modifier = Modifier.weight(1f).height(UI_PRIMARY_BUTTON_HEIGHT)) { Text("↺ -90°") }
                     OutlinedButton(onClick = { sealRotation = normDeg(sealRotation + 90f) }, modifier = Modifier.weight(1f).height(UI_PRIMARY_BUTTON_HEIGHT)) { Text("↻ +90°") }
                 }
-                Text("印章层级", fontWeight = FontWeight.Medium)
+                Text("标记层级", fontWeight = FontWeight.Medium)
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     FilterChip(
                         selected = !sealUnderText, onClick = { sealUnderText = false },
@@ -1416,7 +1539,7 @@ private fun SealSection(
                         label = { Text("衬底(字下)") }, modifier = Modifier.weight(1f)
                     )
                 }
-                Text("图像型PDF(扫描件)请选「覆盖」，否则章被扫描图盖住看不到；文字型PDF可选「衬底」让字透出。", fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text("图像型PDF(扫描件)请选「覆盖」，否则标记会被扫描图盖住；文字型PDF可选「衬底」让字透出。", fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
         }
 
@@ -1450,7 +1573,7 @@ private fun SealSection(
                     )
                     Text("/ 共 $pageCount 页", fontSize = 14.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
-                Text("手指拖动移动印章，双指捏合缩放大小。预览区印章置顶便于编辑；导出后自动衬到文字下方。", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text("手指拖动移动，双指捏合缩放大小；旋转滑杆实时预览。默认只作用于当前页，可在上方勾选全部页。", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
 
                 BoxWithConstraints(Modifier.fillMaxWidth()) {
                     val vw = constraints.maxWidth.toFloat()
@@ -1458,25 +1581,28 @@ private fun SealSection(
                     val ratio = if (pdfPageW > 0f) pdfPageH / pdfPageW else 1.414f
                     val vh = vw * ratio
                     viewH = vh
+                    // 手写签名是长方形，预览框按 PNG 宽高比显示，避免压扁。
+                    val bitmapAspect = (sealBitmap?.width?.toFloat() ?: 1f) /
+                        (sealBitmap?.height?.toFloat() ?: 1f).coerceAtLeast(1f)
 
                     // 首次定位到页面中心：必须等预览页尺寸(pdfPageW)就绪后再初始化。
-                    // 否则选图过早时 pdfPageW 仍为 0，印章像素尺寸会被算成巨大值而移出可视区
-                    //（竖向页面渲染像素更多、稍慢，更容易踩中该时机窗）。
                     LaunchedEffect(viewW, viewH, sealBitmap, pdfPageW) {
                         if (!initialized && viewW > 0 && sealBitmap != null && pdfPageW > 0f) {
                             sealCenterX = viewW / 2f
                             sealCenterY = viewH / 2f
-                            sealScreenSize = SizeUtils.cmToPt(sealCm) * (vw / pdfPageW)
+                            sealScreenSize = SizeUtils.cmToPt(markCm) * (vw / pdfPageW)
                             initialized = true
                         }
                     }
-                    // 尺寸来源 / 页面切换时同步预览像素尺寸（保持中心）；预览未就绪时不计算，避免巨大值
-                    val targetPx = if (pdfPageW > 0f) SizeUtils.cmToPt(sealCm) * (vw / pdfPageW) else 0f
+                    val targetPx = if (pdfPageW > 0f) SizeUtils.cmToPt(markCm) * (vw / pdfPageW) else 0f
                     LaunchedEffect(targetPx) { if (initialized && targetPx > 0f) sealScreenSize = targetPx }
 
-                    val sizeDp = with(density) { sealScreenSize.toDp() }
-                    val offsetX = (sealCenterX - sealScreenSize / 2f).roundToInt()
-                    val offsetY = (sealCenterY - sealScreenSize / 2f).roundToInt()
+                    val widthPx = sealScreenSize
+                    val heightPx = if (source == MarkSource.SIGN) widthPx / bitmapAspect else widthPx
+                    val offsetX = (sealCenterX - widthPx / 2f).roundToInt()
+                    val offsetY = (sealCenterY - heightPx / 2f).roundToInt()
+                    val minPt = if (source == MarkSource.SIGN) SizeUtils.MIN_SIGN_PT else SizeUtils.MIN_SEAL_PT
+                    val maxPt = if (source == MarkSource.SIGN) SizeUtils.MAX_SIGN_PT else SizeUtils.MAX_SEAL_PT
 
                     Box(
                         modifier = Modifier
@@ -1492,33 +1618,43 @@ private fun SealSection(
                             Box(
                                 modifier = Modifier
                                     .offset { IntOffset(offsetX, offsetY) }
-                                    .then(if (sealScreenSize > 0f) Modifier.requiredSize(sizeDp) else Modifier)
+                                    .then(
+                                        if (widthPx > 0f) Modifier.requiredSize(
+                                            with(density) { widthPx.toDp() },
+                                            with(density) { heightPx.toDp() }
+                                        ) else Modifier
+                                    )
                                     .pointerInput(sealBitmap) {
                                         detectTransformGestures { _, pan, zoom, _ ->
                                             sealCenterX += pan.x
                                             sealCenterY += pan.y
                                             val next = (sealScreenSize * zoom).coerceIn(
-                                                SizeUtils.MIN_SEAL_PT * (vw / pdfPageW.coerceAtLeast(1f)),
-                                                SizeUtils.MAX_SEAL_PT * (vw / pdfPageW.coerceAtLeast(1f))
+                                                minPt * (vw / pdfPageW.coerceAtLeast(1f)),
+                                                maxPt * (vw / pdfPageW.coerceAtLeast(1f))
                                             )
                                             sealScreenSize = next
                                         }
                                     }
                             ) {
-                                Image(bitmap = sealBitmap!!, contentDescription = "印章位置预览", modifier = Modifier.fillMaxSize().rotate(sealRotation))
+                                Image(
+                                    bitmap = sealBitmap!!,
+                                    contentDescription = "标记位置预览",
+                                    modifier = Modifier.fillMaxSize().rotate(sealRotation)
+                                )
                             }
                         }
                     }
 
-                    // 实时坐标反馈（预览 px → PDF pt）
                     if (initialized && pdfPtW > 0f && pdfPtH > 0f) {
                         val (pdfCx, pdfCy) = PdfCoordinateUtils.screenToPdfPointNormalized(
                             sealCenterX, sealCenterY, vw, vh, pdfPtW, pdfPtH
                         )
-                        val pdfSize = PdfCoordinateUtils.screenSizeToPdfPt(sealScreenSize, vw, pdfPtW)
+                        val pdfW = PdfCoordinateUtils.screenSizeToPdfPt(widthPx, vw, pdfPtW)
+                        val pdfH = if (source == MarkSource.SIGN) pdfW / bitmapAspect else pdfW
+                        val kind = if (source == MarkSource.SIGN) "签名" else "印章"
                         Spacer(Modifier.height(8.dp))
                         Text(
-                            "印章中心：(${"%.1f".format(pdfCx)}, ${"%.1f".format(pdfCy)}) pt · 边长 ${"%.1f".format(pdfSize)} pt",
+                            "$kind 中心：(${"%.1f".format(pdfCx)}, ${"%.1f".format(pdfCy)}) pt · 宽 ${"%.1f".format(pdfW)} pt · 高 ${"%.1f".format(pdfH)} pt",
                             fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
                     }
@@ -1526,19 +1662,24 @@ private fun SealSection(
             }
         }
 
-        // 步骤 5 导出盖章 PDF
+        // 步骤 5 导出 PDF
         Button(
             onClick = {
-                if (sealPath == null) { onError("请先选择印章图片"); return@Button }
+                val isSign = source == MarkSource.SIGN
+                if (sealPath == null) {
+                    onError(if (isSign) "请先手写或从签名库选择签名" else "请先选择印章图片")
+                    return@Button
+                }
                 if (pageCount == 0) { onError("PDF 无页面"); return@Button }
                 if (pdfPtW <= 0f || pdfPtH <= 0f) { onError("页面尺寸读取失败，请稍后重试"); return@Button }
-                // 用真实 PDF pt 尺寸换算坐标（pdfPageW/H 是渲染像素、不等于 pt，density≠1 时会把章推出页面）
                 val (pdfCx, pdfCy) = PdfCoordinateUtils.screenToPdfPointNormalized(
                     sealCenterX, sealCenterY, viewW, viewH, pdfPtW, pdfPtH
                 )
-                val pdfSize = SizeUtils.cmToPt(sealCm)
+                val pdfSize = SizeUtils.cmToPt(markCm)
+                val pages = if (isSign && applyAllPages) (0 until pageCount).toList() else listOf(currentPage)
                 val srcFile = File(context.cacheDir, "seal_src_${System.currentTimeMillis()}.pdf").apply { writeBytes(pdfBytes) }
-                val outName2 = (FileUtils.baseName(fileName).ifBlank { "文档" }) + "_盖章.pdf"
+                val suffix = if (isSign) "_签名.pdf" else "_盖章.pdf"
+                val outName2 = (FileUtils.baseName(fileName).ifBlank { "文档" }) + suffix
                 onBusy(true)
                 scope.launch {
                     val result = runCatching {
@@ -1548,28 +1689,34 @@ private fun SealSection(
                             val out = File(context.cacheDir, "seal_out_${System.currentTimeMillis()}.pdf")
                             try {
                                 val raw = BitmapFactory.decodeFile(sealPath!!)
-                                    ?: throw IllegalStateException("印章图片丢失，请重新选择")
-                                // 透明度预乘到印章位图：PNG 自带 alpha，再按滑块衰减，
+                                    ?: throw IllegalStateException("图片丢失，请重新选择")
+                                // 透明度预乘到位图：PNG 自带 alpha，再按滑块衰减，
                                 // 确保「透明度」滑块真实生效（图形状态 alpha 对位图未必生效）。
-                                val alphaBmp = if (alpha < 1f) {
-                                    val o = Bitmap.createBitmap(raw.width, raw.height, Bitmap.Config.ARGB_8888)
-                                    val cv = android.graphics.Canvas(o)
-                                    val pt = android.graphics.Paint().apply { this.alpha = (alpha * 255).toInt() }
-                                    cv.drawBitmap(raw, 0f, 0f, pt)
-                                    o
-                                } else raw
-                                // 按设定角度（顺时针）旋转，得到外接正方形位图
-                                val bmp = rotateBitmap(alphaBmp, sealRotation)
-                                // 旋转后位图边长可能变大（取对角线），据此放大绘制方框，
-                                // 保证「印章直径」与预览一致（预览为原地旋转，包围盒即印章直径）。
-                                val drawPt = pdfSize * (bmp.width.toFloat() / raw.width.toFloat())
-                                PdfSeal.sealPdfWithBitmap(
-                                    srcPdf = srcFile, outPdf = out, pageIndex = currentPage,
-                                    pdfCenterX = pdfCx, pdfCenterY = pdfCy,
-                                    sealPtSize = drawPt, alpha = 1f, bitmap = bmp,
-                                    prepend = sealUnderText
-                                )
-                                // 流式保存：不再 out.readBytes()，省下一份完整产物的内存
+                                val alphaBmp = SignatureBitmap.withAlpha(raw, alpha)
+                                if (isSign) {
+                                    // 签名：旋转后按紧包围盒裁剪，再按「宽度 + 原始宽高比」绘制到 PDF
+                                    val rotated = SignatureBitmap.rotateAndTrim(alphaBmp, sealRotation)
+                                    val (wPt, hPt) = SignatureGeometry.scaledSize(
+                                        rotated.width, rotated.height, pdfSize
+                                    )
+                                    PdfSeal.sealPdfWithMarks(
+                                        srcPdf = srcFile, outPdf = out, pages = pages,
+                                        pdfCenterX = pdfCx, pdfCenterY = pdfCy,
+                                        widthPt = wPt, heightPt = hPt,
+                                        alpha = 1f, bitmap = rotated,
+                                        prepend = sealUnderText
+                                    )
+                                } else {
+                                    // 印章仍走原有正方形外接图逻辑，保持旧版行为不变
+                                    val bmp = rotateBitmap(alphaBmp, sealRotation)
+                                    val drawPt = pdfSize * (bmp.width.toFloat() / raw.width.toFloat())
+                                    PdfSeal.sealPdfWithBitmap(
+                                        srcPdf = srcFile, outPdf = out, pageIndex = currentPage,
+                                        pdfCenterX = pdfCx, pdfCenterY = pdfCy,
+                                        sealPtSize = drawPt, alpha = 1f, bitmap = bmp,
+                                        prepend = sealUnderText
+                                    )
+                                }
                                 val sf = FileUtils.saveToDownloads(context, outName2, out, FileUtils.PDF_MIME)
                                 sf to outName2
                             } finally {
@@ -1579,9 +1726,9 @@ private fun SealSection(
                         }
                     }
                     if (result.isSuccess) {
-                        val (sf, name) = result.getOrThrow()
+                        val (_, name) = result.getOrThrow()
                         onBusy(false)
-                        snackbar.showSnackbar("✓ 已盖章并保存：$name")
+                        snackbar.showSnackbar("✓ 已${if (isSign) "签名" else "盖章"}并保存：$name")
                     } else {
                         onBusy(false)
                         onError(friendlyError(result.exceptionOrNull()!!))
@@ -1592,7 +1739,7 @@ private fun SealSection(
         ) {
             Icon(Icons.Default.GppGood, contentDescription = null, modifier = Modifier.size(20.dp))
             Spacer(Modifier.width(8.dp))
-            Text("盖章并导出", fontSize = 16.sp, fontWeight = FontWeight.Bold)
+            Text("${if (source == MarkSource.SIGN) "签名" else "盖章"}并导出", fontSize = 16.sp, fontWeight = FontWeight.Bold)
         }
     }
 }
@@ -1637,6 +1784,65 @@ private fun PagePreview(
                     color = Color.White, fontSize = 11.sp, fontWeight = FontWeight.Bold,
                     modifier = Modifier.padding(horizontal = 5.dp, vertical = 2.dp)
                 )
+            }
+        }
+    }
+}
+
+/** 签名库：选择已保存的签名，或删除不再用的签名。 */
+@Composable
+private fun SignatureLibraryDialog(
+    items: List<SignatureStore.Info>,
+    onSelect: (SignatureStore.Info) -> Unit,
+    onDelete: (SignatureStore.Info) -> Unit,
+    onDismiss: () -> Unit
+) {
+    Dialog(onDismissRequest = onDismiss) {
+        Surface(shape = UI_RADIUS_LG, color = MaterialTheme.colorScheme.surface,
+            modifier = Modifier.fillMaxWidth(0.92f)) {
+            Column(Modifier.padding(UI_SPACE_MD), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                Text("签名库", fontSize = 17.sp, fontWeight = FontWeight.Bold)
+                if (items.isEmpty()) {
+                    Text("还没有保存的签名。先点「手写新签名」写一笔，会自动保存到签名库。",
+                        fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                } else {
+                    Column(
+                        Modifier.heightIn(max = 420.dp).verticalScroll(rememberScrollState()),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        items.forEach { info ->
+                            ElevatedCard(shape = UI_RADIUS_MD) {
+                                Row(
+                                    Modifier.padding(10.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                                ) {
+                                    SignatureStore.load(info.path)?.asImageBitmap()?.let { bmp ->
+                                        Image(
+                                            bitmap = bmp, contentDescription = "签名缩略图",
+                                            modifier = Modifier
+                                                .widthIn(max = 120.dp)
+                                                .height(44.dp)
+                                                .background(Color.White, UI_RADIUS_SM)
+                                                .border(1.dp, BrandTokens.Hairline, UI_RADIUS_SM)
+                                                .padding(4.dp)
+                                        )
+                                    }
+                                    Column(Modifier.weight(1f)) {
+                                        Text(info.name, fontSize = 14.sp, fontWeight = FontWeight.Medium)
+                                        Text("${info.width}×${info.height}px", fontSize = 11.sp,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                    }
+                                    TextButton(onClick = { onSelect(info) }) { Text("选用") }
+                                    IconButton(onClick = { onDelete(info) }) {
+                                        Icon(Icons.Default.Delete, contentDescription = "删除签名")
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+                TextButton(onClick = onDismiss, modifier = Modifier.align(Alignment.End)) { Text("关闭") }
             }
         }
     }

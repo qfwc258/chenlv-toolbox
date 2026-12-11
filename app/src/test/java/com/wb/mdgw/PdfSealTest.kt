@@ -24,4 +24,14 @@ class PdfSealTest {
         assertEquals(0f, r.lowerLeftY, 1e-6f)
         assertEquals(20f, r.width, 1e-6f)
     }
+
+    @Test
+    fun sealRect_signatureAspect() {
+        // 手写签名：中心(100,100)，宽80高20 → 左下角(60,90)，宽80高20
+        val r: PDRectangle = PdfSeal.sealRect(100f, 100f, 80f, 20f)
+        assertEquals(60f, r.lowerLeftX, 1e-6f)
+        assertEquals(90f, r.lowerLeftY, 1e-6f)
+        assertEquals(80f, r.width, 1e-6f)
+        assertEquals(20f, r.height, 1e-6f)
+    }
 }
