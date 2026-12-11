@@ -1,6 +1,8 @@
 package com.wb.mdgw
 
 import android.graphics.Bitmap
+import android.graphics.Canvas
+import android.graphics.Paint
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.detectDragGestures
@@ -17,8 +19,6 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
-import androidx.compose.ui.graphics.asAndroidPath
-import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onSizeChanged
@@ -37,49 +37,48 @@ private val INK_COLORS = listOf(
     InkColor("红", Color(0xFFB3261E))
 )
 
-/** 笔宽快捷档位：与滑杆共用同一 strokeWidth 状态。 */
+/** 笔宽快捷档位：与滑杆共用同一 strokeWidth 状态。默认「中」。 */
 private val WIDTH_PRESETS = listOf(
     "细" to 4f,
     "中" to 9f,
     "粗" to 16f
 )
 
+/** 一条正在书写的笔画：原始点 + 时间戳 + 计算出的笔锋系数 */
 private class SignatureStroke(val color: Color, val width: Float) {
-    val path = Path()
-    val points = mutableListOf<Offset>() // 原始触点，用于构造矢量签名
-    private var last: Offset? = null
+    val points = mutableListOf<Offset>()
+    val times = mutableListOf<Long>()
+    var widths: List<Float> = emptyList()
 
-    fun add(point: Offset) {
+    fun add(point: Offset, timeMs: Long) {
         points.add(point)
-        val previous = last
-        if (previous == null) {
-            path.moveTo(point.x, point.y)
-            last = point
-            return
-        }
-        val mid = Offset((previous.x + point.x) / 2f, (previous.y + point.y) / 2f)
-        path.quadraticBezierTo(previous.x, previous.y, mid.x, mid.y)
-        last = point
+        times.add(timeMs)
     }
 
-    fun finish() {
-        last?.let { path.lineTo(it.x, it.y) }
-        last = null
+    /** 抬笔时按笔锋档算好每点宽度 */
+    fun finish(strength: BrushDynamics.Strength) {
+        val samples = points.zip(times) { p, t -> BrushDynamics.Sample(p.x, p.y, t) }
+        widths = BrushDynamics.widths(samples, strength)
     }
+
+    fun widthAt(i: Int): Float = widths.getOrNull(i) ?: 1f
 }
 
 /**
- * 全屏手写签名板。输出透明 PNG，自动裁掉四周空白。
+ * 全屏手写签名板。输出透明 PNG + 矢量（含笔锋系数），自动裁掉四周空白。
  * 只在 Dialog 内部保存笔迹，点「完成」才交给调用方落盘。
  */
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun HandwritingPadDialog(
+    defaultBrush: BrushDynamics.Strength = BrushDynamics.Strength.NORMAL,
     onDismiss: () -> Unit,
     onDone: (Bitmap, SignatureVector, String) -> Unit
 ) {
     var name by remember { mutableStateOf("我的签名") }
     var inkIndex by remember { mutableIntStateOf(0) }
-    var strokeWidth by remember { mutableFloatStateOf(7f) }
+    var strokeWidth by remember { mutableFloatStateOf(9f) } // 默认「中」
+    var brushStrength by remember { mutableStateOf(defaultBrush) }
     val strokes = remember { mutableStateListOf<SignatureStroke>() }
     // Path 是可变对象，修改它不会触发重组；用版本号强制 Canvas 重绘。
     var version by remember { mutableIntStateOf(0) }
@@ -92,9 +91,9 @@ fun HandwritingPadDialog(
         Surface(
             shape = RoundedCornerShape(16.dp),
             color = MaterialTheme.colorScheme.surface,
-            modifier = Modifier.fillMaxWidth(0.95f).fillMaxHeight(0.88f)
+            modifier = Modifier.fillMaxWidth(0.95f).fillMaxHeight(0.9f)
         ) {
-            Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text("手写签名", fontSize = 18.sp, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
                     TextButton(onClick = onDismiss) { Text("取消") }
@@ -103,11 +102,7 @@ fun HandwritingPadDialog(
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text("笔色", fontSize = 13.sp)
                     INK_COLORS.forEachIndexed { i, ink ->
-                        FilterChip(
-                            selected = inkIndex == i,
-                            onClick = { inkIndex = i },
-                            label = { Text(ink.label) }
-                        )
+                        FilterChip(selected = inkIndex == i, onClick = { inkIndex = i }, label = { Text(ink.label) })
                     }
                 }
                 // 笔宽：快捷档位 + 滑杆精细调节 + 实时预览线
@@ -124,22 +119,28 @@ fun HandwritingPadDialog(
                     Text("${strokeWidth.toInt()} px", fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Slider(
-                        value = strokeWidth,
-                        onValueChange = { strokeWidth = it },
-                        valueRange = 3f..18f,
-                        modifier = Modifier.weight(1f)
-                    )
-                    // 实时笔迹粗细预览线
+                    Slider(value = strokeWidth, onValueChange = { strokeWidth = it }, valueRange = 3f..24f,
+                        modifier = Modifier.weight(1f))
                     Canvas(modifier = Modifier.size(width = 56.dp, height = 28.dp)) {
                         drawLine(
                             color = INK_COLORS[inkIndex].color,
                             start = Offset(4f, size.height / 2f),
                             end = Offset(size.width - 4f, size.height / 2f),
-                            strokeWidth = strokeWidth,
-                            cap = StrokeCap.Round
+                            strokeWidth = strokeWidth, cap = StrokeCap.Round
                         )
                     }
+                }
+                // 笔锋档位：速度模拟粗细变化
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text("笔锋", fontSize = 13.sp)
+                    BrushDynamics.Strength.entries.forEach { st ->
+                        FilterChip(
+                            selected = brushStrength == st,
+                            onClick = { brushStrength = st },
+                            label = { Text(st.label) }
+                        )
+                    }
+                    Text("(快慢/起收笔变粗细)", fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
 
                 BoxWithConstraints(
@@ -151,16 +152,17 @@ fun HandwritingPadDialog(
                         .pointerInput(inkIndex, strokeWidth) {
                             detectDragGestures(
                                 onDragStart = { offset ->
-                                    strokes.add(SignatureStroke(INK_COLORS[inkIndex].color, strokeWidth))
-                                    strokes.last().add(offset)
+                                    val s = SignatureStroke(INK_COLORS[inkIndex].color, strokeWidth)
+                                    s.add(offset, System.currentTimeMillis())
+                                    strokes.add(s)
                                     version++
                                 },
                                 onDrag = { change, _ ->
-                                    strokes.lastOrNull()?.add(change.position)
+                                    strokes.lastOrNull()?.add(change.position, System.currentTimeMillis())
                                     version++
                                 },
-                                onDragEnd = { strokes.lastOrNull()?.finish(); version++ },
-                                onDragCancel = { strokes.lastOrNull()?.finish(); version++ }
+                                onDragEnd = { strokes.lastOrNull()?.finish(brushStrength); version++ },
+                                onDragCancel = { strokes.lastOrNull()?.finish(brushStrength); version++ }
                             )
                         }
                         .onSizeChanged { canvasSize = it }
@@ -169,26 +171,27 @@ fun HandwritingPadDialog(
                     val h = constraints.maxHeight.toFloat()
                     key(version) {
                         Canvas(modifier = Modifier.fillMaxSize()) {
-                            // 辅助线只在屏幕上显示，不写进导出的 PNG。
                             val guide = Color(0xFFE8E2D5)
                             drawLine(guide, Offset(0f, h * 0.72f), Offset(w, h * 0.72f), strokeWidth = 1f)
                             drawLine(guide, Offset(w * 0.5f, 0f), Offset(w * 0.5f, h), strokeWidth = 1f)
                             strokes.forEach { s ->
-                                drawPath(
-                                    path = s.path,
-                                    color = s.color,
-                                    style = Stroke(width = s.width, cap = StrokeCap.Round, join = StrokeJoin.Round)
-                                )
+                                val pts = s.points
+                                if (pts.size >= 2) {
+                                    for (i in 1 until pts.size) {
+                                        val sw = (s.width * (s.widthAt(i - 1) + s.widthAt(i)) / 2f)
+                                            .coerceAtLeast(0.6f)
+                                        drawLine(
+                                            color = s.color, start = pts[i - 1], end = pts[i],
+                                            strokeWidth = sw, cap = StrokeCap.Round
+                                        )
+                                    }
+                                }
                             }
                         }
                     }
                     if (strokes.isEmpty()) {
-                        Text(
-                            "在此处手写签名",
-                            color = Color(0xFFB0A99B),
-                            fontSize = 16.sp,
-                            modifier = Modifier.align(Alignment.Center)
-                        )
+                        Text("在此处手写签名", color = Color(0xFFB0A99B), fontSize = 16.sp,
+                            modifier = Modifier.align(Alignment.Center))
                     }
                 }
 
@@ -197,10 +200,7 @@ fun HandwritingPadDialog(
                         onClick = { if (strokes.isNotEmpty()) { strokes.removeAt(strokes.lastIndex); version++ } },
                         modifier = Modifier.weight(1f)
                     ) { Text("撤销一笔") }
-                    OutlinedButton(
-                        onClick = { strokes.clear(); version++ },
-                        modifier = Modifier.weight(1f)
-                    ) { Text("清空") }
+                    OutlinedButton(onClick = { strokes.clear(); version++ }, modifier = Modifier.weight(1f)) { Text("清空") }
                 }
 
                 OutlinedTextField(
@@ -216,25 +216,24 @@ fun HandwritingPadDialog(
                     Button(
                         onClick = {
                             if (strokes.isEmpty() || canvasSize.width <= 0 || canvasSize.height <= 0) {
-                                onDismiss()
-                                return@Button
+                                onDismiss(); return@Button
                             }
-                            val bmp = Bitmap.createBitmap(
-                                canvasSize.width, canvasSize.height, Bitmap.Config.ARGB_8888
-                            )
-                            val cv = android.graphics.Canvas(bmp)
+                            val bmp = Bitmap.createBitmap(canvasSize.width, canvasSize.height, Bitmap.Config.ARGB_8888)
+                            val cv = Canvas(bmp)
                             strokes.forEach { s ->
-                                val paint = android.graphics.Paint().apply {
-                                    isAntiAlias = true
-                                    style = android.graphics.Paint.Style.STROKE
-                                    color = s.color.toArgb()
-                                    strokeWidth = s.width
-                                    strokeCap = android.graphics.Paint.Cap.ROUND
-                                    strokeJoin = android.graphics.Paint.Join.ROUND
+                                val pts = s.points
+                                for (i in 1 until pts.size) {
+                                    val sw = (s.width * (s.widthAt(i - 1) + s.widthAt(i)) / 2f).coerceAtLeast(0.6f)
+                                    val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                                        style = Paint.Style.STROKE
+                                        color = s.color.toArgb()
+                                        strokeWidth = sw
+                                        strokeCap = Paint.Cap.ROUND
+                                        strokeJoin = Paint.Join.ROUND
+                                    }
+                                    cv.drawLine(pts[i - 1].x, pts[i - 1].y, pts[i].x, pts[i].y, paint)
                                 }
-                                cv.drawPath(s.path.asAndroidPath(), paint)
                             }
-                            // 计算紧包围盒（用于矢量归一化）
                             val pixels = IntArray(bmp.width * bmp.height)
                             bmp.getPixels(pixels, 0, bmp.width, 0, 0, bmp.width, bmp.height)
                             val bounds = SignatureGeometry.trimBounds(pixels, bmp.width, bmp.height)
@@ -242,12 +241,12 @@ fun HandwritingPadDialog(
                                 val raw = strokes.map { s ->
                                     SignatureVector.Companion.RawStroke(
                                         s.color.toArgb(), s.width,
-                                        s.points.map { it.x to it.y }
+                                        s.points.map { it.x to it.y },
+                                        s.widths
                                     )
                                 }
                                 val vector = SignatureVector.fromStrokes(raw, bounds)
                                 if (vector != null) {
-                                    // 兜底 PNG：用矢量按默认倍率渲染，保证缩略图/旧路径与矢量一致
                                     val previewW = bounds.width.coerceAtMost(600)
                                     val preview = SignatureRender.render(vector, previewW, 1.8f)
                                         ?: SignatureBitmap.trim(bmp)
@@ -257,9 +256,7 @@ fun HandwritingPadDialog(
                             onDismiss()
                         },
                         modifier = Modifier.weight(1f)
-                    ) {
-                        Text("完成并保存")
-                    }
+                    ) { Text("完成并保存") }
                 }
             }
         }

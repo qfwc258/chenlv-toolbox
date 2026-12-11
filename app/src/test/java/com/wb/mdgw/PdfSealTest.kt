@@ -34,4 +34,27 @@ class PdfSealTest {
         assertEquals(80f, r.width, 1e-6f)
         assertEquals(20f, r.height, 1e-6f)
     }
+
+    @Test
+    fun multiMarkSpec_buildsPerMarkPdfGeometry() {
+        // 两个标记各自换算到 PDF pt：签名在页面中部，印章在右下
+        val spec1 = MarkExportGeometry.toSpec(
+            centerX = 150f, centerY = 300f, widthPx = 120f, heightPx = 40f,
+            viewW = 300f, viewH = 600f, pdfPtW = 595f, pdfPtH = 842f,
+            alpha = 0.9f, underText = false
+        )
+        assertEquals(595f * 0.5f, spec1.centerXPt, 1e-3f)
+        assertEquals(842f * 0.5f, spec1.centerYPt, 1e-3f)
+        assertEquals(595f * 0.4f, spec1.widthPt, 1e-3f)
+        assertEquals(595f * (40f / 300f), spec1.heightPt, 1e-3f)
+
+        val spec2 = MarkExportGeometry.toSpec(
+            centerX = 270f, centerY = 540f, widthPx = 60f, heightPx = 60f,
+            viewW = 300f, viewH = 600f, pdfPtW = 595f, pdfPtH = 842f,
+            alpha = 1f, underText = true
+        )
+        assertEquals(595f * 0.9f, spec2.centerXPt, 1e-3f)
+        assertEquals(842f * 0.1f, spec2.centerYPt, 1e-3f) // 纵向翻转
+        org.junit.Assert.assertTrue(spec2.underText)
+    }
 }

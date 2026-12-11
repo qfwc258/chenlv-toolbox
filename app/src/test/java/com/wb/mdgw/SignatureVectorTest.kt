@@ -75,6 +75,25 @@ class SignatureVectorTest {
     }
 
     @Test
+    fun brushWidth_roundTrip_and_backwardCompatible() {
+        // 新格式带笔锋系数 w
+        val v = SignatureVector(
+            aspect = 2f,
+            strokes = listOf(SignatureVector.Stroke(
+                0xFF000000.toInt(), 0.05f,
+                listOf(SignatureVector.Pt(0f, 0f, 1f), SignatureVector.Pt(0.5f, 0.5f, 0.3f), SignatureVector.Pt(1f, 1f, 0.8f))
+            ))
+        )
+        val back = SignatureVector.deserialize(SignatureVector.serialize(v))!!
+        assertTrue(back.hasBrush)
+        assertEquals(0.3f, back.strokes[0].points[1].w, 1e-6f)
+        // 旧格式（每点只有 x,y）缺省 w=1，无笔锋
+        val legacy = SignatureVector.deserialize("SV1|2|-16777216;0.05;0.0,0.0;1.0,1.0")!!
+        assertFalse(legacy.hasBrush)
+        assertEquals(1f, legacy.strokes[0].points[0].w, 1e-6f)
+    }
+
+    @Test
     fun deserialize_rejectsGarbage() {
         assertNull(SignatureVector.deserialize(""))
         assertNull(SignatureVector.deserialize("garbage"))

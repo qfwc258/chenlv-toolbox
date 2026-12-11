@@ -127,4 +127,47 @@ object PdfSeal {
             doc.save(outPdf)
         }
     }
+
+    /**
+     * 多标记一次性绘制：整份 PDF 只 load/save 一次。
+     *
+     * 每个标记自带目标页集合与层级。为保证层级正确，先画所有「衬底」(PREPEND)，
+     * 再画所有「覆盖」(APPEND)——否则同页 PREPEND/APPEND 交错会导致后画的衬底
+     * 再次插到最前面，覆盖关系错乱。
+     *
+     * @param items 每项：bitmap（alpha 已预乘/旋转好）、目标页、几何、透明度、层级
+     */
+    fun sealPdfWithMultiMarks(
+        srcPdf: File,
+        outPdf: File,
+        items: List<MultiMarkItem>
+    ) {
+        PDDocument.load(srcPdf).use { doc ->
+            val total = doc.numberOfPages
+            fun norm(pages: Collection<Int>): List<Int> =
+                pages.filter { it in 0 until total }.distinct().ifEmpty { listOf(0) }
+            // 先衬底后覆盖，各层内部按 items 顺序
+            listOf(true, false).forEach { prepend ->
+                items.filter { it.underText == prepend }.forEach { item ->
+                    val pages = norm(item.pages)
+                    val image = LosslessFactory.createFromImage(doc, item.bitmap)
+                    val rect = sealRect(item.centerXPt, item.centerYPt, item.widthPt, item.heightPt)
+                    pages.forEach { page -> applySeal(doc, page, rect, item.alpha, image, prepend) }
+                }
+            }
+            doc.save(outPdf)
+        }
+    }
+
+    /** 多标记绘制项 */
+    data class MultiMarkItem(
+        val bitmap: Bitmap,
+        val pages: Collection<Int>,
+        val centerXPt: Float,
+        val centerYPt: Float,
+        val widthPt: Float,
+        val heightPt: Float,
+        val alpha: Float = 1f,
+        val underText: Boolean = false
+    )
 }

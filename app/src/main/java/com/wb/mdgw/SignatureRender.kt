@@ -12,6 +12,9 @@ import kotlin.math.atan2
  *
  * 手写板与 PDF 导出共用同一套渲染，做到所见即所得；笔宽随目标宽度线性缩放，
  * 再乘以倍率，因此签名写多宽都不影响最终笔迹粗细。
+ *
+ * 笔锋：[SignatureVector.Pt.w] 是每点宽度系数，渲染时按相邻两点的 w 均值
+ * 绘制每一小段，实现「快慢变化、起收笔收细」的手写质感；w 全为 1 时退化为等宽。
  */
 object SignatureRender {
 
@@ -29,17 +32,53 @@ object SignatureRender {
         val bmp = Bitmap.createBitmap(targetWidthPx, h, Bitmap.Config.ARGB_8888)
         val cv = Canvas(bmp)
         vector.strokes.forEach { s ->
-            val path = smoothPath(s.points, targetWidthPx.toFloat(), h.toFloat())
+            val baseW = vector.strokeWidthPx(s, targetWidthPx, multiplier)
+            val brush = s.points.any { it.w < 0.99f || it.w > 1.01f }
             val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
                 style = Paint.Style.STROKE
                 color = s.colorArgb
-                strokeWidth = vector.strokeWidthPx(s, targetWidthPx, multiplier)
+                strokeWidth = baseW
                 strokeCap = Paint.Cap.ROUND
                 strokeJoin = Paint.Join.ROUND
             }
-            cv.drawPath(path, paint)
+            if (brush) drawBrushStroke(cv, s.points, targetWidthPx.toFloat(), h.toFloat(), baseW, paint)
+            else cv.drawPath(smoothPath(s.points, targetWidthPx.toFloat(), h.toFloat()), paint)
         }
         return bmp
+    }
+
+    /**
+     * 笔锋绘制：逐段绘制，段宽 = 基础宽 × 相邻两点 w 的均值。
+     * 段与段之间用圆头衔接，避免折线感；点数越多越平滑（手写采样点本身足够密）。
+     */
+    private fun drawBrushStroke(
+        cv: Canvas,
+        points: List<SignatureVector.Pt>,
+        w: Float,
+        h: Float,
+        baseWidth: Float,
+        paint: Paint
+    ) {
+        if (points.size < 2) return
+        val path = Path()
+        var prev = points[0]
+        path.moveTo(prev.x * w, prev.y * h)
+        for (i in 1 until points.size) {
+            val cur = points[i]
+            // 二次贝塞尔平滑到中点，保持与等宽模式一致的圆润度
+            val midX = (prev.x + cur.x) / 2f * w
+            val midY = (prev.y + cur.y) / 2f * h
+            path.quadTo(prev.x * w, prev.y * h, midX, midY)
+            paint.strokeWidth = (baseWidth * (prev.w + cur.w) / 2f).coerceAtLeast(0.6f)
+            cv.drawPath(path, paint)
+            path.reset()
+            path.moveTo(midX, midY)
+            prev = cur
+        }
+        // 收尾一段
+        paint.strokeWidth = (baseWidth * prev.w).coerceAtLeast(0.6f)
+        path.lineTo(prev.x * w, prev.y * h)
+        cv.drawPath(path, paint)
     }
 
     /** 用二次贝塞尔平滑点集，避免折线感（与手写板显示一致） */
