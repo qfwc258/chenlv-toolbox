@@ -57,7 +57,7 @@ fun AiFillSheet(
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
-    val provider = remember { AiSettingsStore.provider(context) }
+    val provider = remember { AiSettingsStore.activeProvider(context) }
     // 填表固定走独立槽位（默认快速），不被聊天页的「深度思考」开关拖慢
     val slot = remember { AiSettingsStore.fillSlot(context) }
     val client = remember { AiClient() }

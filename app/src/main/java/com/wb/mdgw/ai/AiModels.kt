@@ -50,9 +50,16 @@ data class AiProviderConfig(
     val fastModel: String = "deepseek-chat",
     val reasoningModel: String = "deepseek-reasoner",
     val visionModel: String = "",
-    val lastTestedAt: String = ""
+    val lastTestedAt: String = "",
+    /** 「拉取模型列表」后保存的可用模型，用于列表页显示真实模型数、编辑时点选填入 */
+    val models: List<String> = emptyList()
 ) {
     fun resolvedProtocol(): AiProtocol = AiProtocol.fromId(protocol)
+    /** 展示用：已填写的模型槽位数 */
+    fun filledModelCount(): Int = listOf(fastModel, reasoningModel, visionModel).count { it.isNotBlank() }
+    /** 脱敏 API Key：前 6 位 + … + 后 4 位 */
+    fun maskedKey(): String = if (apiKey.length <= 12) apiKey
+        else apiKey.take(6) + "…" + apiKey.takeLast(4)
 }
 
 /** 对话消息（持久化用） */

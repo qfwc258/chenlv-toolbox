@@ -57,7 +57,7 @@ fun AiInvokeSheet(
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
-    val provider = remember { AiSettingsStore.provider(context) }
+    val provider = remember { AiSettingsStore.activeProvider(context) }
     val slot = remember { AiSettingsStore.slot(context) }
     val client = remember { AiClient() }
 

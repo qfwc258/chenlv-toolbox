@@ -19,7 +19,6 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.*
@@ -74,7 +73,7 @@ fun AiChatScreen(onBack: () -> Unit) {
 
     var tab by remember { mutableIntStateOf(0) } // 0=对话 1=法律查询
 
-    var provider by remember { mutableStateOf(AiSettingsStore.provider(context)) }
+    var provider by remember { mutableStateOf(AiSettingsStore.activeProvider(context)) }
     var specialistId by remember { mutableStateOf(AiSettingsStore.specialistId(context)) }
     var slot by remember { mutableStateOf(AiSettingsStore.slot(context)) }
     var scenario by remember { mutableStateOf(AiSettingsStore.scenario(context)) }
@@ -86,7 +85,7 @@ fun AiChatScreen(onBack: () -> Unit) {
     var streamContent by remember { mutableStateOf("") }
     var streamReasoning by remember { mutableStateOf("") }
     var errorMsg by remember { mutableStateOf<String?>(null) }
-    var showConfig by remember { mutableStateOf(false) }
+    var showProviders by remember { mutableStateOf(false) }
     var showDisclaimer by remember { mutableStateOf(!AiSettingsStore.disclaimerSeen(context)) }
     var expandedReasoning by remember { mutableStateOf<Int?>(null) }
     var showSpecialistPicker by remember { mutableStateOf(false) }
@@ -190,8 +189,8 @@ fun AiChatScreen(onBack: () -> Unit) {
         val text = input.trim()
         if ((text.isEmpty() && pendingImages.isEmpty() && pendingDocs.isEmpty()) || streaming) return
         if (provider.apiKey.isBlank()) {
-            errorMsg = "请先在「设置」中填入 API Key（密钥只保存在本机）"
-            showConfig = true
+            errorMsg = "请先在「AI 服务商」中填入 API Key（密钥只保存在本机）"
+            showProviders = true
             return
         }
 
@@ -292,7 +291,7 @@ fun AiChatScreen(onBack: () -> Unit) {
                             Toast.makeText(context, "已新建对话", Toast.LENGTH_SHORT).show()
                         }) { Icon(Icons.Default.Add, contentDescription = "新建对话") }
                     }
-                    IconButton(onClick = { showConfig = true }) { Icon(Icons.Default.Settings, contentDescription = "设置") }
+                    IconButton(onClick = { showProviders = true }) { Icon(Icons.Default.Settings, contentDescription = "AI 服务商") }
                 }
                 // 紧凑内联 Tab（替代独立 TabRow，省约 16dp）：沉浸模式隐藏
                 if (!immersive) {
@@ -651,20 +650,13 @@ fun AiChatScreen(onBack: () -> Unit) {
         )
     }
 
-    if (showConfig) {
-        ConfigSheet(
-            provider = provider,
-            onDismiss = { showConfig = false },
-            onSave = { updated ->
-                provider = updated
-                AiSettingsStore.saveProvider(context, updated)
-                showConfig = false
-                Toast.makeText(context, "配置已保存", Toast.LENGTH_SHORT).show()
+    if (showProviders) {
+        AiProviderManagerScreen(
+            onBack = {
+                provider = AiSettingsStore.activeProvider(context)
+                showProviders = false
             },
-            onTest = { updated ->
-                val result = AiClient().runCatching { testConnection(updated) }
-                result.getOrElse { "测试失败：${it.message}" }
-            }
+            onProvidersChanged = { provider = AiSettingsStore.activeProvider(context) }
         )
     }
 
@@ -895,167 +887,3 @@ private fun StreamingMessage(content: String, reasoning: String, expanded: Boole
     }
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
-@Composable
-private fun ConfigSheet(
-    provider: AiProviderConfig,
-    onDismiss: () -> Unit,
-    onSave: (AiProviderConfig) -> Unit,
-    onTest: suspend (AiProviderConfig) -> String
-) {
-    val context = LocalContext.current
-    val scope = rememberCoroutineScope()
-    var draft by remember { mutableStateOf(provider) }
-    var fillSlot by remember { mutableStateOf(AiSettingsStore.fillSlot(context)) }
-    var testing by remember { mutableStateOf(false) }
-    var testResult by remember { mutableStateOf<String?>(null) }
-    var showModels by remember { mutableStateOf(false) }
-    var models by remember { mutableStateOf<List<String>>(emptyList()) }
-    var modelLoading by remember { mutableStateOf(false) }
-    // API Key：普通文本键盘（不用安全键盘），可复制粘贴；仅做视觉遮蔽
-    var showKey by remember { mutableStateOf(false) }
-
-    fun pasteKey(): String {
-        val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
-        return cm.primaryClip?.getItemAt(0)?.text?.toString()?.trim() ?: ""
-    }
-
-    fun copyKey() {
-        val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
-        cm.setPrimaryClip(ClipData.newPlainText("API Key", draft.apiKey))
-        Toast.makeText(context, "API Key 已复制", Toast.LENGTH_SHORT).show()
-    }
-
-    ModalBottomSheet(onDismissRequest = onDismiss) {
-        Column(
-            Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = 8.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp)
-        ) {
-            Text("AI 服务配置", fontSize = 18.sp, fontWeight = FontWeight.Bold)
-            Text("API Key 仅存本机，请自行向服务商申请；可直接粘贴 Token。", fontSize = 11.sp,
-                color = MaterialTheme.colorScheme.onSurfaceVariant)
-
-            Text("服务商预设", fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = BrandTokens.BrandBronze)
-            Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                AiPresets.PROVIDERS.forEach { p ->
-                    FilterChip(
-                        selected = draft.presetId == p.id,
-                        onClick = { draft = AiPresets.configFromPreset(p).copy(apiKey = draft.apiKey); testResult = null },
-                        label = { Text(p.shortName(), fontSize = 11.sp) }
-                    )
-                }
-            }
-            val preset = AiPresets.preset(draft.presetId)
-            Text(preset.guide, fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-
-            OutlinedTextField(
-                value = draft.baseUrl, onValueChange = { draft = draft.copy(baseUrl = it) },
-                label = { Text("Base URL") }, modifier = Modifier.fillMaxWidth(), singleLine = true
-            )
-            OutlinedTextField(
-                value = draft.apiKey,
-                onValueChange = { draft = draft.copy(apiKey = it.trim()) },
-                label = { Text("API Key / Token") },
-                modifier = Modifier.fillMaxWidth(), singleLine = true,
-                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Text),
-                visualTransformation = if (showKey) VisualTransformation.None else PasswordVisualTransformation(),
-                trailingIcon = {
-                    Row {
-                        IconButton(onClick = {
-                            val v = pasteKey()
-                            if (v.isNotBlank()) { draft = draft.copy(apiKey = v); Toast.makeText(context, "已粘贴", Toast.LENGTH_SHORT).show() }
-                            else Toast.makeText(context, "剪贴板为空", Toast.LENGTH_SHORT).show()
-                        }) { Text("贴", fontSize = 12.sp, color = BrandTokens.BrandRed) }
-                        IconButton(onClick = { copyKey() }) { Icon(Icons.Default.ContentCopy, contentDescription = "复制") }
-                        IconButton(onClick = { showKey = !showKey }) {
-                            Icon(if (showKey) Icons.Default.VisibilityOff else Icons.Default.Visibility, contentDescription = "显示或隐藏")
-                        }
-                    }
-                }
-            )
-            Text("提示：若输入法弹出的安全键盘无法粘贴，请点上方粘贴按钮直接读取剪贴板。", fontSize = 10.sp,
-                color = MaterialTheme.colorScheme.onSurfaceVariant)
-            OutlinedTextField(
-                value = draft.fastModel, onValueChange = { draft = draft.copy(fastModel = it) },
-                label = { Text("快速模型") }, modifier = Modifier.fillMaxWidth(), singleLine = true
-            )
-            OutlinedTextField(
-                value = draft.reasoningModel, onValueChange = { draft = draft.copy(reasoningModel = it) },
-                label = { Text("深度思考模型") }, modifier = Modifier.fillMaxWidth(), singleLine = true
-            )
-            OutlinedTextField(
-                value = draft.visionModel, onValueChange = { draft = draft.copy(visionModel = it) },
-                label = { Text("视觉模型（可选，用于截图识图）") }, modifier = Modifier.fillMaxWidth(), singleLine = true
-            )
-
-            Row(verticalAlignment = Alignment.CenterVertically,
-                modifier = Modifier.fillMaxWidth().padding(top = 4.dp)) {
-                Text("AI 填表模型", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.weight(1f))
-                SegmentedButton2(
-                    left = "快速", right = "深度", leftSelected = fillSlot == ModelSlot.FAST,
-                    onSelect = { isFast ->
-                        fillSlot = if (isFast) ModelSlot.FAST else ModelSlot.REASONING
-                        AiSettingsStore.saveFillSlot(context, fillSlot)
-                    }
-                )
-            }
-            Text("填表默认快速；抽取字段无需深度推理，深度模式会明显变慢。", fontSize = 10.sp,
-                color = MaterialTheme.colorScheme.onSurfaceVariant)
-
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                TextButton(onClick = {
-                    scope.launch {
-                        modelLoading = true
-                        try {
-                            models = AiClient().fetchModels(draft)
-                            showModels = true
-                        } catch (e: Exception) {
-                            testResult = "拉取模型失败：${e.message}"
-                        } finally { modelLoading = false }
-                    }
-                }, enabled = !modelLoading) { Text(if (modelLoading) "拉取中…" else "拉取模型列表") }
-
-                TextButton(onClick = {
-                    scope.launch {
-                        testing = true; testResult = "测试中…"
-                        testResult = onTest(draft)
-                        testing = false
-                    }
-                }, enabled = !testing) { Text(if (testing) "测试中…" else "测试连通") }
-            }
-
-            if (testResult != null) {
-                Text(testResult!!, fontSize = 12.sp,
-                    color = if (testResult!!.contains("失败")) Color(0xFFB03A2E) else BrandTokens.BrandBronze)
-            }
-
-            if (showModels && models.isNotEmpty()) {
-                Text("可用模型（点击填入快速模型）", fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
-                Column(Modifier.heightIn(max = 200.dp).verticalScroll(rememberScrollState())) {
-                    models.forEach { m ->
-                        Text(m, fontSize = 12.sp, modifier = Modifier.fillMaxWidth()
-                            .clickable { draft = draft.copy(fastModel = m) }.padding(vertical = 6.dp))
-                    }
-                }
-            }
-
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.padding(bottom = 24.dp)) {
-                OutlinedButton(onClick = onDismiss, modifier = Modifier.weight(1f)) { Text("取消") }
-                Button(onClick = { onSave(draft) }, modifier = Modifier.weight(1f)) { Text("保存") }
-            }
-        }
-    }
-}
-
-private fun ProviderPreset.shortName(): String = when (id) {
-    "deepseek" -> "DeepSeek"
-    "siliconflow" -> "硅基流动"
-    "aliyun-bailian" -> "阿里百炼"
-    "moonshot-kimi" -> "Kimi"
-    "zhipu-glm" -> "智谱GLM"
-    "volcengine-ark" -> "火山方舟"
-    "custom-openai" -> "自定义OpenAI"
-    "custom-anthropic" -> "自定义Claude"
-    else -> name
-}
