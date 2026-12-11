@@ -533,17 +533,18 @@ fun PdfScreen(initialUri: Uri? = null, snackbar: SnackbarHostState) {
         )
     }
 
-    // 签名/盖章页：预览满宽（左右 0 边距），顶部紧凑，纵向可滚动
+    // 签名/盖章页：一屏固定布局，预览区用 weight 占据剩余高度并 contain 完整显示，无需上下滑动
     val sealOneScreen = tab == PdfTab.SEAL && pdfBytes != null
-    // 预览区正在拖动/缩放时临时禁用父滚动，防止滚动容器吞掉手势
+    // 预览区正在拖动/缩放时临时禁用父滚动，防止滚动容器吞掉手势（非签章页仍用）
     var previewInteracting by remember { mutableStateOf(false) }
     Column(
         modifier = Modifier
             .fillMaxSize()
-            .verticalScroll(rememberScrollState(), enabled = !previewInteracting)
+            .then(if (sealOneScreen) Modifier else Modifier.verticalScroll(
+                rememberScrollState(), enabled = !previewInteracting))
             .padding(horizontal = if (sealOneScreen) 0.dp else 12.dp,
-                vertical = if (sealOneScreen) 4.dp else 12.dp),
-        verticalArrangement = Arrangement.spacedBy(if (sealOneScreen) 4.dp else UI_SPACE_CARD)
+                vertical = if (sealOneScreen) 3.dp else 12.dp),
+        verticalArrangement = Arrangement.spacedBy(if (sealOneScreen) 3.dp else UI_SPACE_CARD)
     ) {
         // ---------- 功能页签 ----------
         SegmentedTabs(
@@ -692,6 +693,7 @@ fun PdfScreen(initialUri: Uri? = null, snackbar: SnackbarHostState) {
                     context = context, scope = scope, density = density,
                     pdfBytes = pdfBytes!!, fileName = fileName,
                     snackbar = snackbar,
+                    modifier = if (sealOneScreen) Modifier.weight(1f) else Modifier,
                     oneScreen = sealOneScreen,
                     onInteract = { previewInteracting = it },
                     onBusy = { busy = it }, onError = {
@@ -1413,7 +1415,7 @@ private fun SealSection(
 
     Column(
         modifier = modifier.fillMaxWidth(),
-        verticalArrangement = Arrangement.spacedBy(if (oneScreen) 4.dp else 12.dp)
+        verticalArrangement = Arrangement.spacedBy(if (oneScreen) 3.dp else 12.dp)
     ) {
         // ===== 页码条（紧凑）=====
         Row(verticalAlignment = Alignment.CenterVertically) {
@@ -1434,12 +1436,18 @@ private fun SealSection(
         }
 
         // ===== 预览区：PDF 页面带边界框；签名/印章可拖动缩放旋转；文档可缩放平移 =====
-        BoxWithConstraints(Modifier.fillMaxWidth()) {
+        // 一屏模式用 weight 占据父列剩余高度，按 contain 取「满宽」与「满高」的较小值，
+        // 整页完整显示且不超出屏幕，无需上下滑动。非一屏模式保持满宽撑高。
+        BoxWithConstraints(
+            Modifier.fillMaxWidth()
+                .then(if (oneScreen) Modifier.weight(1f) else Modifier)
+                // 页面四周的空隙（contain 留白）垫灰底，与页面边界的灰底连成一体
+                .background(BrandTokens.SubtleGray, UI_RADIUS_SM)
+        ) {
             val maxW = constraints.maxWidth.toFloat()
+            val maxH = constraints.maxHeight.toFloat()
             val ratio = if (pdfPageW > 0f) pdfPageH / pdfPageW else 1.414f
-            // 预览窗满宽：宽度始终等于可用宽度（左右 0 边距），高度按 PDF 比例撑开。
-            // 页面较高时可纵向滚动查看，不再按高度反向压缩宽度导致预览窗过小。
-            val vw = maxW
+            val vw = if (oneScreen && maxH > 0f) minOf(maxW, maxH / ratio) else maxW
             val vh = vw * ratio
             viewW = vw; viewH = vh
 
@@ -1527,18 +1535,29 @@ private fun SealSection(
                                     val idx = targetId?.let { id -> marks.indexOfFirst { it.id == id } } ?: -1
                                     if (idx >= 0) {
                                         val m = marks[idx]
-                                        m.centerX += pan.x / docScale
-                                        m.centerY += pan.y / docScale
                                         val curMin = (if (m.source == MarkSource.SIGN) SizeUtils.MIN_SIGN_PT
                                             else SizeUtils.MIN_SEAL_PT) * (vw / pdfPageW.coerceAtLeast(1f))
                                         val curMax = if (m.source == MarkSource.SIGN) vw * 3f
                                             else SizeUtils.MAX_SEAL_PT * (vw / pdfPageW.coerceAtLeast(1f))
-                                        m.widthPx = (m.widthPx * zoom).coerceIn(curMin, curMax)
+                                        if (active.size >= 2) {
+                                            // 【修复】双指缩放签名：只改宽度、不施加质心平移(pan)，
+                                            // 等价于以标记中心为锚点缩放，避免双指质心漂移导致位置乱跑。
+                                            m.widthPx = (m.widthPx * zoom).coerceIn(curMin, curMax)
+                                        } else {
+                                            // 单指拖动：平移标记位置
+                                            m.centerX += pan.x / docScale
+                                            m.centerY += pan.y / docScale
+                                        }
                                         marks[idx] = m.copy()
                                     } else {
-                                        docOffsetX += pan.x
-                                        docOffsetY += pan.y
-                                        docScale = (docScale * zoom).coerceIn(0.5f, 8f)
+                                        // 文档平移/缩放：四向加边界，页面不会被拖到无限远
+                                        docOffsetX = PdfCoordinateUtils.clampDocOffset(docOffsetX + pan.x, vw, docScale)
+                                        docOffsetY = PdfCoordinateUtils.clampDocOffset(docOffsetY + pan.y, vh, docScale)
+                                        val newScale = (docScale * zoom).coerceIn(0.5f, 8f)
+                                        // 缩放改变后按新比例再次约束偏移，避免放大/缩小瞬间越界
+                                        docOffsetX = PdfCoordinateUtils.clampDocOffset(docOffsetX, vw, newScale)
+                                        docOffsetY = PdfCoordinateUtils.clampDocOffset(docOffsetY, vh, newScale)
+                                        docScale = newScale
                                     }
                                 }
                                 // 纯点击（无位移）：切换选中命中的标记（点空白取消选中）
@@ -1790,6 +1809,15 @@ private fun SealSection(
                             Icon(Icons.Default.Close, contentDescription = "关闭设置")
                         }
                     }
+                    // 【关键修复】所有调整统一走 commitSel：按 selectedId 实时取最新对象再 copy 替换。
+                    // 旧实现用 val sel = selectedMark() 捕获引用 + marks.indexOf(sel)（data class 值相等），
+                    // 拖动滑杆时高频 onValueChange 中 sel 已被上一次 copy 替换出列表，indexOf 返回 -1，
+                    // 更新被整体丢弃 —— 这就是「调整了滑杆没变化」的根因。
+                    fun commitSel(transform: (PlacedMark) -> PlacedMark) {
+                        val id = selectedId ?: return
+                        val i = marks.indexOfFirst { it.id == id }
+                        if (i >= 0) marks[i] = transform(marks[i])
+                    }
                     val sel = selectedMark()
                     if (sel == null) {
                         Text("请先在预览里点选一个签名/印章，再调整它的设置。",
@@ -1797,38 +1825,35 @@ private fun SealSection(
                     } else {
                         Text("当前：${if (sel.source == MarkSource.SIGN) "签名" else "印章"} · ${sel.displayName}",
                             fontWeight = FontWeight.Medium)
+
+                        // 宽度改为连续滑杆：直接调当前标记的 widthPx（文档像素），高度按比例自动算。
+                        // 显示的 cm 由 widthPx 经「px→pt→cm」反算，滑杆改变时按 pt→px 写回。
+                        val pxPerPt = if (pdfPageW > 0f && viewW > 0f) viewW / pdfPageW else 1f
+                        val signWCm = SizeUtils.ptToCm(sel.widthPx / pxPerPt.coerceAtLeast(0.001f))
                         if (sel.source == MarkSource.SEAL) {
-                            Text("印章规格（直径/边长）", fontWeight = FontWeight.Medium)
-                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                SizeUtils.Preset.values().forEach { p ->
-                                    FilterChip(selected = selectedPreset == p, onClick = {
-                                        selectedPreset = p
-                                        if (pdfPageW > 0f && viewW > 0f) {
-                                            sel.widthPx = SizeUtils.cmToPt(p.cm) * (viewW / pdfPageW)
-                                            val i = marks.indexOf(sel); if (i >= 0) marks[i] = sel.copy()
-                                        }
-                                    }, label = { Text("${p.label} ${p.cm}cm") }, modifier = Modifier.weight(1f))
-                                }
-                            }
+                            val minCm = SizeUtils.ptToCm(SizeUtils.MIN_SEAL_PT)
+                            val maxCm = SizeUtils.ptToCm(SizeUtils.MAX_SEAL_PT)
+                            Text("印章大小（直径/边长）：${"%.1f".format(signWCm)} cm", fontWeight = FontWeight.Medium)
+                            Slider(value = signWCm.coerceIn(minCm, maxCm), onValueChange = { cm ->
+                                commitSel { it.copy(widthPx = SizeUtils.cmToPt(cm) * pxPerPt) }
+                                selectedPreset = null
+                            }, valueRange = minCm..maxCm, modifier = Modifier.fillMaxWidth())
                         } else {
-                            Text("签名宽度（高度按笔迹比例自动计算）", fontWeight = FontWeight.Medium)
-                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                SizeUtils.SignaturePreset.values().forEach { p ->
-                                    FilterChip(selected = signPreset == p, onClick = {
-                                        signPreset = p
-                                        if (pdfPageW > 0f && viewW > 0f) {
-                                            sel.widthPx = SizeUtils.cmToPt(p.cm) * (viewW / pdfPageW)
-                                            val i = marks.indexOf(sel); if (i >= 0) marks[i] = sel.copy()
-                                        }
-                                    }, label = { Text("${p.label} ${p.cm}cm") }, modifier = Modifier.weight(1f))
-                                }
-                            }
+                            val minCm = SizeUtils.ptToCm(SizeUtils.MIN_SIGN_PT)
+                            val maxCm = SizeUtils.ptToCm(SizeUtils.MAX_SIGN_PT)
+                            Text("签名宽度：${"%.1f".format(signWCm)} cm（高度按笔迹比例自动计算）", fontWeight = FontWeight.Medium)
+                            Slider(value = signWCm.coerceIn(minCm, maxCm), onValueChange = { cm ->
+                                commitSel { it.copy(widthPx = SizeUtils.cmToPt(cm) * pxPerPt) }
+                                signPreset = null
+                            }, valueRange = minCm..maxCm, modifier = Modifier.fillMaxWidth())
                             if (sel.vector != null) {
                                 Text("笔迹粗细：${"%.1f".format(sel.strokeMultiplier)}x", fontWeight = FontWeight.Medium)
-                                Slider(value = sel.strokeMultiplier, onValueChange = {
-                                    sel.strokeMultiplier = it
-                                    refreshBitmap(sel)
-                                    val i = marks.indexOf(sel); if (i >= 0) marks[i] = sel.copy()
+                                Slider(value = sel.strokeMultiplier, onValueChange = { v ->
+                                    commitSel { cur ->
+                                        val rebuilt = cur.copy(strokeMultiplier = v)
+                                        refreshBitmap(rebuilt) // 重建矢量位图并刷新 bitmapAspect
+                                        rebuilt
+                                    }
                                 }, valueRange = 0.8f..3f, modifier = Modifier.fillMaxWidth())
                             } else {
                                 Text("该签名为旧版图片，仅支持整体缩放（双指），无矢量粗细倍率。",
@@ -1836,31 +1861,28 @@ private fun SealSection(
                             }
                         }
                         Text("旋转：${sel.rotation.toInt()}°", fontWeight = FontWeight.Medium)
-                        Slider(value = sel.rotation, onValueChange = {
-                            sel.rotation = it
-                            val i = marks.indexOf(sel); if (i >= 0) marks[i] = sel.copy()
+                        Slider(value = sel.rotation, onValueChange = { v ->
+                            commitSel { it.copy(rotation = v) }
                         }, valueRange = 0f..360f, modifier = Modifier.fillMaxWidth())
                         Text("透明度：${(sel.alpha * 100).toInt()}%", fontWeight = FontWeight.Medium)
-                        Slider(value = sel.alpha, onValueChange = {
-                            sel.alpha = it
-                            val i = marks.indexOf(sel); if (i >= 0) marks[i] = sel.copy()
+                        Slider(value = sel.alpha, onValueChange = { v ->
+                            commitSel { it.copy(alpha = v) }
                         }, valueRange = 0.2f..1f, modifier = Modifier.fillMaxWidth())
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             Text("层级：", fontWeight = FontWeight.Medium)
                             FilterChip(selected = !sel.underText, onClick = {
-                                sel.underText = false; val i = marks.indexOf(sel); if (i >= 0) marks[i] = sel.copy()
+                                commitSel { it.copy(underText = false) }
                             }, label = { Text("覆盖（字上）") })
                             Spacer(Modifier.width(8.dp))
                             FilterChip(selected = sel.underText, onClick = {
-                                sel.underText = true; val i = marks.indexOf(sel); if (i >= 0) marks[i] = sel.copy()
+                                commitSel { it.copy(underText = true) }
                             }, label = { Text("衬底（字下）") })
                         }
                         Text("图像型 PDF（扫描件）请选「覆盖」，否则标记被扫描图盖住看不到。",
                             fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         Row(verticalAlignment = Alignment.CenterVertically,
                             modifier = Modifier.clickable {
-                                sel.applyAllPages = !sel.applyAllPages
-                                val i = marks.indexOf(sel); if (i >= 0) marks[i] = sel.copy()
+                                commitSel { it.copy(applyAllPages = !it.applyAllPages) }
                             }) {
                             Checkbox(checked = sel.applyAllPages, onCheckedChange = null)
                             Text("应用到全部页（仅此标记）")

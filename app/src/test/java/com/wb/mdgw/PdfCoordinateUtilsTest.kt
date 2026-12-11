@@ -74,4 +74,34 @@ class PdfCoordinateUtilsTest {
         assertEquals(0f, x, 1e-3f)
         assertEquals(842f, y, 1e-3f)
     }
+
+    @Test
+    fun clampDocOffset_atScaleOne_allowsOnlySlack() {
+        // scale=1：无溢出，只能拖到 0.5*view（页面边缘最多到框中线），不是无限移动
+        val v = 1000f
+        assertEquals(500f, PdfCoordinateUtils.clampDocOffset(99999f, v, 1f), 1e-3f)
+        assertEquals(-500f, PdfCoordinateUtils.clampDocOffset(-99999f, v, 1f), 1e-3f)
+        assertEquals(120f, PdfCoordinateUtils.clampDocOffset(120f, v, 1f), 1e-3f)
+    }
+
+    @Test
+    fun clampDocOffset_zoomedAllowsHalfOverflowPlusSlack() {
+        // scale=2：溢出=view，limit=view/2 + view*0.5 = view
+        val v = 1000f
+        assertEquals(1000f, PdfCoordinateUtils.clampDocOffset(5000f, v, 2f), 1e-3f)
+        assertEquals(-1000f, PdfCoordinateUtils.clampDocOffset(-5000f, v, 2f), 1e-3f)
+    }
+
+    @Test
+    fun clampDocOffset_smallViewAndZeroScaleSafe() {
+        assertEquals(0f, PdfCoordinateUtils.clampDocOffset(100f, 0f, 1f), 1e-3f)
+        // scale<=0 按 1 处理
+        assertEquals(500f, PdfCoordinateUtils.clampDocOffset(999f, 1000f, 0f), 1e-3f)
+    }
+
+    @Test
+    fun clampDocOffset_customSlack() {
+        // 自定义留白比例 0.2：scale=1 时 limit=200
+        assertEquals(200f, PdfCoordinateUtils.clampDocOffset(999f, 1000f, 1f, 0.2f), 1e-3f)
+    }
 }

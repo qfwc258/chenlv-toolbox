@@ -89,4 +89,33 @@ object PdfCoordinateUtils {
         if (viewWidth <= 0f) return screenSize
         return screenSize / viewWidth * pdfPageWidth
     }
+
+    /**
+     * 文档视图平移边界：限制页面不能被拖到「四向无限移动」。
+     *
+     * 文档内容在预览框内以 scale 缩放、以 offset 平移。为避免页面被拖出可视区域导致
+     * 「找不到页面」，约束任一方向最多平移到「溢出量的一半 + 少量留白」：
+     *   scaled = view * scale
+     *   overflow = max(0, scaled - view)          // 放大后才有多余空间可平移
+     *   limit = overflow / 2 + view * edgeSlack  // 缩小(scale<1)时仍给少量留白，便于对齐
+     * 结果把 offset 钳制在 [-limit, +limit]。
+     *
+     * @param offset 当前平移量（px）
+     * @param view   预览框该方向的尺寸（px）
+     * @param scale  文档缩放系数
+     * @param edgeSlack 允许拖到框外的比例（默认 0.5，即最多让页面边缘到达框中线）
+     */
+    fun clampDocOffset(
+        offset: Float,
+        view: Float,
+        scale: Float,
+        edgeSlack: Float = 0.5f
+    ): Float {
+        if (view <= 0f) return 0f
+        val s = if (scale <= 0f) 1f else scale
+        val scaled = view * s
+        val overflow = (scaled - view).coerceAtLeast(0f)
+        val limit = overflow / 2f + view * edgeSlack.coerceIn(0f, 1f)
+        return offset.coerceIn(-limit, limit)
+    }
 }

@@ -22,11 +22,12 @@ data class PlacedMark(
     var alpha: Float = 0.85f,
     var underText: Boolean = false,
     var strokeMultiplier: Float = 1.8f,  // 笔迹粗细倍率（矢量签名用）
-    var applyAllPages: Boolean = false
+    var applyAllPages: Boolean = false,
+    // 【修复】位图宽高比必须放进主构造函数，否则 data class 的 copy() 不会保留它，
+    // 滑杆每次 copy 替换标记后 bitmapAspect 退回 1f，签名高度计算错乱、滑杆表现为「无变化」。
+    var bitmapAspect: Float = 1f
 ) {
     /** 位图宽高比（宽/高）。印章为正方形=1；签名按 PNG 比例。 */
-    var bitmapAspect: Float = 1f
-
     val heightPx: Float get() = if (source == MarkSource.SIGN) widthPx / bitmapAspect.coerceAtLeast(0.05f) else widthPx
 
     /** 命中测试：文档坐标点是否落在该标记范围内（含少量容差），命中后由手势层操作它 */
