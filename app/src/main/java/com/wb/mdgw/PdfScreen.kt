@@ -15,6 +15,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectTransformGestures
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.input.pointer.pointerInput
@@ -441,7 +442,7 @@ fun PdfScreen(initialUri: Uri? = null, snackbar: SnackbarHostState) {
                     Spacer(Modifier.height(18.dp))
                     Text(
                         when (tab) {
-                            PdfTab.SEAL -> "正在盖章…"
+                            PdfTab.SEAL -> "正在处理签名/盖章…"
                             PdfTab.SPLIT -> "正在拆分…"
                             PdfTab.PAGE_NUM -> "正在添加页码…"
                             PdfTab.MERGE -> "正在合并…"
@@ -543,7 +544,7 @@ fun PdfScreen(initialUri: Uri? = null, snackbar: SnackbarHostState) {
                 "拆分" to Icons.Default.ContentCut,
                 "合并" to Icons.Default.MergeType,
                 "加页码" to Icons.Default.Subject,
-                "盖章" to Icons.Default.GppGood
+                "签名/盖章" to Icons.Default.GppGood
             ),
             selectedIndex = tab.ordinal,
             onSelect = { tab = PdfTab.values()[it] },
@@ -1351,23 +1352,39 @@ private fun SealSection(
     val markCm: Float = if (source == MarkSource.SIGN) signWidthCm else sealCm
 
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        // 步骤 2 选择标记来源：印章图片 / 手写签名
+        // 步骤 2 选择标记来源：签名 / 印章（下划线 tab，参考签名面板样式）
         ElevatedCard(shape = UI_RADIUS_LG) {
             Column(Modifier.padding(UI_SPACE_MD), verticalArrangement = Arrangement.spacedBy(UI_SPACE_CARD)) {
-                StepTitle(2, "选择标记来源")
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    FilterChip(
-                        selected = source == MarkSource.SEAL,
-                        onClick = { source = MarkSource.SEAL },
-                        label = { Text("印章图片") },
-                        modifier = Modifier.weight(1f)
-                    )
-                    FilterChip(
-                        selected = source == MarkSource.SIGN,
-                        onClick = { source = MarkSource.SIGN },
-                        label = { Text("手写签名") },
-                        modifier = Modifier.weight(1f)
-                    )
+                StepTitle(2, "签名 / 印章")
+
+                // 下划线 tab：签名 / 印章
+                Row(Modifier.fillMaxWidth()) {
+                    listOf(MarkSource.SIGN to "签名", MarkSource.SEAL to "印章").forEach { (src, label) ->
+                        val selected = source == src
+                        Column(
+                            modifier = Modifier
+                                .weight(1f)
+                                .clickable { source = src },
+                            horizontalAlignment = Alignment.CenterHorizontally
+                        ) {
+                            Text(
+                                label,
+                                fontSize = 15.sp,
+                                fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal,
+                                color = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.padding(vertical = 6.dp)
+                            )
+                            Box(
+                                Modifier
+                                    .fillMaxWidth()
+                                    .height(2.dp)
+                                    .background(
+                                        if (selected) MaterialTheme.colorScheme.primary else Color.Transparent,
+                                        RoundedCornerShape(2.dp)
+                                    )
+                            )
+                        }
+                    }
                 }
 
                 if (source == MarkSource.SEAL) {
@@ -1381,18 +1398,87 @@ private fun SealSection(
                         Text(if (sealPath == null) "选择印章 PNG" else "重新选择印章")
                     }
                 } else {
-                    Text("直接在屏幕上手写，笔迹会保存为透明 PNG 并进入下方签名库，下次可直接复用。", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Button(onClick = { showPad = true }, modifier = Modifier.weight(1f), shape = UI_RADIUS_MD) {
-                            Icon(Icons.Default.Edit, contentDescription = null)
-                            Spacer(Modifier.width(6.dp))
-                            Text("手写新签名")
+                    Text("点选下方笔迹直接载入，点「+」手写新签名，点「管理」删除。", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    // 横排笔迹直选：+ 添加 / 已存签名 / 管理
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .horizontalScroll(rememberScrollState()),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        // 添加新签名
+                        Column(
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            modifier = Modifier.clickable { showPad = true }
+                        ) {
+                            Box(
+                                Modifier
+                                    .size(56.dp)
+                                    .background(MaterialTheme.colorScheme.primaryContainer, RoundedCornerShape(10.dp))
+                                    .border(1.dp, MaterialTheme.colorScheme.primary, RoundedCornerShape(10.dp)),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Icon(Icons.Default.Add, contentDescription = "手写新签名", tint = MaterialTheme.colorScheme.primary)
+                            }
+                            Text("添加", fontSize = 11.sp, color = MaterialTheme.colorScheme.primary)
                         }
-                        OutlinedButton(onClick = { showLibrary = true }, modifier = Modifier.weight(1f), shape = UI_RADIUS_MD) {
-                            Icon(Icons.Default.FolderOpen, contentDescription = null)
-                            Spacer(Modifier.width(6.dp))
-                            Text("签名库(${signatures.size})")
+                        // 已保存签名笔迹
+                        signatures.forEach { info ->
+                            val selected = sealPath == info.path && source == MarkSource.SIGN
+                            SignatureStore.load(info.path)?.asImageBitmap()?.let { bmp ->
+                                Column(
+                                    horizontalAlignment = Alignment.CenterHorizontally,
+                                    modifier = Modifier.clickable { loadSignature(info) }
+                                ) {
+                                    Image(
+                                        bitmap = bmp, contentDescription = info.name,
+                                        modifier = Modifier
+                                            .height(56.dp)
+                                            .widthIn(min = 64.dp, max = 160.dp)
+                                            .background(Color.White, RoundedCornerShape(10.dp))
+                                            .border(
+                                                if (selected) 2.dp else 1.dp,
+                                                if (selected) MaterialTheme.colorScheme.primary else BrandTokens.Hairline,
+                                                RoundedCornerShape(10.dp)
+                                            )
+                                            .padding(4.dp)
+                                    )
+                                    Text(
+                                        info.name, fontSize = 10.sp, maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                        color = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                }
+                            }
                         }
+                        // 管理（删除）
+                        Column(
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            modifier = Modifier.clickable { showLibrary = true }
+                        ) {
+                            Box(
+                                Modifier
+                                    .size(56.dp)
+                                    .background(MaterialTheme.colorScheme.surfaceVariant, RoundedCornerShape(10.dp)),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Icon(Icons.Default.Settings, contentDescription = "管理签名", tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                            }
+                            Text("管理", fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                    }
+                    if (signatures.isEmpty()) {
+                        Text("还没有签名，点左侧「+」手写第一笔。", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                    OutlinedButton(
+                        onClick = { showLibrary = true },
+                        modifier = Modifier.fillMaxWidth(),
+                        shape = UI_RADIUS_MD
+                    ) {
+                        Icon(Icons.Default.DeleteOutline, contentDescription = null)
+                        Spacer(Modifier.width(6.dp))
+                        Text("管理/删除已存签名（${signatures.size}）")
                     }
                 }
 

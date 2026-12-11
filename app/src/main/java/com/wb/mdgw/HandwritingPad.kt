@@ -37,6 +37,13 @@ private val INK_COLORS = listOf(
     InkColor("红", Color(0xFFB3261E))
 )
 
+/** 笔宽快捷档位：与滑杆共用同一 strokeWidth 状态。 */
+private val WIDTH_PRESETS = listOf(
+    "细" to 4f,
+    "中" to 9f,
+    "粗" to 16f
+)
+
 private class SignatureStroke(val color: Color, val width: Float) {
     val path = Path()
     private var last: Offset? = null
@@ -100,16 +107,38 @@ fun HandwritingPadDialog(
                             label = { Text(ink.label) }
                         )
                     }
-                    Spacer(Modifier.weight(1f))
-                    Text("粗细", fontSize = 13.sp)
-                    Text("${strokeWidth.toInt()}", fontSize = 13.sp)
                 }
-                Slider(
-                    value = strokeWidth,
-                    onValueChange = { strokeWidth = it },
-                    valueRange = 3f..18f,
-                    modifier = Modifier.fillMaxWidth()
-                )
+                // 笔宽：快捷档位 + 滑杆精细调节 + 实时预览线
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text("粗细", fontSize = 13.sp)
+                    WIDTH_PRESETS.forEach { (label, w) ->
+                        FilterChip(
+                            selected = (strokeWidth - w).let { kotlin.math.abs(it) < 0.5f },
+                            onClick = { strokeWidth = w },
+                            label = { Text(label) }
+                        )
+                    }
+                    Spacer(Modifier.weight(1f))
+                    Text("${strokeWidth.toInt()} px", fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Slider(
+                        value = strokeWidth,
+                        onValueChange = { strokeWidth = it },
+                        valueRange = 3f..18f,
+                        modifier = Modifier.weight(1f)
+                    )
+                    // 实时笔迹粗细预览线
+                    Canvas(modifier = Modifier.size(width = 56.dp, height = 28.dp)) {
+                        drawLine(
+                            color = INK_COLORS[inkIndex].color,
+                            start = Offset(4f, size.height / 2f),
+                            end = Offset(size.width - 4f, size.height / 2f),
+                            strokeWidth = strokeWidth,
+                            cap = StrokeCap.Round
+                        )
+                    }
+                }
 
                 BoxWithConstraints(
                     modifier = Modifier
