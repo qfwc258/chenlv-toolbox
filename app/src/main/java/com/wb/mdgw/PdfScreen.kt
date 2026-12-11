@@ -1299,7 +1299,7 @@ private fun SealSection(
     var selected by remember { mutableStateOf(false) } // 签名是否被选中（显示控制点/旋转手柄）
 
     // ---------- 手写签名专有状态 ----------
-    var source by remember { mutableStateOf(MarkSource.SEAL) }
+    var source by remember { mutableStateOf(MarkSource.SIGN) }
     var showPad by remember { mutableStateOf(false) }
     var signatures by remember { mutableStateOf(SignatureStore.list(context)) }
     var applyAllPages by remember { mutableStateOf(false) }
@@ -1308,7 +1308,6 @@ private fun SealSection(
     var currentInfo by remember { mutableStateOf<SignatureStore.Info?>(null) }
     var settingsExpanded by remember { mutableStateOf(false) } // 设置面板折叠
     var showAddMenu by remember { mutableStateOf(false) } // +添加 来源弹窗
-    var scanSignPath by remember { mutableStateOf<String?>(null) } // 相机拍照临时文件
 
     /** 依据当前来源与倍率，重建用于预览的签名位图（矢量走重绘，旧PNG走缩放） */
     fun rebuildMarkBitmap(resetPosition: Boolean = false) {
@@ -1363,25 +1362,6 @@ private fun SealSection(
         }
     }
 
-    // 扫描（拍照）导入签名：相机拍白底签名 → 去白底 → 存为签名
-    val scanLauncher = rememberLauncherForActivityResult(ActivityResultContracts.TakePicture()) { ok ->
-        val path = scanSignPath
-        if (ok && path != null) {
-            runCatching {
-                val raw = BitmapFactory.decodeFile(path)
-                    ?: throw IllegalStateException("拍照失败，请重试")
-                val clean = SignatureImport.fromBitmap(raw)
-                    ?: throw IllegalStateException("没识别出笔迹，请在白纸上签名后再拍")
-                val info = SignatureStore.save(context, clean, "扫描签名")
-                signatures = SignatureStore.list(context)
-                showAddMenu = false
-                loadSignature(info)
-            }.onFailure { e -> onError(friendlyError(e)) }
-        }
-        runCatching { path?.let { File(it).delete() } }
-        scanSignPath = null
-    }
-
     // 文档视图缩放/平移（仅影响查看，不改变签名 PDF 坐标）
     var docScale by remember { mutableStateOf(1f) }
     var docOffsetX by remember { mutableStateOf(0f) }
@@ -1424,9 +1404,9 @@ private fun SealSection(
     // 由尺寸来源计算厘米值
     val sealCm: Float = selectedPreset?.cm ?: (customCm.toFloatOrNull() ?: 4f)
     // 签名是长方形，按宽度设定；高度由 PNG 宽高比自动推导。
-    var signPreset by remember { mutableStateOf<SizeUtils.SignaturePreset?>(SizeUtils.SignaturePreset.MEDIUM) }
-    var customSignCm by remember { mutableStateOf("4.5") }
-    val signWidthCm: Float = signPreset?.cm ?: (customSignCm.toFloatOrNull() ?: 4.5f)
+    var signPreset by remember { mutableStateOf<SizeUtils.SignaturePreset?>(SizeUtils.SignaturePreset.SMALL) }
+    var customSignCm by remember { mutableStateOf("3") }
+    val signWidthCm: Float = signPreset?.cm ?: (customSignCm.toFloatOrNull() ?: 3f)
     val markCm: Float = if (source == MarkSource.SIGN) signWidthCm else sealCm
 
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -1469,10 +1449,6 @@ private fun SealSection(
 
             val widthPx = sealScreenSize
             val heightPx = if (source == MarkSource.SIGN) widthPx / bitmapAspect else widthPx
-            val minPt = if (source == MarkSource.SIGN) SizeUtils.MIN_SIGN_PT else SizeUtils.MIN_SEAL_PT
-            val maxPt = if (source == MarkSource.SIGN) SizeUtils.MAX_SIGN_PT else SizeUtils.MAX_SEAL_PT
-            val scaleMin = minPt * (vw / pdfPageW.coerceAtLeast(1f))
-            val scaleMax = maxPt * (vw / pdfPageW.coerceAtLeast(1f))
 
             Box(
                 modifier = Modifier
@@ -1482,23 +1458,36 @@ private fun SealSection(
                     .border(1.dp, BrandTokens.Hairline, UI_RADIUS_SM)
                     .clip(UI_RADIUS_SM)
             ) {
-                // 统一手势层：命中签名则操作签名，否则操作文档视图
+                // 统一手势层：命中签名则操作签名，否则操作文档视图。
+                // 【流畅性关键】key 必须是稳定的 Unit：此前把 docScale/selected 放进 key，
+                // 每缩放一小步就触发重组→销毁并重建手势检测器，双指捏合被反复打断，
+                // 表现就是"每次只能放大一点点、要反复抬手重捏"。key 稳定后，一次捏合
+                // 可在同一次手势内连续放大到目标倍率。
                 Box(
                     modifier = Modifier
                         .matchParentSize()
-                        .pointerInput(sealBitmap, selected, docScale) {
+                        .pointerInput(Unit) {
                             detectTransformGestures { centroid, pan, zoom, _ ->
+                                // 从 state 现场重算派生值：key=Unit 时 lambda 不随重组更新，
+                                // 捕获旧的 widthPx/scaleMin 会导致签名放大后命中框不跟着变。
+                                val curAspect = (sealBitmap?.width?.toFloat() ?: 1f) /
+                                    (sealBitmap?.height?.toFloat() ?: 1f).coerceAtLeast(1f)
+                                val curW = sealScreenSize
+                                val curH = if (source == MarkSource.SIGN) curW / curAspect else curW
+                                val curMin = (if (source == MarkSource.SIGN) SizeUtils.MIN_SIGN_PT else SizeUtils.MIN_SEAL_PT) *
+                                    (vw / pdfPageW.coerceAtLeast(1f))
+                                val curMax = (if (source == MarkSource.SIGN) SizeUtils.MAX_SIGN_PT else SizeUtils.MAX_SEAL_PT) *
+                                    (vw / pdfPageW.coerceAtLeast(1f))
                                 val docX = (centroid.x - vw / 2f - docOffsetX) / docScale + vw / 2f
                                 val docY = (centroid.y - vh / 2f - docOffsetY) / docScale + vh / 2f
                                 val hitSeal = sealBitmap != null && initialized &&
-                                    kotlin.math.abs(docX - sealCenterX) <= widthPx / 2f + 12f &&
-                                    kotlin.math.abs(docY - sealCenterY) <= heightPx / 2f + 12f
+                                    kotlin.math.abs(docX - sealCenterX) <= curW / 2f + 12f &&
+                                    kotlin.math.abs(docY - sealCenterY) <= curH / 2f + 12f
                                 if (hitSeal) {
                                     selected = true
                                     sealCenterX += pan.x / docScale
                                     sealCenterY += pan.y / docScale
-                                    val next = (sealScreenSize * zoom).coerceIn(scaleMin, scaleMax)
-                                    sealScreenSize = next
+                                    sealScreenSize = (sealScreenSize * zoom).coerceIn(curMin, curMax)
                                 } else {
                                     selected = false
                                     docOffsetX += pan.x
@@ -1562,7 +1551,6 @@ private fun SealSection(
                                         .border(2.dp, Color.White, RoundedCornerShape(50))
                                         .clickable {
                                             clearMark()
-                                            scope.launch { snackbar.showSnackbar("已移除预览中的签名/印章") }
                                         },
                                     contentAlignment = Alignment.Center
                                 ) {
@@ -1718,21 +1706,23 @@ private fun SealSection(
                                 }
                                 Text(info.name, fontSize = 10.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
                             }
-                            // 右上角小❌：删除已保存的签名
-                            IconButton(
-                                onClick = {
-                                    SignatureStore.delete(info)
-                                    if (sealPath == info.path) clearMark()
-                                    signatures = SignatureStore.list(context)
-                                    scope.launch { snackbar.showSnackbar("已删除签名：${info.name}") }
-                                },
+                            // 右上角小❌：删除已保存的签名（视觉缩到 16dp，静默删除不弹 Toast）
+                            Box(
                                 modifier = Modifier
                                     .align(Alignment.TopEnd)
-                                    .size(24.dp)
-                                    .background(MaterialTheme.colorScheme.error.copy(alpha = 0.85f), RoundedCornerShape(50))
+                                    .offset(x = 4.dp, y = (-4).dp)
+                                    .size(16.dp)
+                                    .clip(RoundedCornerShape(50))
+                                    .background(MaterialTheme.colorScheme.error.copy(alpha = 0.85f))
+                                    .clickable {
+                                        SignatureStore.delete(info)
+                                        if (sealPath == info.path) clearMark()
+                                        signatures = SignatureStore.list(context)
+                                    },
+                                contentAlignment = Alignment.Center
                             ) {
                                 Icon(Icons.Default.Close, contentDescription = "删除签名 ${info.name}",
-                                    tint = Color.White, modifier = Modifier.size(13.dp))
+                                    tint = Color.White, modifier = Modifier.size(9.dp))
                             }
                         }
                     }
@@ -1850,19 +1840,6 @@ private fun SealSection(
                         TextButton(modifier = Modifier.fillMaxWidth(), onClick = {
                             showPad = true; showAddMenu = false
                         }) { Text("添加手写签名", modifier = Modifier.fillMaxWidth()) }
-                        TextButton(modifier = Modifier.fillMaxWidth(), onClick = {
-                            // FileProvider 仅授权 cacheDir/shared/（见 res/xml/file_paths.xml）
-                            val scanDir = File(context.cacheDir, "shared").apply { mkdirs() }
-                            val photo = File(scanDir, "sign_scan_${System.currentTimeMillis()}.jpg")
-                            runCatching {
-                                val uri = androidx.core.content.FileProvider.getUriForFile(
-                                    context, "${context.packageName}.fileprovider", photo
-                                )
-                                scanSignPath = photo.absolutePath
-                                scanLauncher.launch(uri)
-                                showAddMenu = false
-                            }.onFailure { e -> onError(friendlyError(e)) }
-                        }) { Text("扫描手写签名", modifier = Modifier.fillMaxWidth()) }
                         TextButton(modifier = Modifier.fillMaxWidth(), onClick = {
                             signImagePicker.launch(arrayOf("image/*")); showAddMenu = false
                         }) { Text("相册导入签名", modifier = Modifier.fillMaxWidth()) }
