@@ -38,6 +38,8 @@ object SizeUtils {
     val MAX_SEAL_PT: Float = cmToPt(6.0f)
 
     // ===== 手写签名宽度预设（签名是长方形，按宽度设定，高度按图片比例自动算）=====
+    /** 签名默认宽度（cm）：新建签名时滑杆默认停在此值 */
+    const val SIGN_DEFAULT_CM = 2.5f
     const val SIGN_SMALL_CM = 3.0f
     const val SIGN_MEDIUM_CM = 4.5f
     const val SIGN_LARGE_CM = 6.0f

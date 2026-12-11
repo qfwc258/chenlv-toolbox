@@ -535,6 +535,9 @@ fun PdfScreen(initialUri: Uri? = null, snackbar: SnackbarHostState) {
 
     // 签名/盖章页：一屏固定布局，预览区用 weight 占据剩余高度并 contain 完整显示，无需上下滑动
     val sealOneScreen = tab == PdfTab.SEAL && pdfBytes != null
+    // 签章页载入 PDF 后，顶部页签/文件卡片/页码条默认折叠成细条，把高度让给预览
+    var sealTopCollapsed by remember { mutableStateOf(true) }
+    LaunchedEffect(pdfBytes) { if (pdfBytes != null) sealTopCollapsed = true }
     // 预览区正在拖动/缩放时临时禁用父滚动，防止滚动容器吞掉手势（非签章页仍用）
     var previewInteracting by remember { mutableStateOf(false) }
     Column(
@@ -546,18 +549,20 @@ fun PdfScreen(initialUri: Uri? = null, snackbar: SnackbarHostState) {
                 vertical = if (sealOneScreen) 3.dp else 12.dp),
         verticalArrangement = Arrangement.spacedBy(if (sealOneScreen) 3.dp else UI_SPACE_CARD)
     ) {
-        // ---------- 功能页签 ----------
-        SegmentedTabs(
-            items = listOf(
-                "拆分" to Icons.Default.ContentCut,
-                "合并" to Icons.Default.MergeType,
-                "加页码" to Icons.Default.Subject,
-                "签章" to Icons.Default.GppGood
-            ),
-            selectedIndex = tab.ordinal,
-            onSelect = { tab = PdfTab.values()[it] },
-            modifier = Modifier.fillMaxWidth()
-        )
+        // ---------- 功能页签（签章一屏折叠时隐藏）----------
+        if (!(sealOneScreen && sealTopCollapsed)) {
+            SegmentedTabs(
+                items = listOf(
+                    "拆分" to Icons.Default.ContentCut,
+                    "合并" to Icons.Default.MergeType,
+                    "加页码" to Icons.Default.Subject,
+                    "签章" to Icons.Default.GppGood
+                ),
+                selectedIndex = tab.ordinal,
+                onSelect = { tab = PdfTab.values()[it] },
+                modifier = Modifier.fillMaxWidth()
+            )
+        }
 
         // ---------- 步骤 1 选择文件 ----------
         if (tab == PdfTab.MERGE) {
@@ -598,8 +603,23 @@ fun PdfScreen(initialUri: Uri? = null, snackbar: SnackbarHostState) {
                     }
                 }
             }
+        } else if (sealOneScreen && sealTopCollapsed) {
+            // 签章一屏 + 顶部折叠：文件名与"展开"入口压成一行极细条，最大化预览高度
+            Row(
+                Modifier.fillMaxWidth().padding(horizontal = 4.dp, vertical = 2.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(fileName, fontSize = 12.sp, fontWeight = FontWeight.Medium,
+                    maxLines = 1, overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f))
+                TextButton(onClick = { sealTopCollapsed = false },
+                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp)) {
+                    Icon(Icons.Default.KeyboardArrowDown, contentDescription = null, modifier = Modifier.size(16.dp))
+                    Text("展开工具", fontSize = 12.sp)
+                }
+            }
         } else if (sealOneScreen) {
-            // 签名/盖章一屏模式：文件选择压成单行，给预览区让出高度
+            // 签名/盖章一屏模式（顶部已展开）：文件选择压成单行 + 收起按钮
             ElevatedCard(shape = UI_RADIUS_MD) {
                 Row(
                     Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 6.dp),
@@ -619,6 +639,9 @@ fun PdfScreen(initialUri: Uri? = null, snackbar: SnackbarHostState) {
                     TextButton(onClick = { pdfPicker.launch(arrayOf("application/pdf")) },
                         enabled = !busy, contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp)) {
                         Text("更换", fontSize = 12.sp)
+                    }
+                    IconButton(onClick = { sealTopCollapsed = true }, modifier = Modifier.size(28.dp)) {
+                        Icon(Icons.Default.KeyboardArrowUp, contentDescription = "收起工具")
                     }
                 }
             }
@@ -695,7 +718,9 @@ fun PdfScreen(initialUri: Uri? = null, snackbar: SnackbarHostState) {
                     snackbar = snackbar,
                     modifier = if (sealOneScreen) Modifier.weight(1f) else Modifier,
                     oneScreen = sealOneScreen,
-                    onInteract = { previewInteracting = it },
+                    topCollapsed = sealOneScreen && sealTopCollapsed,
+                    // 一屏模式外层无滚动容器，无需切换 previewInteracting（避免每次按下都重组整页）
+                    onInteract = if (sealOneScreen) { { _ -> } } else { { previewInteracting = it } },
                     onBusy = { busy = it }, onError = {
                         errorMessage = it
                         showErrorDialog = true
@@ -1257,6 +1282,7 @@ private fun SealSection(
     snackbar: SnackbarHostState,
     modifier: Modifier = Modifier,
     oneScreen: Boolean = false,
+    topCollapsed: Boolean = false,
     onInteract: (Boolean) -> Unit = {},
     onBusy: (Boolean) -> Unit,
     onError: (String) -> Unit
@@ -1298,8 +1324,8 @@ private fun SealSection(
     // 全局默认（添加新标记时套用）
     var selectedPreset by remember { mutableStateOf<SizeUtils.Preset?>(SizeUtils.Preset.COMPANY) }
     var customCm by remember { mutableStateOf("4") }
-    var signPreset by remember { mutableStateOf<SizeUtils.SignaturePreset?>(SizeUtils.SignaturePreset.SMALL) }
-    var customSignCm by remember { mutableStateOf("3") }
+    var signPreset by remember { mutableStateOf<SizeUtils.SignaturePreset?>(null) }
+    var customSignCm by remember { mutableStateOf(SizeUtils.SIGN_DEFAULT_CM.toString()) }
     var globalAlpha by remember { mutableStateOf(0.85f) }
     var globalUnderText by remember { mutableStateOf(false) }
     var globalApplyAll by remember { mutableStateOf(false) }
@@ -1407,7 +1433,7 @@ private fun SealSection(
                 val info = SignatureStore.save(context, clean, "相册签名")
                 signatures = SignatureStore.list(context)
                 showAddMenu = false
-                val cm = signPreset?.cm ?: (customSignCm.toFloatOrNull() ?: 3f)
+                val cm = signPreset?.cm ?: (customSignCm.toFloatOrNull() ?: SizeUtils.SIGN_DEFAULT_CM)
                 addMark(info.path, SignatureStore.loadVector(info), info.name, MarkSource.SIGN, cm)
             }.onFailure { e -> onError(friendlyError(e)) }
         }
@@ -1417,22 +1443,24 @@ private fun SealSection(
         modifier = modifier.fillMaxWidth(),
         verticalArrangement = Arrangement.spacedBy(if (oneScreen) 3.dp else 12.dp)
     ) {
-        // ===== 页码条（紧凑）=====
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Text("第", fontSize = 13.sp)
-            IconButton(onClick = { if (currentPage > 0) currentPage-- },
-                enabled = currentPage > 0, modifier = Modifier.size(34.dp)) {
-                Icon(Icons.Default.KeyboardArrowLeft, contentDescription = "上一页")
+        // ===== 页码条：顶部折叠时隐藏，把高度全部让给预览 =====
+        if (!topCollapsed) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text("第", fontSize = 13.sp)
+                IconButton(onClick = { if (currentPage > 0) currentPage-- },
+                    enabled = currentPage > 0, modifier = Modifier.size(34.dp)) {
+                    Icon(Icons.Default.KeyboardArrowLeft, contentDescription = "上一页")
+                }
+                Text("${currentPage + 1}", fontSize = 15.sp, fontWeight = FontWeight.Bold)
+                Text("/ 共 $pageCount 页", fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                IconButton(onClick = { if (currentPage < pageCount - 1) currentPage++ },
+                    enabled = currentPage < pageCount - 1, modifier = Modifier.size(34.dp)) {
+                    Icon(Icons.Default.KeyboardArrowRight, contentDescription = "下一页")
+                }
+                Spacer(Modifier.weight(1f))
+                TextButton(onClick = { docScale = 1f; docOffsetX = 0f; docOffsetY = 0f },
+                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp)) { Text("重置视图", fontSize = 13.sp) }
             }
-            Text("${currentPage + 1}", fontSize = 15.sp, fontWeight = FontWeight.Bold)
-            Text("/ 共 $pageCount 页", fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            IconButton(onClick = { if (currentPage < pageCount - 1) currentPage++ },
-                enabled = currentPage < pageCount - 1, modifier = Modifier.size(34.dp)) {
-                Icon(Icons.Default.KeyboardArrowRight, contentDescription = "下一页")
-            }
-            Spacer(Modifier.weight(1f))
-            TextButton(onClick = { docScale = 1f; docOffsetX = 0f; docOffsetY = 0f },
-                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp)) { Text("重置视图", fontSize = 13.sp) }
         }
 
         // ===== 预览区：PDF 页面带边界框；签名/印章可拖动缩放旋转；文档可缩放平移 =====
@@ -1451,6 +1479,25 @@ private fun SealSection(
             val vh = vw * ratio
             viewW = vw; viewH = vh
 
+            // 顶部折叠时的极简页码浮标（仅多页显示），避免为翻页而展开整条工具栏
+            if (topCollapsed && pageCount > 1) {
+                Row(
+                    modifier = Modifier.align(Alignment.TopCenter).padding(top = 4.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    IconButton(onClick = { if (currentPage > 0) currentPage-- },
+                        enabled = currentPage > 0, modifier = Modifier.size(28.dp)) {
+                        Icon(Icons.Default.KeyboardArrowLeft, contentDescription = "上一页")
+                    }
+                    Text("${currentPage + 1}/$pageCount", fontSize = 12.sp,
+                        fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary)
+                    IconButton(onClick = { if (currentPage < pageCount - 1) currentPage++ },
+                        enabled = currentPage < pageCount - 1, modifier = Modifier.size(28.dp)) {
+                        Icon(Icons.Default.KeyboardArrowRight, contentDescription = "下一页")
+                    }
+                }
+            }
+
             Box(
                 modifier = Modifier
                     .width(with(density) { vw.toDp() })
@@ -1462,11 +1509,10 @@ private fun SealSection(
                     .border(1.dp, BrandTokens.Hairline, UI_RADIUS_SM)
                     .clip(UI_RADIUS_SM)
             ) {
-                // 手势层（下层）：一个 awaitEachGesture 统一处理点击选中 / 单指拖动 / 双指缩放。
-                // 【根因】此前用 detectTapGestures + detectTransformGestures 两个检测器并存，
-                // 它们各自 awaitEachGesture 抢同一系列事件、互相 consume，行为不可控（签名与
-                // 页面都无法拖动/缩放）。改为单一手势循环：按键时锁定命中目标，move 时按
-                // 当前触点数区分拖动/缩放，所有 change 由本层独占消费，彻底消除竞争。
+                // 手势层（下层）：一个 awaitEachGesture 统一处理点击选中 / 单指拖动标记 / 页面缩放平移。
+                // 标记缩放已改由右上角手柄按住拖动完成，不再走双指手势（双指只缩放 PDF 页面）。
+                // 单一手势循环：按键时锁定命中目标，move 时按触点数与是否命中标记分流，
+                // 所有 change 由本层独占消费，避免多个检测器互相抢事件导致拖动不跟手。
                 Box(
                     modifier = Modifier
                         .matchParentSize()
@@ -1507,22 +1553,13 @@ private fun SealSection(
                                         continue
                                     }
 
-                                    // 【修复】双指缩放时：若落点没命中任何标记（targetId==null），
-                                    // 但已有选中的签名/印章，则锁定该选中标记为操作目标。
-                                    // 此前落点在 PDF 空白处会得到 null，双指缩放就错误地作用到页面。
-                                    // 落点已命中某标记时不覆盖，尊重用户当次点选的目标。
-                                    if (active.size >= 2 && targetId == null) {
-                                        selectedId?.let { sid ->
-                                            if (marks.any { it.id == sid && markBitmaps.containsKey(it.id) }) {
-                                                targetId = sid
-                                            }
-                                        }
-                                    }
-
+                                    // 【改】不再用双指缩放标记：标记缩放改由右上角手柄按住拖动完成，
+                                    // 手势层只负责「单指拖动标记 / 页面缩放平移」，避免双指质心漂移导致
+                                    // 签名位置乱跑、移动不流畅。双指落在标记上时不拖动标记（跳过移动）。
                                     val centroid = active.fold(Offset.Zero) { acc, c -> acc + c.position }
                                         .div(active.size.toFloat())
                                     val pan = centroid - lastCentroid
-                                    // 双指距离变化 → 缩放系数；单指时为 1
+                                    // 双指距离变化 → 缩放系数（只作用于 PDF 页面，不作用于标记）
                                     val span = if (active.size >= 2)
                                         (active[0].position - active[1].position).getDistance() else 0f
                                     val zoom = if (lastSpan > 0f && span > 0f) span / lastSpan else 1f
@@ -1533,23 +1570,13 @@ private fun SealSection(
 
                                     // 命中目标在按键时锁定；实时按 id 取最新对象（避免旧引用）
                                     val idx = targetId?.let { id -> marks.indexOfFirst { it.id == id } } ?: -1
-                                    if (idx >= 0) {
+                                    if (idx >= 0 && active.size == 1) {
+                                        // 单指拖动标记：仅平移位置，尺寸交给右上角缩放手柄
                                         val m = marks[idx]
-                                        val curMin = (if (m.source == MarkSource.SIGN) SizeUtils.MIN_SIGN_PT
-                                            else SizeUtils.MIN_SEAL_PT) * (vw / pdfPageW.coerceAtLeast(1f))
-                                        val curMax = if (m.source == MarkSource.SIGN) vw * 3f
-                                            else SizeUtils.MAX_SEAL_PT * (vw / pdfPageW.coerceAtLeast(1f))
-                                        if (active.size >= 2) {
-                                            // 【修复】双指缩放签名：只改宽度、不施加质心平移(pan)，
-                                            // 等价于以标记中心为锚点缩放，避免双指质心漂移导致位置乱跑。
-                                            m.widthPx = (m.widthPx * zoom).coerceIn(curMin, curMax)
-                                        } else {
-                                            // 单指拖动：平移标记位置
-                                            m.centerX += pan.x / docScale
-                                            m.centerY += pan.y / docScale
-                                        }
+                                        m.centerX += pan.x / docScale
+                                        m.centerY += pan.y / docScale
                                         marks[idx] = m.copy()
-                                    } else {
+                                    } else if (idx < 0) {
                                         // 文档平移/缩放：四向加边界，页面不会被拖到无限远
                                         docOffsetX = PdfCoordinateUtils.clampDocOffset(docOffsetX + pan.x, vw, docScale)
                                         docOffsetY = PdfCoordinateUtils.clampDocOffset(docOffsetY + pan.y, vh, docScale)
@@ -1559,6 +1586,7 @@ private fun SealSection(
                                         docOffsetY = PdfCoordinateUtils.clampDocOffset(docOffsetY, vh, newScale)
                                         docScale = newScale
                                     }
+                                    // idx>=0 且双指：不处理（标记缩放改用右上手柄）
                                 }
                                 // 纯点击（无位移）：切换选中命中的标记（点空白取消选中）
                                 if (!moved || targetId != null) selectedId = targetId
@@ -1684,6 +1712,44 @@ private fun SealSection(
                                     Icon(Icons.Default.RotateRight, contentDescription = "旋转标记",
                                         tint = Color.White, modifier = Modifier.size(14.dp))
                                 }
+                                // 右上缩放手柄：按住拖动调整标记大小（替代原双指缩放）。
+                                // 向右/上拖放大、向左/下拖缩小；只改 widthPx、不动中心坐标，
+                                // 因此缩放时标记中心与位置保持稳定。
+                                Box(
+                                    modifier = Modifier
+                                        .align(Alignment.TopEnd)
+                                        .offset(x = 10.dp, y = (-10).dp)
+                                        .size(22.dp)
+                                        .clip(RoundedCornerShape(50))
+                                        .background(MaterialTheme.colorScheme.primary)
+                                        .border(2.dp, Color.White, RoundedCornerShape(50))
+                                        .pointerInput(mark.id) {
+                                            detectDragGestures(
+                                                onDragStart = { _ -> /* 增量缩放，无需起始基准 */ },
+                                                onDrag = { change, dragAmount ->
+                                                    change.consume()
+                                                    // 右上为放大方向：+x（右）/ -y（上）为正
+                                                    val inc = dragAmount.x - dragAmount.y
+                                                    if (inc == 0f) return@detectDragGestures
+                                                    val idx = marks.indexOfFirst { it.id == mark.id }
+                                                    if (idx >= 0) {
+                                                        val m = marks[idx]
+                                                        val pxPerPt = if (pdfPageW > 0f) vw / pdfPageW else 1f
+                                                        val curMin = (if (m.source == MarkSource.SIGN)
+                                                            SizeUtils.MIN_SIGN_PT else SizeUtils.MIN_SEAL_PT) * pxPerPt
+                                                        val curMax = if (m.source == MarkSource.SIGN) vw * 3f
+                                                            else SizeUtils.MAX_SEAL_PT * pxPerPt
+                                                        m.widthPx = (m.widthPx + inc).coerceIn(curMin, curMax)
+                                                        marks[idx] = m.copy()
+                                                    }
+                                                }
+                                            )
+                                        },
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Icon(Icons.Default.OpenInFull, contentDescription = "缩放标记",
+                                        tint = Color.White, modifier = Modifier.size(13.dp))
+                                }
                             }
                         }
                     }
@@ -1692,7 +1758,7 @@ private fun SealSection(
         }
 
         if (marks.isNotEmpty() && !oneScreen) {
-            Text("已放置 ${marks.size} 个标记（签名/印章可混排），点选后拖动、双指缩放或拖右下角旋转。",
+            Text("已放置 ${marks.size} 个标记（签名/印章可混排），点选后单指拖动；右上手柄缩放、右下手柄旋转。",
                 fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
 
@@ -1748,7 +1814,7 @@ private fun SealSection(
                         Box {
                             Column(horizontalAlignment = Alignment.CenterHorizontally,
                                 modifier = Modifier.clickable {
-                                    val cm = signPreset?.cm ?: (customSignCm.toFloatOrNull() ?: 3f)
+                                    val cm = signPreset?.cm ?: (customSignCm.toFloatOrNull() ?: SizeUtils.SIGN_DEFAULT_CM)
                                     addMark(info.path, SignatureStore.loadVector(info), info.name, MarkSource.SIGN, cm)
                                 }) {
                                 SignatureStore.load(info.path)?.asImageBitmap()?.let { bmp ->
@@ -1794,21 +1860,43 @@ private fun SealSection(
             }
         }
 
-        // ===== 设置面板：作用于当前选中标记 =====
+        // ===== 设置面板：半透明悬浮卡，浮在预览之上而不占布局、不遮挡预览 =====
         if (settingsExpanded) {
-            ModalBottomSheet(onDismissRequest = { settingsExpanded = false }, modifier = Modifier.fillMaxWidth()) {
-                Column(
-                    Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 12.dp)
-                        .verticalScroll(rememberScrollState()),
-                    verticalArrangement = Arrangement.spacedBy(12.dp)
+            Dialog(
+                onDismissRequest = { settingsExpanded = false },
+                properties = DialogProperties(
+                    dismissOnBackPress = true, dismissOnClickOutside = true,
+                    usePlatformDefaultWidth = false
+                )
+            ) {
+                // 半透明蒙层：轻遮预览但保持可见；点击空白处关闭
+                Box(
+                    Modifier.fillMaxSize()
+                        .background(Color.Black.copy(alpha = 0.32f))
+                        .clickable(interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() },
+                            indication = null) { settingsExpanded = false },
+                    contentAlignment = Alignment.BottomCenter
                 ) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Text("设置（当前选中的标记）", fontSize = 18.sp, fontWeight = FontWeight.Bold,
-                            modifier = Modifier.weight(1f))
-                        IconButton(onClick = { settingsExpanded = false }) {
-                            Icon(Icons.Default.Close, contentDescription = "关闭设置")
+                    Card(
+                        modifier = Modifier.fillMaxWidth(0.86f).padding(bottom = 16.dp),
+                        shape = UI_RADIUS_LG,
+                        colors = androidx.compose.material3.CardDefaults.cardColors(
+                            containerColor = MaterialTheme.colorScheme.surface.copy(alpha = 0.93f)
+                        ),
+                        elevation = androidx.compose.material3.CardDefaults.cardElevation(defaultElevation = 8.dp)
+                    ) {
+                    Column(
+                        Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 12.dp)
+                            .verticalScroll(rememberScrollState()),
+                        verticalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Text("设置（当前选中的标记）", fontSize = 18.sp, fontWeight = FontWeight.Bold,
+                                modifier = Modifier.weight(1f))
+                            IconButton(onClick = { settingsExpanded = false }) {
+                                Icon(Icons.Default.Close, contentDescription = "关闭设置")
+                            }
                         }
-                    }
                     // 【关键修复】所有调整统一走 commitSel：按 selectedId 实时取最新对象再 copy 替换。
                     // 旧实现用 val sel = selectedMark() 捕获引用 + marks.indexOf(sel)（data class 值相等），
                     // 拖动滑杆时高频 onValueChange 中 sel 已被上一次 copy 替换出列表，indexOf 返回 -1，
@@ -1856,7 +1944,7 @@ private fun SealSection(
                                     }
                                 }, valueRange = 0.8f..3f, modifier = Modifier.fillMaxWidth())
                             } else {
-                                Text("该签名为旧版图片，仅支持整体缩放（双指），无矢量粗细倍率。",
+                                Text("该签名为旧版图片，仅支持整体缩放（右上手柄），无矢量粗细倍率。",
                                     fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                             }
                         }
@@ -1888,10 +1976,12 @@ private fun SealSection(
                             Text("应用到全部页（仅此标记）")
                         }
                     }
-                    Spacer(Modifier.height(8.dp))
+                        Spacer(Modifier.height(8.dp))
+                    }
                 }
             }
         }
+    }
 
         // ===== +添加 来源弹窗 =====
         if (showAddMenu) {
@@ -1920,7 +2010,7 @@ private fun SealSection(
                     val info = SignatureStore.save(context, bmp, vec, name)
                     signatures = SignatureStore.list(context)
                     showAddMenu = false
-                    val cm = signPreset?.cm ?: (customSignCm.toFloatOrNull() ?: 3f)
+                    val cm = signPreset?.cm ?: (customSignCm.toFloatOrNull() ?: SizeUtils.SIGN_DEFAULT_CM)
                     addMark(info.path, vec, info.name, MarkSource.SIGN, cm)
                 }
             )
