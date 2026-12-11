@@ -1530,7 +1530,7 @@ private fun SealSection(
                                     var mode = MarkGestureMode.PAGE
                                     var targetId: String? = null
 
-                                    // 1) 先看是否按在「选中标记」的三个手柄上（屏幕坐标命中）
+                                    // 1) 先看是否按在「选中标记」的三个手柄上（屏幕坐标命中，已按旋转校正手柄位置）
                                     val sel = selectedId?.let { sid -> marks.firstOrNull { it.id == sid } }
                                     if (sel != null && markBitmaps.containsKey(sel.id)) {
                                         val sc = MarkGesture.docToScreen(
@@ -1538,10 +1538,25 @@ private fun SealSection(
                                         val halfW = sel.widthPx / 2f * docScale
                                         val halfH = sel.heightPx / 2f * docScale
                                         val radius = with(density) { 22.dp.toPx() }
-                                        val hit = MarkGesture.hitHandle(
-                                            down.position.x, down.position.y, sc.x, sc.y, halfW, halfH, radius)
-                                        if (hit != null) {
-                                            mode = hit
+                                        // 手柄以标记中心为轴随旋转转动；用与绘制一致的旋转角计算手柄屏幕坐标，
+                                        // 否则签名旋转后手柄的命中区会与视觉位置脱节，难以点中。
+                                        val rot = Math.toRadians(sel.rotation.toDouble()).toFloat()
+                                        val cos = kotlin.math.cos(rot); val sin = kotlin.math.sin(rot)
+                                        fun hpos(hx: Float, hy: Float): FPoint =
+                                            FPoint(sc.x + hx * cos - hy * sin, sc.y + hx * sin + hy * cos)
+                                        val dDelete = MarkGesture.dist(down.position.x, down.position.y,
+                                            hpos(-halfW, -halfH).x, hpos(-halfW, -halfH).y)
+                                        val dScale = MarkGesture.dist(down.position.x, down.position.y,
+                                            hpos(halfW, -halfH).x, hpos(halfW, -halfH).y)
+                                        val dRotate = MarkGesture.dist(down.position.x, down.position.y,
+                                            hpos(halfW, halfH).x, hpos(halfW, halfH).y)
+                                        val best = minOf(dDelete, dScale, dRotate)
+                                        if (best <= radius) {
+                                            mode = when (best) {
+                                                dDelete -> MarkGestureMode.DELETE
+                                                dScale -> MarkGestureMode.SCALE
+                                                else -> MarkGestureMode.ROTATE
+                                            }
                                             targetId = sel.id
                                         }
                                     }
@@ -1567,6 +1582,8 @@ private fun SealSection(
                                     val target = targetId?.let { id -> marks.firstOrNull { it.id == id } }
                                     var startWidth = target?.widthPx ?: 0f
                                     var startRotation = target?.rotation ?: 0f
+                                    // SCALE 模式双指捏合的起始跨度；首次双指事件时记录，之后按跨度比缩放
+                                    var scaleStartSpan = 0f
                                     val center0 = target?.let { centerScreenOf(it) } ?: FPoint(0f, 0f)
                                     val startDist = MarkGesture.dist(
                                         down.position.x, down.position.y, center0.x, center0.y)
@@ -1597,16 +1614,24 @@ private fun SealSection(
                                                 m.centerY += pan.y / docScale
                                                 marks[idx] = m.copy()
                                             }
-                                            MarkGestureMode.SCALE -> if (idx >= 0 && active.size == 1) {
+                                            MarkGestureMode.SCALE -> if (idx >= 0) {
                                                 val m = marks[idx]
-                                                val cur = centerScreenOf(m)
-                                                val d = MarkGesture.dist(centroid.x, centroid.y, cur.x, cur.y)
                                                 val pxPerPt = if (pdfPageW > 0f) vw / pdfPageW else 1f
                                                 val min = (if (m.source == MarkSource.SIGN) SizeUtils.MIN_SIGN_PT
                                                     else SizeUtils.MIN_SEAL_PT) * pxPerPt
                                                 val max = if (m.source == MarkSource.SIGN) vw * 3f
                                                     else SizeUtils.MAX_SEAL_PT * pxPerPt
-                                                m.widthPx = MarkGesture.scaledWidth(startWidth, startDist, d, min, max)
+                                                if (active.size >= 2 && span > 0f) {
+                                                    // 双指捏合：按跨度比缩放，锚定标记中心（中心不变）
+                                                    if (scaleStartSpan <= 0f) scaleStartSpan = span
+                                                    val ratio = span / scaleStartSpan.coerceAtLeast(0.001f)
+                                                    m.widthPx = (startWidth * ratio).coerceIn(min, max)
+                                                } else {
+                                                    // 单指拖手柄：按手指到中心的距离比缩放，锚定中心
+                                                    val cur = centerScreenOf(m)
+                                                    val d = MarkGesture.dist(centroid.x, centroid.y, cur.x, cur.y)
+                                                    m.widthPx = MarkGesture.scaledWidth(startWidth, startDist, d, min, max)
+                                                }
                                                 marks[idx] = m.copy()
                                             }
                                             MarkGestureMode.ROTATE -> if (idx >= 0 && active.size == 1) {
@@ -1689,13 +1714,17 @@ private fun SealSection(
                                     if (isSel) 1.dp else 0.dp,
                                     if (isSel) MaterialTheme.colorScheme.primary else Color.Transparent,
                                     RoundedCornerShape(2.dp)
-                                ),
+                                )
+                                // 旋转作用于整个 Box（含签名位图与三个手柄），使手柄视觉位置与
+                                // 手势层的旋转命中区完全一致；此前只旋转 Image、手柄固定在未旋转
+                                // 边界角，签名旋转后手柄与命中区脱节、难以点中。
+                                .rotate(mark.rotation),
                             // 标记 Box 不加任何手势修饰符，确保事件穿透到下层唯一手势层。
                             contentAlignment = Alignment.Center
                         ) {
                             Image(
                                 bitmap = bmp, contentDescription = mark.displayName,
-                                modifier = Modifier.fillMaxSize().rotate(mark.rotation)
+                                modifier = Modifier.fillMaxSize()
                             )
                             if (isSel) {
                                 // 左上删除（纯视觉，点击由唯一手势层的 DELETE 模式处理，不再各自监听）
