@@ -14,9 +14,9 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.detectDragGestures
-import androidx.compose.foundation.gestures.detectTapGestures
-import androidx.compose.foundation.gestures.detectTransformGestures
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.rotate
@@ -444,7 +444,7 @@ fun PdfScreen(initialUri: Uri? = null, snackbar: SnackbarHostState) {
                     Spacer(Modifier.height(18.dp))
                     Text(
                         when (tab) {
-                            PdfTab.SEAL -> "正在处理签名/盖章…"
+                            PdfTab.SEAL -> "正在处理签章…"
                             PdfTab.SPLIT -> "正在拆分…"
                             PdfTab.PAGE_NUM -> "正在添加页码…"
                             PdfTab.MERGE -> "正在合并…"
@@ -533,15 +533,17 @@ fun PdfScreen(initialUri: Uri? = null, snackbar: SnackbarHostState) {
         )
     }
 
-    // 签名/盖章页：一屏固定布局（不滚动、左右不留边距，预览区自适应剩余高度）
+    // 签名/盖章页：预览满宽（左右 0 边距），顶部紧凑，纵向可滚动
     val sealOneScreen = tab == PdfTab.SEAL && pdfBytes != null
+    // 预览区正在拖动/缩放时临时禁用父滚动，防止滚动容器吞掉手势
+    var previewInteracting by remember { mutableStateOf(false) }
     Column(
         modifier = Modifier
             .fillMaxSize()
-            .then(if (sealOneScreen) Modifier else Modifier.verticalScroll(rememberScrollState()))
-            .padding(horizontal = if (sealOneScreen) 4.dp else 12.dp,
-                vertical = if (sealOneScreen) 6.dp else 12.dp),
-        verticalArrangement = Arrangement.spacedBy(if (sealOneScreen) 6.dp else UI_SPACE_CARD)
+            .verticalScroll(rememberScrollState(), enabled = !previewInteracting)
+            .padding(horizontal = if (sealOneScreen) 0.dp else 12.dp,
+                vertical = if (sealOneScreen) 4.dp else 12.dp),
+        verticalArrangement = Arrangement.spacedBy(if (sealOneScreen) 4.dp else UI_SPACE_CARD)
     ) {
         // ---------- 功能页签 ----------
         SegmentedTabs(
@@ -549,7 +551,7 @@ fun PdfScreen(initialUri: Uri? = null, snackbar: SnackbarHostState) {
                 "拆分" to Icons.Default.ContentCut,
                 "合并" to Icons.Default.MergeType,
                 "加页码" to Icons.Default.Subject,
-                "签名/盖章" to Icons.Default.GppGood
+                "签章" to Icons.Default.GppGood
             ),
             selectedIndex = tab.ordinal,
             onSelect = { tab = PdfTab.values()[it] },
@@ -690,8 +692,8 @@ fun PdfScreen(initialUri: Uri? = null, snackbar: SnackbarHostState) {
                     context = context, scope = scope, density = density,
                     pdfBytes = pdfBytes!!, fileName = fileName,
                     snackbar = snackbar,
-                    modifier = if (sealOneScreen) Modifier.weight(1f) else Modifier,
                     oneScreen = sealOneScreen,
+                    onInteract = { previewInteracting = it },
                     onBusy = { busy = it }, onError = {
                         errorMessage = it
                         showErrorDialog = true
@@ -1253,6 +1255,7 @@ private fun SealSection(
     snackbar: SnackbarHostState,
     modifier: Modifier = Modifier,
     oneScreen: Boolean = false,
+    onInteract: (Boolean) -> Unit = {},
     onBusy: (Boolean) -> Unit,
     onError: (String) -> Unit
 ) {
@@ -1409,7 +1412,7 @@ private fun SealSection(
     }
 
     Column(
-        modifier = modifier.then(if (oneScreen) Modifier.fillMaxSize() else Modifier),
+        modifier = modifier.fillMaxWidth(),
         verticalArrangement = Arrangement.spacedBy(if (oneScreen) 4.dp else 12.dp)
     ) {
         // ===== 页码条（紧凑）=====
@@ -1431,16 +1434,12 @@ private fun SealSection(
         }
 
         // ===== 预览区：PDF 页面带边界框；签名/印章可拖动缩放旋转；文档可缩放平移 =====
-        BoxWithConstraints(
-            Modifier.fillMaxWidth().then(if (oneScreen) Modifier.weight(1f) else Modifier)
-        ) {
+        BoxWithConstraints(Modifier.fillMaxWidth()) {
             val maxW = constraints.maxWidth.toFloat()
             val ratio = if (pdfPageW > 0f) pdfPageH / pdfPageW else 1.414f
-            // 一屏模式：按 contain 把整页缩放进「宽/剩余高」内，完整显示且不撑出屏幕；
-            // 非一屏模式保持原逻辑（按宽度撑高）。
-            val vw = if (oneScreen && constraints.maxHeight > 0)
-                minOf(maxW, constraints.maxHeight.toFloat() / ratio)
-            else maxW
+            // 预览窗满宽：宽度始终等于可用宽度（左右 0 边距），高度按 PDF 比例撑开。
+            // 页面较高时可纵向滚动查看，不再按高度反向压缩宽度导致预览窗过小。
+            val vw = maxW
             val vh = vw * ratio
             viewW = vw; viewH = vh
 
@@ -1453,53 +1452,85 @@ private fun SealSection(
                     .border(1.dp, BrandTokens.Hairline, UI_RADIUS_SM)
                     .clip(UI_RADIUS_SM)
             ) {
-                // 手势层（下层）：命中标记则操作标记，否则操作文档视图
+                // 手势层（下层）：一个 awaitEachGesture 统一处理点击选中 / 单指拖动 / 双指缩放。
+                // 【根因】此前用 detectTapGestures + detectTransformGestures 两个检测器并存，
+                // 它们各自 awaitEachGesture 抢同一系列事件、互相 consume，行为不可控（签名与
+                // 页面都无法拖动/缩放）。改为单一手势循环：按键时锁定命中目标，move 时按
+                // 当前触点数区分拖动/缩放，所有 change 由本层独占消费，彻底消除竞争。
                 Box(
                     modifier = Modifier
                         .matchParentSize()
-                        // 【关键修复】tap 与 transform 必须是两个独立的 pointerInput 修饰符。
-                        // detectTapGestures 内部是 awaitEachGesture 无限循环，若与
-                        // detectTransformGestures 写在同一个 pointerInput{} 里，后者永远
-                        // 不会执行 —— 表现为签名与 PDF 页面都无法拖动/缩放。
-                        // 拆成两个独立修饰符后，Compose 会把同一系列事件依次分发给两者：
-                        // 纯点击由 tap 处理选中，拖动/缩放由 transform 处理，互不阻塞。
                         .pointerInput(Unit) {
-                            detectTapGestures { offset ->
-                                val docX = (offset.x - vw / 2f - docOffsetX) / docScale + vw / 2f
-                                val docY = (offset.y - vh / 2f - docOffsetY) / docScale + vh / 2f
-                                val hit = marks.asReversed().firstOrNull { m ->
-                                    markBitmaps.containsKey(m.id) && m.hit(docX, docY)
-                                }
-                                if (hit != null) selectedId = hit.id
-                            }
-                        }
-                        .pointerInput(Unit) {
-                            detectTransformGestures { centroid, pan, zoom, _ ->
-                                val docX = (centroid.x - vw / 2f - docOffsetX) / docScale + vw / 2f
-                                val docY = (centroid.y - vh / 2f - docOffsetY) / docScale + vh / 2f
-                                // 倒序遍历：最上层（后添加）优先命中
-                                val hit = marks.asReversed().firstOrNull { m ->
-                                    markBitmaps.containsKey(m.id) && m.hit(docX, docY)
-                                }
-                                if (hit != null) {
-                                    selectedId = hit.id
-                                    run {
-                                        hit.centerX += pan.x / docScale
-                                        hit.centerY += pan.y / docScale
-                                        val curMin = (if (hit.source == MarkSource.SIGN) SizeUtils.MIN_SIGN_PT
-                                            else SizeUtils.MIN_SEAL_PT) * (vw / pdfPageW.coerceAtLeast(1f))
-                                        // 签名上限放到近乎无感的大值（页面宽的 3 倍）；印章保持合理上限
-                                        val curMax = if (hit.source == MarkSource.SIGN) vw * 3f
-                                            else SizeUtils.MAX_SEAL_PT * (vw / pdfPageW.coerceAtLeast(1f))
-                                        // data class 字段原地修改后需替换元素以触发重组
-                                        hit.widthPx = (hit.widthPx * zoom).coerceIn(curMin, curMax)
-                                        val idx = marks.indexOf(hit)
-                                        if (idx >= 0) marks[idx] = hit.copy()
+                            awaitEachGesture {
+                                val down = awaitFirstDown(requireUnconsumed = false)
+                                onInteract(true)
+                                try {
+                                // 用文档坐标倒序命中（最上层优先）。vw/vh 与内容层 fillMaxSize 一致，
+                                // down.position 是相对本手势层（= 预览框）的坐标，逆变换回文档坐标系。
+                                fun docOf(p: Offset): Pair<Float, Float> =
+                                    ((p.x - vw / 2f - docOffsetX) / docScale + vw / 2f) to
+                                        ((p.y - vh / 2f - docOffsetY) / docScale + vh / 2f)
+
+                                val (dx0, dy0) = docOf(down.position)
+                                var targetId: String? = marks.asReversed().firstOrNull { m ->
+                                    markBitmaps.containsKey(m.id) && m.hit(dx0, dy0)
+                                }?.id
+                                down.consume()
+
+                                var lastCentroid = down.position
+                                var lastSpan = 0f
+                                var moved = false
+                                while (true) {
+                                    val event = awaitPointerEvent()
+                                    val active = event.changes.filter { it.pressed }
+                                    if (active.isEmpty()) break
+                                    // 旋转手柄等上层控件若已消费本帧事件，跳过几何更新，
+                                    // 避免「旋转标记」时被本层当成拖动/缩放导致标记乱跑。
+                                    val handledAbove = active.any { it.isConsumed }
+                                    active.forEach { it.consume() }
+                                    if (handledAbove) {
+                                        // 同步基准，防止手柄操作结束后下一次移动发生跳变
+                                        lastCentroid = active.fold(Offset.Zero) { acc, c -> acc + c.position }
+                                            .div(active.size.toFloat())
+                                        lastSpan = if (active.size >= 2)
+                                            (active[0].position - active[1].position).getDistance() else 0f
+                                        continue
                                     }
-                                } else {
-                                    docOffsetX += pan.x
-                                    docOffsetY += pan.y
-                                    docScale = (docScale * zoom).coerceIn(0.5f, 5f)
+
+                                    val centroid = active.fold(Offset.Zero) { acc, c -> acc + c.position }
+                                        .div(active.size.toFloat())
+                                    val pan = centroid - lastCentroid
+                                    // 双指距离变化 → 缩放系数；单指时为 1
+                                    val span = if (active.size >= 2)
+                                        (active[0].position - active[1].position).getDistance() else 0f
+                                    val zoom = if (lastSpan > 0f && span > 0f) span / lastSpan else 1f
+
+                                    if (pan != Offset.Zero || zoom != 1f) moved = true
+                                    lastCentroid = centroid
+                                    lastSpan = span
+
+                                    // 命中目标在按键时锁定；实时按 id 取最新对象（避免旧引用）
+                                    val idx = targetId?.let { id -> marks.indexOfFirst { it.id == id } } ?: -1
+                                    if (idx >= 0) {
+                                        val m = marks[idx]
+                                        m.centerX += pan.x / docScale
+                                        m.centerY += pan.y / docScale
+                                        val curMin = (if (m.source == MarkSource.SIGN) SizeUtils.MIN_SIGN_PT
+                                            else SizeUtils.MIN_SEAL_PT) * (vw / pdfPageW.coerceAtLeast(1f))
+                                        val curMax = if (m.source == MarkSource.SIGN) vw * 3f
+                                            else SizeUtils.MAX_SEAL_PT * (vw / pdfPageW.coerceAtLeast(1f))
+                                        m.widthPx = (m.widthPx * zoom).coerceIn(curMin, curMax)
+                                        marks[idx] = m.copy()
+                                    } else {
+                                        docOffsetX += pan.x
+                                        docOffsetY += pan.y
+                                        docScale = (docScale * zoom).coerceIn(0.5f, 8f)
+                                    }
+                                }
+                                // 纯点击（无位移）：切换选中命中的标记（点空白取消选中）
+                                if (!moved || targetId != null) selectedId = targetId
+                                } finally {
+                                    onInteract(false)
                                 }
                             }
                         }
