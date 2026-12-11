@@ -1213,6 +1213,7 @@ private fun MergeSection(
 // =====================================================================
 // 盖章功能区
 // =====================================================================
+@OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class)
 @Composable
 private fun SealSection(
     context: android.content.Context,
@@ -1300,18 +1301,14 @@ private fun SealSection(
     // ---------- 手写签名专有状态 ----------
     var source by remember { mutableStateOf(MarkSource.SEAL) }
     var showPad by remember { mutableStateOf(false) }
-    var showLibrary by remember { mutableStateOf(false) }
     var signatures by remember { mutableStateOf(SignatureStore.list(context)) }
     var applyAllPages by remember { mutableStateOf(false) }
     var strokeMultiplier by remember { mutableStateOf(1.8f) } // 笔画粗细倍率：默认 1.8，明显加粗
     var currentVector by remember { mutableStateOf<SignatureVector?>(null) } // 当前选中的矢量签名
     var currentInfo by remember { mutableStateOf<SignatureStore.Info?>(null) }
     var settingsExpanded by remember { mutableStateOf(false) } // 设置面板折叠
-
-    // 文档视图缩放/平移（仅影响查看，不改变签名 PDF 坐标）
-    var docScale by remember { mutableStateOf(1f) }
-    var docOffsetX by remember { mutableStateOf(0f) }
-    var docOffsetY by remember { mutableStateOf(0f) }
+    var showAddMenu by remember { mutableStateOf(false) } // +添加 来源弹窗
+    var scanSignPath by remember { mutableStateOf<String?>(null) } // 相机拍照临时文件
 
     /** 依据当前来源与倍率，重建用于预览的签名位图（矢量走重绘，旧PNG走缩放） */
     fun rebuildMarkBitmap(resetPosition: Boolean = false) {
@@ -1338,6 +1335,57 @@ private fun SealSection(
         selected = true
         rebuildMarkBitmap(resetPosition = true)
     }
+
+    /** 移除预览中的签名/印章（只清当前预览状态，不动签名库里的记录） */
+    fun clearMark() {
+        sealPath = null
+        sealBitmap = null
+        currentVector = null
+        currentInfo = null
+        selected = false
+        initialized = false
+        sealRotation = 0f
+    }
+
+    // 相册导入签名：选图 → 去白底 → 存为签名
+    val signImagePicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri: Uri? ->
+        uri?.let {
+            runCatching {
+                val raw = BitmapFactory.decodeStream(context.contentResolver.openInputStream(it))
+                    ?: throw IllegalStateException("无法解码该图片")
+                val clean = SignatureImport.fromBitmap(raw)
+                    ?: throw IllegalStateException("图片里没识别出笔迹，请选择白底签名照片")
+                val info = SignatureStore.save(context, clean, "相册签名")
+                signatures = SignatureStore.list(context)
+                showAddMenu = false
+                loadSignature(info)
+            }.onFailure { e -> onError(friendlyError(e)) }
+        }
+    }
+
+    // 扫描（拍照）导入签名：相机拍白底签名 → 去白底 → 存为签名
+    val scanLauncher = rememberLauncherForActivityResult(ActivityResultContracts.TakePicture()) { ok ->
+        val path = scanSignPath
+        if (ok && path != null) {
+            runCatching {
+                val raw = BitmapFactory.decodeFile(path)
+                    ?: throw IllegalStateException("拍照失败，请重试")
+                val clean = SignatureImport.fromBitmap(raw)
+                    ?: throw IllegalStateException("没识别出笔迹，请在白纸上签名后再拍")
+                val info = SignatureStore.save(context, clean, "扫描签名")
+                signatures = SignatureStore.list(context)
+                showAddMenu = false
+                loadSignature(info)
+            }.onFailure { e -> onError(friendlyError(e)) }
+        }
+        runCatching { path?.let { File(it).delete() } }
+        scanSignPath = null
+    }
+
+    // 文档视图缩放/平移（仅影响查看，不改变签名 PDF 坐标）
+    var docScale by remember { mutableStateOf(1f) }
+    var docOffsetX by remember { mutableStateOf(0f) }
+    var docOffsetY by remember { mutableStateOf(0f) }
 
     // 当前预览页位图
     var previewBmp by remember { mutableStateOf<androidx.compose.ui.graphics.ImageBitmap?>(null) }
@@ -1503,6 +1551,28 @@ private fun SealSection(
                                 modifier = Modifier.fillMaxSize().rotate(sealRotation)
                             )
                             if (selected) {
+                                // 删除按钮：左上角圆形❌，点一下移除预览中的签名/印章
+                                Box(
+                                    modifier = Modifier
+                                        .align(Alignment.TopStart)
+                                        .offset(x = (-10).dp, y = (-10).dp)
+                                        .size(22.dp)
+                                        .clip(RoundedCornerShape(50))
+                                        .background(MaterialTheme.colorScheme.error)
+                                        .border(2.dp, Color.White, RoundedCornerShape(50))
+                                        .clickable {
+                                            clearMark()
+                                            scope.launch { snackbar.showSnackbar("已移除预览中的签名/印章") }
+                                        },
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Icon(
+                                        Icons.Default.Close,
+                                        contentDescription = "移除预览中的签名",
+                                        tint = Color.White,
+                                        modifier = Modifier.size(13.dp)
+                                    )
+                                }
                                 // 旋转手柄：右下角小圆点，拖动旋转（不随本体旋转）
                                 Box(
                                     modifier = Modifier
@@ -1561,113 +1631,143 @@ private fun SealSection(
             }
         }
 
-        // ===== 底部签名/印章条 =====
-        ElevatedCard(shape = UI_RADIUS_LG) {
-            Column(Modifier.padding(UI_SPACE_MD), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    listOf(MarkSource.SIGN to "签名", MarkSource.SEAL to "印章").forEach { (src, label) ->
-                        val isSel = source == src
-                        Column(
-                            modifier = Modifier
-                                .weight(1f)
-                                .clickable {
-                                    source = src
-                                    currentVector = null
-                                    currentInfo = null
-                                    sealPath = null
-                                    sealBitmap = null
-                                    selected = false
-                                    initialized = false
-                                },
-                            horizontalAlignment = Alignment.CenterHorizontally
-                        ) {
-                            Text(
-                                label, fontSize = 15.sp,
-                                fontWeight = if (isSel) FontWeight.Bold else FontWeight.Normal,
-                                color = if (isSel) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
-                                modifier = Modifier.padding(vertical = 6.dp)
+        // ===== 底部工具条（扁平化，参照汉王扫描仪）=====
+        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            // 第一行：签名/印章 tab + 齿轮设置 + 圆形对勾确认
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                listOf(MarkSource.SIGN to "签名", MarkSource.SEAL to "印章").forEach { (src, label) ->
+                    val isSel = source == src
+                    Column(
+                        modifier = Modifier
+                            .weight(1f)
+                            .clickable {
+                                source = src
+                                currentVector = null
+                                currentInfo = null
+                                sealPath = null
+                                sealBitmap = null
+                                selected = false
+                                initialized = false
+                            },
+                        horizontalAlignment = Alignment.CenterHorizontally
+                    ) {
+                        Text(
+                            label, fontSize = 15.sp,
+                            fontWeight = if (isSel) FontWeight.Bold else FontWeight.Normal,
+                            color = if (isSel) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.padding(vertical = 4.dp)
+                        )
+                        Box(
+                            Modifier.fillMaxWidth().height(2.dp).background(
+                                if (isSel) MaterialTheme.colorScheme.primary else Color.Transparent,
+                                RoundedCornerShape(2.dp)
                             )
-                            Box(
-                                Modifier.fillMaxWidth().height(2.dp).background(
-                                    if (isSel) MaterialTheme.colorScheme.primary else Color.Transparent,
-                                    RoundedCornerShape(2.dp)
-                                )
-                            )
-                        }
-                    }
-                    Spacer(Modifier.width(8.dp))
-                    FilledTonalButton(onClick = { rebuildMarkBitmap(); selected = true }) {
-                        Icon(Icons.Default.Check, contentDescription = null, modifier = Modifier.size(18.dp))
-                        Spacer(Modifier.width(4.dp))
-                        Text("确认")
+                        )
                     }
                 }
-
-                if (source == MarkSource.SEAL) {
-                    Button(
-                        onClick = { sealPicker.launch(arrayOf("image/png", "image/*")) },
-                        modifier = Modifier.fillMaxWidth(), shape = UI_RADIUS_MD
-                    ) {
-                        Icon(Icons.Default.AddPhotoAlternate, contentDescription = null)
-                        Spacer(Modifier.width(8.dp))
-                        Text(if (sealPath == null) "选择印章 PNG" else "重新选择印章")
-                    }
-                } else {
-                    Row(
-                        modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(10.dp)
-                    ) {
-                        Column(horizontalAlignment = Alignment.CenterHorizontally,
-                            modifier = Modifier.clickable { showPad = true }) {
-                            Box(
-                                Modifier.size(56.dp)
-                                    .background(MaterialTheme.colorScheme.primaryContainer, RoundedCornerShape(10.dp))
-                                    .border(1.dp, MaterialTheme.colorScheme.primary, RoundedCornerShape(10.dp)),
-                                contentAlignment = Alignment.Center
-                            ) { Icon(Icons.Default.Add, contentDescription = "手写新签名", tint = MaterialTheme.colorScheme.primary) }
-                            Text("添加", fontSize = 11.sp, color = MaterialTheme.colorScheme.primary)
+                IconButton(onClick = { settingsExpanded = true }) {
+                    Icon(Icons.Default.Settings, contentDescription = "设置", tint = MaterialTheme.colorScheme.primary)
+                }
+                FilledIconButton(
+                    onClick = {
+                        if (sealBitmap == null) {
+                            onError(if (source == MarkSource.SIGN) "请先添加或选择签名" else "请先选择印章图片")
+                        } else {
+                            rebuildMarkBitmap(); selected = true
+                            scope.launch { snackbar.showSnackbar("已确认，向下滚动导出") }
                         }
-                        signatures.forEach { info ->
-                            val isSel = currentInfo?.path == info.path
-                            SignatureStore.load(info.path)?.asImageBitmap()?.let { bmp ->
-                                Column(horizontalAlignment = Alignment.CenterHorizontally,
-                                    modifier = Modifier.clickable { loadSignature(info) }) {
+                    },
+                    shape = RoundedCornerShape(50)
+                ) {
+                    Icon(Icons.Default.Check, contentDescription = "确认签名/印章")
+                }
+            }
+
+            // 第二行：+添加 + 横排签名笔迹（右上角小❌删除）
+            if (source == MarkSource.SIGN) {
+                Row(
+                    modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    Column(horizontalAlignment = Alignment.CenterHorizontally,
+                        modifier = Modifier.clickable { showAddMenu = true }) {
+                        Box(
+                            Modifier.size(52.dp)
+                                .background(MaterialTheme.colorScheme.primary, RoundedCornerShape(50)),
+                            contentAlignment = Alignment.Center
+                        ) { Icon(Icons.Default.Add, contentDescription = "添加签名", tint = Color.White) }
+                        Text("添加", fontSize = 11.sp, color = MaterialTheme.colorScheme.primary)
+                    }
+                    signatures.forEach { info ->
+                        val isSel = currentInfo?.path == info.path
+                        Box {
+                            Column(horizontalAlignment = Alignment.CenterHorizontally,
+                                modifier = Modifier.clickable { loadSignature(info) }) {
+                                SignatureStore.load(info.path)?.asImageBitmap()?.let { bmp ->
                                     Image(
                                         bitmap = bmp, contentDescription = info.name,
-                                        modifier = Modifier.height(56.dp).widthIn(min = 64.dp, max = 160.dp)
-                                            .background(Color.White, RoundedCornerShape(10.dp))
+                                        modifier = Modifier.height(52.dp).widthIn(min = 60.dp, max = 150.dp)
+                                            .background(Color.White, RoundedCornerShape(8.dp))
                                             .border(
                                                 if (isSel) 2.dp else 1.dp,
                                                 if (isSel) MaterialTheme.colorScheme.primary else BrandTokens.Hairline,
-                                                RoundedCornerShape(10.dp)
+                                                RoundedCornerShape(8.dp)
                                             ).padding(4.dp)
                                     )
-                                    Text(info.name, fontSize = 10.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
                                 }
+                                Text(info.name, fontSize = 10.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            }
+                            // 右上角小❌：删除已保存的签名
+                            IconButton(
+                                onClick = {
+                                    SignatureStore.delete(info)
+                                    if (sealPath == info.path) clearMark()
+                                    signatures = SignatureStore.list(context)
+                                    scope.launch { snackbar.showSnackbar("已删除签名：${info.name}") }
+                                },
+                                modifier = Modifier
+                                    .align(Alignment.TopEnd)
+                                    .size(24.dp)
+                                    .background(MaterialTheme.colorScheme.error.copy(alpha = 0.85f), RoundedCornerShape(50))
+                            ) {
+                                Icon(Icons.Default.Close, contentDescription = "删除签名 ${info.name}",
+                                    tint = Color.White, modifier = Modifier.size(13.dp))
                             }
                         }
                     }
                 }
+            } else {
+                Button(
+                    onClick = { sealPicker.launch(arrayOf("image/png", "image/*")) },
+                    modifier = Modifier.fillMaxWidth(), shape = UI_RADIUS_MD
+                ) {
+                    Icon(Icons.Default.AddPhotoAlternate, contentDescription = null)
+                    Spacer(Modifier.width(8.dp))
+                    Text(if (sealPath == null) "选择印章 PNG" else "重新选择印章")
+                }
             }
         }
 
-        // ===== 可折叠设置面板 =====
-        ElevatedCard(shape = UI_RADIUS_LG) {
-            Column(Modifier.padding(UI_SPACE_MD), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                Row(
-                    modifier = Modifier.clickable { settingsExpanded = !settingsExpanded },
-                    verticalAlignment = Alignment.CenterVertically
+        // ===== 设置面板（齿轮弹出的 ModalBottomSheet）=====
+        if (settingsExpanded) {
+            androidx.compose.material3.ModalBottomSheet(
+                onDismissRequest = { settingsExpanded = false },
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Column(
+                    Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 20.dp, vertical = 12.dp)
+                        .verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
-                    Icon(Icons.Default.Settings, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
-                    Spacer(Modifier.width(8.dp))
-                    Text("设置（尺寸 / 透明度 / 旋转 / 层级 / 笔迹粗细）", fontWeight = FontWeight.Medium, modifier = Modifier.weight(1f))
-                    Icon(
-                        if (settingsExpanded) Icons.Default.KeyboardArrowUp else Icons.Default.KeyboardArrowDown,
-                        contentDescription = if (settingsExpanded) "收起设置" else "展开设置"
-                    )
-                }
-                if (settingsExpanded) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text("设置", fontSize = 18.sp, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
+                        IconButton(onClick = { settingsExpanded = false }) {
+                            Icon(Icons.Default.Close, contentDescription = "关闭设置")
+                        }
+                    }
                     if (source == MarkSource.SEAL) {
                         Text("印章规格（直径/边长）", fontWeight = FontWeight.Medium)
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -1706,7 +1806,6 @@ private fun SealSection(
                             keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(keyboardType = KeyboardType.Decimal),
                             modifier = Modifier.fillMaxWidth()
                         )
-                        // 笔迹粗细倍率：矢量签名生效，所见即所得
                         Text("笔迹粗细：${"%.1f".format(strokeMultiplier)}x", fontWeight = FontWeight.Medium)
                         Slider(
                             value = strokeMultiplier,
@@ -1720,32 +1819,14 @@ private fun SealSection(
                         }
                     }
                     Text("旋转：${sealRotation.toInt()}°", fontWeight = FontWeight.Medium)
-                    Slider(
-                        value = sealRotation,
-                        onValueChange = { sealRotation = it },
-                        valueRange = 0f..360f,
-                        modifier = Modifier.fillMaxWidth()
-                    )
+                    Slider(value = sealRotation, onValueChange = { sealRotation = it }, valueRange = 0f..360f, modifier = Modifier.fillMaxWidth())
                     Text("透明度：${(alpha * 100).toInt()}%", fontWeight = FontWeight.Medium)
-                    Slider(
-                        value = alpha,
-                        onValueChange = { alpha = it },
-                        valueRange = 0.2f..1f,
-                        modifier = Modifier.fillMaxWidth()
-                    )
+                    Slider(value = alpha, onValueChange = { alpha = it }, valueRange = 0.2f..1f, modifier = Modifier.fillMaxWidth())
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Text("层级：", fontWeight = FontWeight.Medium)
-                        FilterChip(
-                            selected = !sealUnderText,
-                            onClick = { sealUnderText = false },
-                            label = { Text("覆盖（字上）") }
-                        )
+                        FilterChip(selected = !sealUnderText, onClick = { sealUnderText = false }, label = { Text("覆盖（字上）") })
                         Spacer(Modifier.width(8.dp))
-                        FilterChip(
-                            selected = sealUnderText,
-                            onClick = { sealUnderText = true },
-                            label = { Text("衬底（字下）") }
-                        )
+                        FilterChip(selected = sealUnderText, onClick = { sealUnderText = true }, label = { Text("衬底（字下）") })
                     }
                     Text("图像型 PDF（扫描件）请选「覆盖」，否则签名/印章被扫描图盖住看不到。",
                         fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -1754,9 +1835,43 @@ private fun SealSection(
                         Checkbox(checked = applyAllPages, onCheckedChange = { applyAllPages = it })
                         Text("应用到全部页")
                     }
+                    Spacer(Modifier.height(8.dp))
                 }
             }
         }
+
+        // ===== +添加 来源弹窗 =====
+        if (showAddMenu) {
+            androidx.compose.material3.AlertDialog(
+                onDismissRequest = { showAddMenu = false },
+                title = { Text("添加签名") },
+                text = {
+                    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        TextButton(modifier = Modifier.fillMaxWidth(), onClick = {
+                            showPad = true; showAddMenu = false
+                        }) { Text("添加手写签名", modifier = Modifier.fillMaxWidth()) }
+                        TextButton(modifier = Modifier.fillMaxWidth(), onClick = {
+                            // FileProvider 仅授权 cacheDir/shared/（见 res/xml/file_paths.xml）
+                            val scanDir = File(context.cacheDir, "shared").apply { mkdirs() }
+                            val photo = File(scanDir, "sign_scan_${System.currentTimeMillis()}.jpg")
+                            runCatching {
+                                val uri = androidx.core.content.FileProvider.getUriForFile(
+                                    context, "${context.packageName}.fileprovider", photo
+                                )
+                                scanSignPath = photo.absolutePath
+                                scanLauncher.launch(uri)
+                                showAddMenu = false
+                            }.onFailure { e -> onError(friendlyError(e)) }
+                        }) { Text("扫描手写签名", modifier = Modifier.fillMaxWidth()) }
+                        TextButton(modifier = Modifier.fillMaxWidth(), onClick = {
+                            signImagePicker.launch(arrayOf("image/*")); showAddMenu = false
+                        }) { Text("相册导入签名", modifier = Modifier.fillMaxWidth()) }
+                    }
+                },
+                confirmButton = { TextButton(onClick = { showAddMenu = false }) { Text("取消") } }
+            )
+        }
+
 
         if (showPad) {
             HandwritingPadDialog(
@@ -1773,19 +1888,6 @@ private fun SealSection(
                 }
             )
         }
-        if (showLibrary) {
-            SignatureLibraryDialog(
-                items = signatures,
-                onSelect = { info -> loadSignature(info); showLibrary = false },
-                onDelete = { info ->
-                    SignatureStore.delete(info)
-                    if (sealPath == info.path) { sealPath = null; sealBitmap = null; currentVector = null; currentInfo = null }
-                    signatures = SignatureStore.list(context)
-                },
-                onDismiss = { showLibrary = false }
-            )
-        }
-
         // ===== 导出 =====
         Button(
             onClick = {
