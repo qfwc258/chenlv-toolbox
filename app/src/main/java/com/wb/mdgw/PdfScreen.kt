@@ -1621,10 +1621,17 @@ private fun SealSection(
                                         val idx = id?.let { i -> marks.indexOfFirst { it.id == i } } ?: -1
                                         when (mode) {
                                             MarkGestureMode.DRAG -> if (idx >= 0 && active.size == 1) {
+                                                // 【即时预览修复】不要先就地改 m 的字段再 copy：
+                                                // data class 的字段是 var，marks[idx] 返回同一对象引用，
+                                                // 就地 += 已经把列表里的对象改了，随后 copy 出的新值与原对象
+                                                // 结构相等，SnapshotStateList.set 用 equals 判定「值没变」而不
+                                                // 通知重组 —— 于是拖动要等点空白（selectedId 变化触发重组）
+                                                // 才刷新。这里直接构造新对象写入，保证新旧值不等、每帧触发重组。
                                                 val m = marks[idx]
-                                                m.centerX += pan.x / docScale
-                                                m.centerY += pan.y / docScale
-                                                marks[idx] = m.copy()
+                                                marks[idx] = m.copy(
+                                                    centerX = m.centerX + pan.x / docScale,
+                                                    centerY = m.centerY + pan.y / docScale
+                                                )
                                             }
                                             MarkGestureMode.SCALE -> if (idx >= 0) {
                                                 val m = marks[idx]
@@ -1637,21 +1644,26 @@ private fun SealSection(
                                                     // 双指捏合：按跨度比缩放，锚定标记中心（中心不变）
                                                     if (scaleStartSpan <= 0f) scaleStartSpan = span
                                                     val ratio = span / scaleStartSpan.coerceAtLeast(0.001f)
-                                                    m.widthPx = (startWidth * ratio).coerceIn(min, max)
+                                                    marks[idx] = m.copy(widthPx = (startWidth * ratio).coerceIn(min, max))
                                                 } else {
                                                     // 单指拖手柄：按手指到中心的距离比缩放，锚定中心
                                                     val cur = centerScreenOf(m)
                                                     val d = MarkGesture.dist(centroid.x, centroid.y, cur.x, cur.y)
-                                                    m.widthPx = MarkGesture.scaledWidth(startWidth, startDist, d, min, max)
+                                                    // 【即时预览修复】直接构造新对象写入，避免就地改字段后
+                                                    // copy 值相等导致 SnapshotStateList 不通知重组。
+                                                    marks[idx] = m.copy(
+                                                        widthPx = MarkGesture.scaledWidth(startWidth, startDist, d, min, max)
+                                                    )
                                                 }
-                                                marks[idx] = m.copy()
                                             }
                                             MarkGestureMode.ROTATE -> if (idx >= 0 && active.size == 1) {
                                                 val m = marks[idx]
                                                 val cur = centerScreenOf(m)
                                                 val ang = MarkGesture.angleDeg(cur.x, cur.y, centroid.x, centroid.y)
-                                                m.rotation = MarkGesture.rotated(startRotation, startAngle, ang)
-                                                marks[idx] = m.copy()
+                                                // 【即时预览修复】同上：直接构造新对象，保证每帧触发重组。
+                                                marks[idx] = m.copy(
+                                                    rotation = MarkGesture.rotated(startRotation, startAngle, ang)
+                                                )
                                             }
                                             MarkGestureMode.DELETE -> Unit // 抬起且未移动时删除
                                             MarkGestureMode.PAGE -> {
