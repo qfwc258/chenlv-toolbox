@@ -1607,9 +1607,13 @@ private fun SealSection(
 
                                         // 双指捏合聚焦：选中标记后，双指手势优先缩放该标记而非缩放页面。
                                         // 此前双指捏合始终走 PAGE 模式缩放整页，导致选中的签名无法用双指调整大小。
-                                        if (mode == MarkGestureMode.PAGE && active.size >= 2 && span > 0f) {
+                                        // 【修复】扩展到 DRAG 模式：单指先按下签名（mode=DRAG）再加第二指时，
+                                        // 若不切换，DRAG 分支要求 active.size==1，双指期间什么都不做 ——
+                                        // 表现为「双指放大之后又收回去了」。现在 PAGE/DRAG 模式双指都切换到 SCALE。
+                                        if (active.size >= 2 && span > 0f) {
                                             val focus = selectedId?.let { sid -> marks.firstOrNull { it.id == sid } }
-                                            if (focus != null) {
+                                            if (focus != null &&
+                                                (mode == MarkGestureMode.PAGE || mode == MarkGestureMode.DRAG)) {
                                                 mode = MarkGestureMode.SCALE
                                                 targetId = focus.id
                                                 startWidth = focus.widthPx
