@@ -1768,25 +1768,16 @@ private fun SealSection(
                                     Icon(Icons.Default.Close, contentDescription = null,
                                         tint = Color.White, modifier = Modifier.size(13.dp))
                                 }
-                                // 右下旋转手柄（纯视觉，旋转由唯一手势层的 ROTATE 模式处理）
+                                // 缩放手柄（纯视觉，缩放由唯一手势层的 SCALE 模式处理）。
+                                // 签名：只保留缩放（置于右下角，去掉旋转手柄，手写签名无需旋转）。
+                                // 印章：缩放保留在右上、旋转手柄保留在右下。
                                 Box(
                                     modifier = Modifier
-                                        .align(Alignment.BottomEnd)
-                                        .offset(x = 10.dp, y = 10.dp)
-                                        .size(22.dp)
-                                        .clip(RoundedCornerShape(50))
-                                        .background(MaterialTheme.colorScheme.primary)
-                                        .border(2.dp, Color.White, RoundedCornerShape(50)),
-                                    contentAlignment = Alignment.Center
-                                ) {
-                                    Icon(Icons.Default.RotateRight, contentDescription = null,
-                                        tint = Color.White, modifier = Modifier.size(14.dp))
-                                }
-                                // 右上缩放手柄（纯视觉，缩放由唯一手势层的 SCALE 模式处理）
-                                Box(
-                                    modifier = Modifier
-                                        .align(Alignment.TopEnd)
-                                        .offset(x = 10.dp, y = (-10).dp)
+                                        .align(if (mark.source == MarkSource.SIGN) Alignment.BottomEnd else Alignment.TopEnd)
+                                        .offset(
+                                            x = 10.dp,
+                                            y = if (mark.source == MarkSource.SIGN) 10.dp else (-10).dp
+                                        )
                                         .size(22.dp)
                                         .clip(RoundedCornerShape(50))
                                         .background(MaterialTheme.colorScheme.primary)
@@ -1795,6 +1786,22 @@ private fun SealSection(
                                 ) {
                                     Icon(Icons.Default.OpenInFull, contentDescription = null,
                                         tint = Color.White, modifier = Modifier.size(13.dp))
+                                }
+                                // 旋转手柄（纯视觉，旋转由唯一手势层的 ROTATE 模式处理）。仅印章显示，签名无需旋转。
+                                if (mark.source != MarkSource.SIGN) {
+                                    Box(
+                                        modifier = Modifier
+                                            .align(Alignment.BottomEnd)
+                                            .offset(x = 10.dp, y = 10.dp)
+                                            .size(22.dp)
+                                            .clip(RoundedCornerShape(50))
+                                            .background(MaterialTheme.colorScheme.primary)
+                                            .border(2.dp, Color.White, RoundedCornerShape(50)),
+                                        contentAlignment = Alignment.Center
+                                    ) {
+                                        Icon(Icons.Default.RotateRight, contentDescription = null,
+                                            tint = Color.White, modifier = Modifier.size(14.dp))
+                                    }
                                 }
                             }
                         }
