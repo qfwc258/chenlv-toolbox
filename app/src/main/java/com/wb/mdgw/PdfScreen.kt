@@ -1786,23 +1786,22 @@ private fun SealSection(
                                         tint = Color.White, modifier = Modifier.size(13.dp))
                                 }
                                 // 缩放手柄（纯视觉，缩放由唯一手势层的 SCALE 模式处理）。
-                                // 签名：只保留缩放（置于右下角，去掉旋转手柄，手写签名无需旋转）。
-                                // 印章：缩放保留在右上、旋转手柄保留在右下。
-                                Box(
-                                    modifier = Modifier
-                                        .align(if (mark.source == MarkSource.SIGN) Alignment.BottomEnd else Alignment.TopEnd)
-                                        .offset(
-                                            x = 10.dp,
-                                            y = if (mark.source == MarkSource.SIGN) 10.dp else (-10).dp
-                                        )
-                                        .size(22.dp)
-                                        .clip(RoundedCornerShape(50))
-                                        .background(MaterialTheme.colorScheme.primary)
-                                        .border(2.dp, Color.White, RoundedCornerShape(50)),
-                                    contentAlignment = Alignment.Center
-                                ) {
-                                    Icon(Icons.Default.OpenInFull, contentDescription = null,
-                                        tint = Color.White, modifier = Modifier.size(13.dp))
+                                // 仅印章显示：签名选中后右下角不要任何图标，单指拖动签名本体即可，
+                                // 签名缩放走设置面板宽度滑杆或双指捏合。
+                                if (mark.source == MarkSource.SEAL) {
+                                    Box(
+                                        modifier = Modifier
+                                            .align(Alignment.TopEnd)
+                                            .offset(x = 10.dp, y = (-10).dp)
+                                            .size(22.dp)
+                                            .clip(RoundedCornerShape(50))
+                                            .background(MaterialTheme.colorScheme.primary)
+                                            .border(2.dp, Color.White, RoundedCornerShape(50)),
+                                        contentAlignment = Alignment.Center
+                                    ) {
+                                        Icon(Icons.Default.OpenInFull, contentDescription = null,
+                                            tint = Color.White, modifier = Modifier.size(13.dp))
+                                    }
                                 }
                                 // 旋转手柄（纯视觉，旋转由唯一手势层的 ROTATE 模式处理）。仅印章显示，签名无需旋转。
                                 if (mark.source != MarkSource.SIGN) {
@@ -1828,7 +1827,7 @@ private fun SealSection(
         }
 
         if (marks.isNotEmpty() && !oneScreen) {
-            Text("已放置 ${marks.size} 个标记（签名/印章可混排），点选后单指拖动；签名缩放在右下角，印章缩放在右上、旋转在右下。签名移动不超出页面、宽度不超页面宽度的 1/3。",
+            Text("已放置 ${marks.size} 个标记（签名/印章可混排），点选后单指拖动；签名无需手柄（缩放用设置面板或双指捏合），印章缩放在右上、旋转在右下。签名移动不超出页面、宽度不超页面宽度的 1/3。",
                 fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
 
