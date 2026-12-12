@@ -1628,17 +1628,33 @@ private fun SealSection(
                                                 // 通知重组 —— 于是拖动要等点空白（selectedId 变化触发重组）
                                                 // 才刷新。这里直接构造新对象写入，保证新旧值不等、每帧触发重组。
                                                 val m = marks[idx]
-                                                marks[idx] = m.copy(
-                                                    centerX = m.centerX + pan.x / docScale,
-                                                    centerY = m.centerY + pan.y / docScale
-                                                )
+                                                var nx = m.centerX + pan.x / docScale
+                                                var ny = m.centerY + pan.y / docScale
+                                                // 【边界约束】手写签名移动不能超过 PDF 页面边界：用旋转后的
+                                                // 包围盒半宽/半高钳制中心点，保证整个签名始终在页面内。
+                                                // 印章不做此约束（可自由拖动定位）。
+                                                if (m.source == MarkSource.SIGN && vw > 0f && vh > 0f) {
+                                                    val w = m.widthPx
+                                                    val h = m.heightPx
+                                                    val rad = Math.toRadians(m.rotation.toDouble())
+                                                    val cos = kotlin.math.cos(rad).toFloat()
+                                                    val sin = kotlin.math.sin(rad).toFloat()
+                                                    val halfW = (w * kotlin.math.abs(cos) + h * kotlin.math.abs(sin)) / 2f
+                                                    val halfH = (w * kotlin.math.abs(sin) + h * kotlin.math.abs(cos)) / 2f
+                                                    nx = nx.coerceIn(halfW, vw - halfW)
+                                                    ny = ny.coerceIn(halfH, vh - halfH)
+                                                }
+                                                marks[idx] = m.copy(centerX = nx, centerY = ny)
                                             }
                                             MarkGestureMode.SCALE -> if (idx >= 0) {
                                                 val m = marks[idx]
                                                 val pxPerPt = if (pdfPageW > 0f) vw / pdfPageW else 1f
                                                 val min = (if (m.source == MarkSource.SIGN) SizeUtils.MIN_SIGN_PT
                                                     else SizeUtils.MIN_SEAL_PT) * pxPerPt
-                                                val max = if (m.source == MarkSource.SIGN) vw * 3f
+                                                // 【边界约束】手写签名缩放不能超过 PDF 页面宽度的 1/3。
+                                                // 此前上限是 vw*3f（页面宽的三倍），签名会被放到远大于页面，
+                                                // 导出后严重溢出页面。这里改为 vw/3f；印章仍用 MAX_SEAL_PT。
+                                                val max = if (m.source == MarkSource.SIGN) vw / 3f
                                                     else SizeUtils.MAX_SEAL_PT * pxPerPt
                                                 if (active.size >= 2 && span > 0f) {
                                                     // 双指捏合：按跨度比缩放，锚定标记中心（中心不变）
@@ -1812,7 +1828,7 @@ private fun SealSection(
         }
 
         if (marks.isNotEmpty() && !oneScreen) {
-            Text("已放置 ${marks.size} 个标记（签名/印章可混排），点选后单指拖动；签名缩放在右下角，印章缩放在右上、旋转在右下。",
+            Text("已放置 ${marks.size} 个标记（签名/印章可混排），点选后单指拖动；签名缩放在右下角，印章缩放在右上、旋转在右下。签名移动不超出页面、宽度不超页面宽度的 1/3。",
                 fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
 
@@ -1982,8 +1998,10 @@ private fun SealSection(
                             }, valueRange = minCm..maxCm, modifier = Modifier.fillMaxWidth())
                         } else {
                             val minCm = SizeUtils.ptToCm(SizeUtils.MIN_SIGN_PT)
-                            val maxCm = SizeUtils.ptToCm(SizeUtils.MAX_SIGN_PT)
-                            Text("签名宽度：${"%.1f".format(signWCm)} cm（高度按笔迹比例自动计算）", fontWeight = FontWeight.Medium)
+                            // 【边界约束】与手势缩放上限保持一致：签名宽度不超过 PDF 页面宽度的 1/3。
+                            // 按 px→pt→cm 反算滑杆上限，避免滑杆允许到 12cm 而手势侧被 vw/3 截断。
+                            val maxCm = SizeUtils.ptToCm(vw / 3f / pxPerPt.coerceAtLeast(0.001f))
+                            Text("签名宽度：${"%.1f".format(signWCm)} cm（高度按笔迹比例自动计算，上限为页面宽度的 1/3）", fontWeight = FontWeight.Medium)
                             Slider(value = signWCm.coerceIn(minCm, maxCm), onValueChange = { cm ->
                                 commitSel { it.copy(widthPx = SizeUtils.cmToPt(cm) * pxPerPt) }
                                 signPreset = null
