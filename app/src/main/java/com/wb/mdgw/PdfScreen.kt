@@ -1742,9 +1742,10 @@ private fun SealSection(
                                     if (isSel) MaterialTheme.colorScheme.primary else Color.Transparent,
                                     RoundedCornerShape(2.dp)
                                 )
-                                // 旋转作用于整个 Box（含签名位图与三个手柄），使手柄视觉位置与
+                                // 旋转作用于整个 Box（含签名位图与手柄），使手柄视觉位置与
                                 // 手势层的旋转命中区完全一致；此前只旋转 Image、手柄固定在未旋转
-                                // 边界角，签名旋转后手柄与命中区脱节、难以点中。
+                                // 边界角，签名旋转后手柄与命中区脱节、难以点中。印章有旋转手柄
+                                // 需整体旋转；签名无旋转手柄，此变换对签名视觉无影响。
                                 .rotate(mark.rotation),
                             // 标记 Box 不加任何手势修饰符，确保事件穿透到下层唯一手势层。
                             contentAlignment = Alignment.Center
@@ -1811,7 +1812,7 @@ private fun SealSection(
         }
 
         if (marks.isNotEmpty() && !oneScreen) {
-            Text("已放置 ${marks.size} 个标记（签名/印章可混排），点选后单指拖动；右上手柄缩放、右下手柄旋转。",
+            Text("已放置 ${marks.size} 个标记（签名/印章可混排），点选后单指拖动；签名缩放在右下角，印章缩放在右上、旋转在右下。",
                 fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
 
@@ -1997,14 +1998,16 @@ private fun SealSection(
                                     }
                                 }, valueRange = 0.8f..3f, modifier = Modifier.fillMaxWidth())
                             } else {
-                                Text("该签名为旧版图片，仅支持整体缩放（右上手柄），无矢量粗细倍率。",
+                                Text("该签名为旧版图片，仅支持整体缩放（右下角手柄），无矢量粗细倍率。",
                                     fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                             }
                         }
-                        Text("旋转：${sel.rotation.toInt()}°", fontWeight = FontWeight.Medium)
-                        Slider(value = sel.rotation, onValueChange = { v ->
-                            commitSel { it.copy(rotation = v) }
-                        }, valueRange = 0f..360f, modifier = Modifier.fillMaxWidth())
+                        if (sel.source == MarkSource.SEAL) {
+                            Text("旋转：${sel.rotation.toInt()}°", fontWeight = FontWeight.Medium)
+                            Slider(value = sel.rotation, onValueChange = { v ->
+                                commitSel { it.copy(rotation = v) }
+                            }, valueRange = 0f..360f, modifier = Modifier.fillMaxWidth())
+                        }
                         Text("透明度：${(sel.alpha * 100).toInt()}%", fontWeight = FontWeight.Medium)
                         Slider(value = sel.alpha, onValueChange = { v ->
                             commitSel { it.copy(alpha = v) }
