@@ -2000,7 +2000,9 @@ private fun SealSection(
                             val minCm = SizeUtils.ptToCm(SizeUtils.MIN_SIGN_PT)
                             // 【边界约束】与手势缩放上限保持一致：签名宽度不超过 PDF 页面宽度的 1/3。
                             // 按 px→pt→cm 反算滑杆上限，避免滑杆允许到 12cm 而手势侧被 vw/3 截断。
-                            val maxCm = SizeUtils.ptToCm(vw / 3f / pxPerPt.coerceAtLeast(0.001f))
+                            // 用 viewW（预览区宽度，SealSection 级状态）而非 vw：vw 定义在 BoxWithConstraints
+                            // 作用域内，设置面板 Dialog 在其外无法访问（曾是 CI 编译失败原因）。
+                            val maxCm = SizeUtils.ptToCm(viewW / 3f / pxPerPt.coerceAtLeast(0.001f))
                             Text("签名宽度：${"%.1f".format(signWCm)} cm（高度按笔迹比例自动计算，上限为页面宽度的 1/3）", fontWeight = FontWeight.Medium)
                             Slider(value = signWCm.coerceIn(minCm, maxCm), onValueChange = { cm ->
                                 commitSel { it.copy(widthPx = SizeUtils.cmToPt(cm) * pxPerPt) }
