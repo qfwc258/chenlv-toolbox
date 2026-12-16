@@ -49,17 +49,33 @@ private class SignatureStroke(val color: Color, val width: Float) {
     val points = mutableListOf<Offset>()
     val times = mutableListOf<Long>()
     var widths: List<Float> = emptyList()
+    // 实时宽度：书写中每点按局部速度 O(1) 估一次，避免整笔重算导致越写越卡
+    private val liveWidths = mutableListOf<Float>()
 
     fun add(point: Offset, timeMs: Long) {
+        val i = points.size
         points.add(point)
         times.add(timeMs)
+        val w = if (i == 0) 1f else {
+            val dt = (timeMs - times[i - 1]).coerceAtLeast(1L)
+            val speed = (point - points[i - 1]).getDistance() / dt
+            // 慢粗快细，系数落在 [0.35,1]；起笔两点收细形成尖锋
+            val base = (1f - (speed / (speed + 0.6f)) * 0.65f).coerceIn(0.35f, 1f)
+            if (i < 2) base * 0.7f else base
+        }
+        liveWidths.add(w)
+        widths = liveWidths
     }
 
     /**
-     * 按笔锋档实时重算每点宽度系数。书写过程中每次加点都调用，
-     * 这样边写边能看到变细效果，而不是等抬笔后才「保持原样」。
+     * 抬笔时用完整算法重算整笔宽度系数，保证落盘质量与保存后所见一致。
+     * 书写过程中不再逐点整笔重算（那曾是 O(n²) 卡顿的根源）。
      */
     fun finish(strength: BrushDynamics.Strength) {
+        if (strength == BrushDynamics.Strength.OFF) {
+            widths = List(points.size) { 1f }
+            return
+        }
         val samples = points.zip(times) { p, t -> BrushDynamics.Sample(p.x, p.y, t) }
         widths = BrushDynamics.widths(samples, strength)
     }
@@ -167,9 +183,8 @@ fun HandwritingPadDialog(
                                 },
                                 onDrag = { change, _ ->
                                     strokes.lastOrNull()?.let { s ->
+                                        // 【抗卡顿】只 O(1) 追加新点与即时宽度，不再逐点整笔重算
                                         s.add(change.position, System.currentTimeMillis())
-                                        // 实时重算：边写边显示笔锋，抬笔后不再「保持原样」
-                                        s.finish(brushStrengthState.value)
                                     }
                                     version++
                                 },
@@ -181,23 +196,26 @@ fun HandwritingPadDialog(
                 ) {
                     val w = constraints.maxWidth.toFloat()
                     val h = constraints.maxHeight.toFloat()
-                    key(version) {
-                        Canvas(modifier = Modifier.fillMaxSize()) {
-                            val guide = Color(0xFFE8E2D5)
-                            drawLine(guide, Offset(0f, h * 0.72f), Offset(w, h * 0.72f), strokeWidth = 1f)
-                            drawLine(guide, Offset(w * 0.5f, 0f), Offset(w * 0.5f, h), strokeWidth = 1f)
-                            strokes.forEach { s ->
-                                val pts = s.points
-                                if (pts.size >= 2) {
-                                    for (i in 1 until pts.size) {
-                                        val sw = (s.width * (s.widthAt(i - 1) + s.widthAt(i)) / 2f)
-                                            .coerceAtLeast(0.6f)
-                                        drawLine(
-                                            color = s.color, start = pts[i - 1], end = pts[i],
-                                            strokeWidth = sw, cap = StrokeCap.Round
-                                        )
-                                    }
+                    // 【抗卡顿】去掉 key(version) 强制重建 Canvas：读取 version 即可触发重绘，
+                    // 不销毁重建 composable。绘制仍用逐段圆头描边（与导出一致），
+                    // 真正导致「写完变粗」的是 1.8 倍率，已统一为 1.0（见下方保存与 addMark）。
+                    Canvas(modifier = Modifier.fillMaxSize()) {
+                        @Suppress("UNUSED_VARIABLE") val redraw = version
+                        val guide = Color(0xFFE8E2D5)
+                        drawLine(guide, Offset(0f, h * 0.72f), Offset(w, h * 0.72f), strokeWidth = 1f)
+                        drawLine(guide, Offset(w * 0.5f, 0f), Offset(w * 0.5f, h), strokeWidth = 1f)
+                        strokes.forEach { s ->
+                            val pts = s.points
+                            if (pts.size >= 2) {
+                                for (i in 1 until pts.size) {
+                                    val sw = (s.width * (s.widthAt(i - 1) + s.widthAt(i)) / 2f)
+                                        .coerceAtLeast(0.6f)
+                                    drawLine(s.color, start = pts[i - 1], end = pts[i],
+                                        strokeWidth = sw, cap = StrokeCap.Round)
                                 }
+                            } else if (pts.size == 1) {
+                                // 单击也画一个圆点，避免点一下没反应
+                                drawCircle(s.color, radius = (s.width / 2f).coerceAtLeast(0.6f), center = pts[0])
                             }
                         }
                     }
@@ -260,7 +278,9 @@ fun HandwritingPadDialog(
                                 val vector = SignatureVector.fromStrokes(raw, bounds)
                                 if (vector != null) {
                                     val previewW = bounds.width.coerceAtMost(600)
-                                    val preview = SignatureRender.render(vector, previewW, 1.8f)
+                                    // 【所见即所得】预览倍率统一为 1.0：写时多重，保存后就多重，
+                                    // 不再出现「写完突然变粗 1.8 倍」
+                                    val preview = SignatureRender.render(vector, previewW, 1.0f)
                                         ?: SignatureBitmap.trim(bmp)
                                     if (preview != null) onDone(preview, vector, name)
                                 }

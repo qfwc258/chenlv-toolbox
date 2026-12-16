@@ -2,7 +2,9 @@ package com.wb.mdgw
 
 import kotlin.math.abs
 import kotlin.math.atan2
+import kotlin.math.cos
 import kotlin.math.hypot
+import kotlin.math.sin
 
 /**
  * 标记交互的纯几何逻辑（无 Android / Compose 依赖，便于单测）。
@@ -70,17 +72,31 @@ object MarkGesture {
      * 手柄位置（屏幕坐标）：左上=删除、右上=缩放、右下=旋转。
      * 取「最近且不超过半径」的手柄，天然避免小标记上三个手柄命中区重叠时误判。
      *
+     * 【修复】手柄视觉位置会随标记旋转（整个标记框 rotate），命中判定必须同步旋转，
+     * 否则旋转后点手柄会落空。旧版永远按正交三个角点算，旋转后完全错位。
+     *
+     * @param rotation 标记当前旋转角（度）；缺省 0 保持旧调用/单测兼容
      * @return 命中的手柄模式；都不在半径内返回 null
      */
     fun hitHandle(
         px: Float, py: Float,
         cx: Float, cy: Float,          // 标记屏幕中心
         halfW: Float, halfH: Float,    // 标记屏幕半宽/半高
-        radius: Float                  // 手柄命中半径（屏幕 px）
+        radius: Float,                 // 手柄命中半径（屏幕 px）
+        rotation: Float = 0f
     ): MarkGestureMode? {
-        val dDelete = dist(px, py, cx - halfW, cy - halfH) // 左上
-        val dScale = dist(px, py, cx + halfW, cy - halfH)  // 右上
-        val dRotate = dist(px, py, cx + halfW, cy + halfH) // 右下
+        val rad = Math.toRadians((rotation % 360f).toDouble())
+        val c = cos(rad).toFloat()
+        val s = sin(rad).toFloat()
+        // 把未旋转的角点向量绕中心旋转到屏幕位置
+        fun corner(dx: Float, dy: Float): FPoint =
+            FPoint(cx + dx * c - dy * s, cy + dx * s + dy * c)
+        val del = corner(-halfW, -halfH) // 左上
+        val sca = corner(halfW, -halfH)  // 右上
+        val rot = corner(halfW, halfH)   // 右下
+        val dDelete = dist(px, py, del.x, del.y)
+        val dScale = dist(px, py, sca.x, sca.y)
+        val dRotate = dist(px, py, rot.x, rot.y)
         val best = minOf(dDelete, dScale, dRotate)
         if (best > radius) return null
         return when (best) {
@@ -88,6 +104,44 @@ object MarkGesture {
             dScale -> MarkGestureMode.SCALE
             else -> MarkGestureMode.ROTATE
         }
+    }
+
+    /**
+     * 把标记中心钳制在页面范围内，保证标记至少保留 minVisible 比例可见，
+     * 防止签名被拖到页面外找不回来。
+     *
+     * @param center   当前中心（文档坐标）
+     * @param halfSize 该方向的半尺寸（文档坐标）
+     * @param viewSize 预览在该方向的尺寸（文档坐标）
+     * @param minVisible 允许移出后至少保留的可见比例（0~1）
+     */
+    fun clampMarkCenter(
+        center: Float,
+        halfSize: Float,
+        viewSize: Float,
+        minVisible: Float = 0.25f
+    ): Float {
+        if (viewSize <= 0f) return center
+        val k = 1f - minVisible.coerceIn(0f, 1f)
+        val low = -k * halfSize
+        val high = viewSize + k * halfSize
+        return center.coerceIn(low, high)
+    }
+
+    /**
+     * 多标记级联错开：第 index 个标记在基准位置 (baseX,baseY) 上按 (dx,dy) 阶梯偏移，
+     * 并在 countPerRow 个后换行，避免连续添加签名全部叠在同一点。
+     */
+    fun cascadedPosition(
+        index: Int,
+        baseX: Float, baseY: Float,
+        dx: Float, dy: Float,
+        countPerRow: Int = 4
+    ): Pair<Float, Float> {
+        val n = index.coerceAtLeast(0)
+        val col = n % countPerRow.coerceAtLeast(1)
+        val row = n / countPerRow.coerceAtLeast(1)
+        return (baseX + col * dx) to (baseY + row * dy)
     }
 
     /** 缩放：按手指到中心的距离比计算新宽度，并以中心为锚点（中心坐标不变） */

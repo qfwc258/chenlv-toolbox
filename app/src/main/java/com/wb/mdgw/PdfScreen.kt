@@ -1312,9 +1312,23 @@ private fun SealSection(
     val markBitmaps = remember { mutableStateMapOf<String, androidx.compose.ui.graphics.ImageBitmap>() }
     var selectedId by remember { mutableStateOf<String?>(null) }
     fun selectedMark(): PlacedMark? = marks.find { it.id == selectedId }
+    // 删除二次确认：点删除手柄先弹确认，避免误触把签名删掉
+    var confirmDeleteId by remember { mutableStateOf<String?>(null) }
 
     var source by remember { mutableStateOf(MarkSource.SIGN) } // 当前 tab，决定「添加」的类型
     var signatures by remember { mutableStateOf(SignatureStore.list(context)) }
+    // 【抗卡顿】签名库缩略图解码缓存：重组时直接复用，不再每次 load() 解码文件
+    val signatureThumbs = remember { mutableMapOf<String, androidx.compose.ui.graphics.ImageBitmap?>() }
+    LaunchedEffect(signatures.map { it.path }) {
+        signatures.forEach { info ->
+            if (!signatureThumbs.containsKey(info.path)) {
+                signatureThumbs[info.path] = SignatureStore.load(info.path)?.asImageBitmap()
+            }
+        }
+        // 清掉已删除签名的缓存
+        val live = signatures.map { it.path }.toSet()
+        signatureThumbs.keys.removeAll { it !in live }
+    }
     var showPad by remember { mutableStateOf(false) }
     var showAddMenu by remember { mutableStateOf(false) }
     var settingsExpanded by remember { mutableStateOf(false) }
@@ -1360,10 +1374,10 @@ private fun SealSection(
         }
     }
 
-    /** 依据标记数据源重建显示位图，并刷新宽高比。 */
-    fun refreshBitmap(mark: PlacedMark): android.graphics.Bitmap? {
+    /** 依据标记数据源重建显示位图，并刷新宽高比。renderW 越小越快（滑杆拖动时用低分辨率）。 */
+    fun refreshBitmap(mark: PlacedMark, renderW: Int = 900): android.graphics.Bitmap? {
         val bmp = if (mark.source == MarkSource.SIGN && mark.vector != null) {
-            SignatureRender.render(mark.vector, 900, mark.strokeMultiplier)
+            SignatureRender.render(mark.vector, renderW, mark.strokeMultiplier)
         } else {
             BitmapFactory.decodeFile(mark.path)
         }
@@ -1380,18 +1394,28 @@ private fun SealSection(
             id = PlacedMark.newId(), source = src, path = path, vector = vector, displayName = name,
             centerX = 0f, centerY = 0f, widthPx = 0f,
             alpha = globalAlpha, underText = globalUnderText, applyAllPages = globalApplyAll,
-            strokeMultiplier = 1.8f
+            // 【所见即所得】默认倍率 1.0：手写时多重，放到 PDF 上就多重
+            strokeMultiplier = 1.0f
         )
         refreshBitmap(mark)
         // 文档坐标下的默认尺寸与位置
         mark.widthPx = if (pdfPageW > 0f && viewW > 0f)
             SizeUtils.cmToPt(widthCm) * (viewW / pdfPageW) else 200f
         if (src == MarkSource.SIGN) {
-            mark.centerX = viewW * 0.75f
-            mark.centerY = viewH * 0.80f
+            // 【修复】同类标记级联错开：连续添加多个签名不再叠在同一点。
+            val idx = marks.count { it.source == src }
+            val (px, py) = MarkGesture.cascadedPosition(
+                idx, viewW * 0.72f, viewH * 0.78f,
+                dx = viewW * 0.10f, dy = viewH * 0.06f, countPerRow = 4)
+            mark.centerX = px
+            mark.centerY = py
         } else {
-            mark.centerX = viewW / 2f
-            mark.centerY = viewH / 2f
+            val idx = marks.count { it.source == src }
+            val (px, py) = MarkGesture.cascadedPosition(
+                idx, viewW * 0.5f, viewH * 0.48f,
+                dx = viewW * 0.12f, dy = viewH * 0.09f, countPerRow = 4)
+            mark.centerX = px
+            mark.centerY = py
         }
         marks.add(mark)
         selectedId = mark.id
@@ -1702,7 +1726,7 @@ private fun SealSection(
                                     // --- 收尾：点击选中/删除，或点空白取消选中 ---
                                     if (!moved) {
                                         when (mode) {
-                                            MarkGestureMode.DELETE -> targetId?.let { removeMark(it) }
+                                            MarkGestureMode.DELETE -> targetId?.let { confirmDeleteId = it }
                                             MarkGestureMode.PAGE -> selectedId = null
                                             else -> selectedId = targetId
                                         }
@@ -1775,6 +1799,9 @@ private fun SealSection(
                                 modifier = Modifier.fillMaxSize()
                             )
                             if (isSel) {
+                              // 【修复】手柄整体随标记旋转：与手势层的旋转命中判定用同一角度，
+                              // 否则签名旋转后手柄视觉位置与点击判定错位。
+                              Box(Modifier.matchParentSize().rotate(mark.rotation)) {
                                 // 左上删除（纯视觉，点击由唯一手势层的 DELETE 模式处理，不再各自监听）
                                 Box(
                                     modifier = Modifier
@@ -1823,6 +1850,7 @@ private fun SealSection(
                                             tint = Color.White, modifier = Modifier.size(14.dp))
                                     }
                                 }
+                              }
                             }
                         }
                     }
@@ -1890,7 +1918,12 @@ private fun SealSection(
                                     val cm = signPreset?.cm ?: (customSignCm.toFloatOrNull() ?: SizeUtils.SIGN_DEFAULT_CM)
                                     addMark(info.path, SignatureStore.loadVector(info), info.name, MarkSource.SIGN, cm)
                                 }) {
-                                SignatureStore.load(info.path)?.asImageBitmap()?.let { bmp ->
+                                // 读缓存缩略图，不再每次重组都解码磁盘
+                                val thumb = signatureThumbs[info.path]
+                                    ?: SignatureStore.load(info.path)?.asImageBitmap().also {
+                                        signatureThumbs[info.path] = it
+                                    }
+                                thumb?.let { bmp ->
                                     Image(
                                         bitmap = bmp, contentDescription = info.name,
                                         modifier = Modifier.height(52.dp).widthIn(min = 60.dp, max = 150.dp)
@@ -2013,13 +2046,20 @@ private fun SealSection(
                             }, valueRange = minCm..maxCm, modifier = Modifier.fillMaxWidth())
                             if (sel.vector != null) {
                                 Text("笔迹粗细：${"%.1f".format(sel.strokeMultiplier)}x", fontWeight = FontWeight.Medium)
-                                Slider(value = sel.strokeMultiplier, onValueChange = { v ->
-                                    commitSel { cur ->
-                                        val rebuilt = cur.copy(strokeMultiplier = v)
-                                        refreshBitmap(rebuilt) // 重建矢量位图并刷新 bitmapAspect
-                                        rebuilt
-                                    }
-                                }, valueRange = 0.8f..3f, modifier = Modifier.fillMaxWidth())
+                                Slider(
+                                    value = sel.strokeMultiplier,
+                                    // 【抗卡顿】拖动中低分辨率(320)快速预览，松手才 900px 高质量重绘
+                                    onValueChange = { v ->
+                                        commitSel { cur ->
+                                            val rebuilt = cur.copy(strokeMultiplier = v)
+                                            refreshBitmap(rebuilt, renderW = 320)
+                                            rebuilt
+                                        }
+                                    },
+                                    onValueChangeFinished = {
+                                        commitSel { cur -> refreshBitmap(cur, renderW = 900); cur }
+                                    },
+                                    valueRange = 0.8f..3f, modifier = Modifier.fillMaxWidth())
                             } else {
                                 Text("该签名为旧版图片，仅支持整体缩放（右下角手柄），无矢量粗细倍率。",
                                     fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -2092,6 +2132,23 @@ private fun SealSection(
                     val cm = signPreset?.cm ?: (customSignCm.toFloatOrNull() ?: SizeUtils.SIGN_DEFAULT_CM)
                     addMark(info.path, vec, info.name, MarkSource.SIGN, cm)
                 }
+            )
+        }
+
+        // ===== 删除二次确认：避免误触左上删除手柄把签名删掉 =====
+        if (confirmDeleteId != null) {
+            val delMark = marks.firstOrNull { it.id == confirmDeleteId }
+            AlertDialog(
+                onDismissRequest = { confirmDeleteId = null },
+                title = { Text("删除标记") },
+                text = { Text("确定删除「${delMark?.displayName ?: "此标记"}」吗？") },
+                confirmButton = {
+                    TextButton(onClick = {
+                        confirmDeleteId?.let { removeMark(it) }
+                        confirmDeleteId = null
+                    }) { Text("删除") }
+                },
+                dismissButton = { TextButton(onClick = { confirmDeleteId = null }) { Text("取消") } }
             )
         }
 

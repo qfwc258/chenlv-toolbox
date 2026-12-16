@@ -117,4 +117,75 @@ class MarkGestureTest {
         assertEquals(180f, MarkGesture.angleDeg(0f, 0f, -100f, 0f), eps)
         assertEquals(-90f, MarkGesture.angleDeg(0f, 0f, 0f, -100f), eps)
     }
+
+    // ===== 旋转手柄命中：手柄随标记旋转，判定必须用同一角度 =====
+
+    @Test
+    fun hitHandle_rotated90_topRightGoesBottomRight() {
+        // 中心(500,500) 半宽200半高100，旋转90°（顺时针）：
+        // 原右上(700,400)向量(200,-100) → 旋转90°后 (100,200) → 屏幕(600,700)
+        assertEquals(
+            MarkGestureMode.SCALE,
+            MarkGesture.hitHandle(600f, 700f, 500f, 500f, 200f, 100f, 24f, 90f)
+        )
+    }
+
+    @Test
+    fun hitHandle_rotated90_originalSpotMisses() {
+        // 旋转90°后，原右上位置(700,400)不再是手柄，应落空
+        assertNull(
+            MarkGesture.hitHandle(700f, 400f, 500f, 500f, 200f, 100f, 24f, 90f)
+        )
+    }
+
+    @Test
+    fun hitHandle_rotated180_deleteAtBottomRight() {
+        // 旋转180°：原左上删除(-200,-100)→(200,100)→(700,600)
+        assertEquals(
+            MarkGestureMode.DELETE,
+            MarkGesture.hitHandle(700f, 600f, 500f, 500f, 200f, 100f, 24f, 180f)
+        )
+    }
+
+    // ===== 拖动边界：标记不可被拖出页面 =====
+
+    @Test
+    fun clampMarkCenter_insidePage_unchanged() {
+        assertEquals(500f, MarkGesture.clampMarkCenter(500f, 100f, 1000f), eps)
+    }
+
+    @Test
+    fun clampMarkCenter_dragLeft_clamped() {
+        // 半宽100，minVisible=0.25 → 中心最小 -75，保证标记仍有 25% 可见
+        assertEquals(-75f, MarkGesture.clampMarkCenter(-500f, 100f, 1000f), eps)
+    }
+
+    @Test
+    fun clampMarkCenter_dragRight_clamped() {
+        assertEquals(1075f, MarkGesture.clampMarkCenter(2000f, 100f, 1000f), eps)
+    }
+
+    @Test
+    fun clampMarkCenter_zeroView_safe() {
+        assertEquals(123f, MarkGesture.clampMarkCenter(123f, 100f, 0f), eps)
+    }
+
+    // ===== 级联位置：连续添加不重叠 =====
+
+    @Test
+    fun cascadedPosition_stepsThenWraps() {
+        val p0 = MarkGesture.cascadedPosition(0, 100f, 200f, 20f, 30f, 4)
+        assertEquals(100f, p0.first, eps); assertEquals(200f, p0.second, eps)
+        val p2 = MarkGesture.cascadedPosition(2, 100f, 200f, 20f, 30f, 4)
+        assertEquals(140f, p2.first, eps); assertEquals(200f, p2.second, eps)
+        // 第4个换行
+        val p4 = MarkGesture.cascadedPosition(4, 100f, 200f, 20f, 30f, 4)
+        assertEquals(100f, p4.first, eps); assertEquals(230f, p4.second, eps)
+    }
+
+    @Test
+    fun cascadedPosition_negativeIndex_safe() {
+        val p = MarkGesture.cascadedPosition(-3, 100f, 200f, 20f, 30f, 4)
+        assertEquals(100f, p.first, eps); assertEquals(200f, p.second, eps)
+    }
 }
