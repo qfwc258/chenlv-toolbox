@@ -76,6 +76,8 @@ object MarkGesture {
      * 否则旋转后点手柄会落空。旧版永远按正交三个角点算，旋转后完全错位。
      *
      * @param rotation 标记当前旋转角（度）；缺省 0 保持旧调用/单测兼容
+     * @param allowScale 是否启用缩放手柄（手写签名 false：无缩放手柄，点该处按拖动处理）
+     * @param allowRotate 是否启用旋转手柄（手写签名 false：无旋转手柄，已取消旋转能力）
      * @return 命中的手柄模式；都不在半径内返回 null
      */
     fun hitHandle(
@@ -83,7 +85,9 @@ object MarkGesture {
         cx: Float, cy: Float,          // 标记屏幕中心
         halfW: Float, halfH: Float,    // 标记屏幕半宽/半高
         radius: Float,                 // 手柄命中半径（屏幕 px）
-        rotation: Float = 0f
+        rotation: Float = 0f,
+        allowScale: Boolean = true,
+        allowRotate: Boolean = true
     ): MarkGestureMode? {
         val rad = Math.toRadians((rotation % 360f).toDouble())
         val c = cos(rad).toFloat()
@@ -91,19 +95,22 @@ object MarkGesture {
         // 把未旋转的角点向量绕中心旋转到屏幕位置
         fun corner(dx: Float, dy: Float): FPoint =
             FPoint(cx + dx * c - dy * s, cy + dx * s + dy * c)
-        val del = corner(-halfW, -halfH) // 左上
-        val sca = corner(halfW, -halfH)  // 右上
-        val rot = corner(halfW, halfH)   // 右下
-        val dDelete = dist(px, py, del.x, del.y)
-        val dScale = dist(px, py, sca.x, sca.y)
-        val dRotate = dist(px, py, rot.x, rot.y)
-        val best = minOf(dDelete, dScale, dRotate)
-        if (best > radius) return null
-        return when (best) {
-            dDelete -> MarkGestureMode.DELETE
-            dScale -> MarkGestureMode.SCALE
-            else -> MarkGestureMode.ROTATE
+        // 删除手柄（左上）始终有效；缩放/旋转手柄按来源开关。
+        // 用候选列表取最近，天然避免小标记上多手柄命中区重叠时误判。
+        data class Cand(val d: Float, val mode: MarkGestureMode)
+        val del = corner(-halfW, -halfH)
+        val cands = mutableListOf(Cand(dist(px, py, del.x, del.y), MarkGestureMode.DELETE))
+        if (allowScale) {
+            val sca = corner(halfW, -halfH)
+            cands += Cand(dist(px, py, sca.x, sca.y), MarkGestureMode.SCALE)
         }
+        if (allowRotate) {
+            val rot = corner(halfW, halfH)
+            cands += Cand(dist(px, py, rot.x, rot.y), MarkGestureMode.ROTATE)
+        }
+        val best = cands.minByOrNull { it.d } ?: return null
+        if (best.d > radius) return null
+        return best.mode
     }
 
     /**

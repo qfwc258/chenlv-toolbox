@@ -30,6 +30,12 @@ data class PlacedMark(
     /** 位图宽高比（宽/高）。印章为正方形=1；签名按 PNG 比例。 */
     val heightPx: Float get() = if (source == MarkSource.SIGN) widthPx / bitmapAspect.coerceAtLeast(0.05f) else widthPx
 
+    /**
+     * 实际生效的旋转角。手写签名不需要旋转（已按用户要求取消旋转能力），
+     * 恒定 0；仅印章保留旋转。绘制、命中、导出统一走这里，保证三者一致。
+     */
+    val effectiveRotation: Float get() = if (source == MarkSource.SIGN) 0f else rotation
+
     /** 命中测试：文档坐标点是否落在该标记范围内（含少量容差），命中后由手势层操作它 */
     fun hit(docX: Float, docY: Float, tolerance: Float = 12f): Boolean =
         kotlin.math.abs(docX - centerX) <= widthPx / 2f + tolerance &&

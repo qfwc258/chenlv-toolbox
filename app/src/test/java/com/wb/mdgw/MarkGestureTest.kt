@@ -79,6 +79,37 @@ class MarkGestureTest {
     }
 
     @Test
+    fun hitHandle_sign_disablesScaleAndRotate() {
+        // 【取消签名旋转 + 修复误触发】签名只有左上删除手柄：
+        // 右上(缩放)/右下(旋转)位置对签名不再命中手柄 → 返回 null → 落入拖动，不误触发缩放/旋转。
+        assertNull(
+            MarkGesture.hitHandle(700f, 400f, 500f, 500f, 200f, 100f, 24f,
+                allowScale = false, allowRotate = false)
+        )
+        assertNull(
+            MarkGesture.hitHandle(700f, 600f, 500f, 500f, 200f, 100f, 24f,
+                allowScale = false, allowRotate = false)
+        )
+        // 左上删除仍有效
+        assertEquals(
+            MarkGestureMode.DELETE,
+            MarkGesture.hitHandle(300f, 400f, 500f, 500f, 200f, 100f, 24f,
+                allowScale = false, allowRotate = false)
+        )
+    }
+
+    @Test
+    fun placedMark_effectiveRotation_signIsZero_sealKeeps() {
+        val base = PlacedMark(
+            id = "m", source = MarkSource.SIGN, path = "", vector = null, displayName = "s",
+            centerX = 0f, centerY = 0f, widthPx = 100f, rotation = 45f
+        )
+        // 签名恒不旋转；印章保留原角度
+        assertEquals(0f, base.effectiveRotation, eps)
+        assertEquals(45f, base.copy(source = MarkSource.SEAL).effectiveRotation, eps)
+    }
+
+    @Test
     fun scaledWidth_anchorsCenter_andClamps() {
         // 起始宽度200、起始距离100；手指拉到150 → 宽度300
         assertEquals(300f, MarkGesture.scaledWidth(200f, 100f, 150f, 20f, 2000f), eps)

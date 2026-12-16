@@ -16,6 +16,7 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.rotate
@@ -1332,6 +1333,8 @@ private fun SealSection(
     var showPad by remember { mutableStateOf(false) }
     var showAddMenu by remember { mutableStateOf(false) }
     var settingsExpanded by remember { mutableStateOf(false) }
+    // 设置卡可拖动偏移：调滑杆时可把卡拖到不遮挡签名的位置，做到所见即所得
+    var settingsCardOffset by remember { mutableStateOf(androidx.compose.ui.geometry.Offset.Zero) }
     var brushStrength by remember { mutableStateOf(BrushDynamics.Strength.NORMAL) }
 
     // 全局默认（添加新标记时套用）
@@ -1388,6 +1391,18 @@ private fun SealSection(
         return bmp
     }
 
+    /**
+     * 【预览清晰度对齐导出】按标记的显示宽度自适应分辨率重绘位图。
+     * 导出按 wPt × RASTER_SCALE 光栅化，预览显示宽度是 widthPx，二者同密度，
+     * 因此预览也按 widthPx × RASTER_SCALE 渲染，放大后不再发虚，所见即所得。
+     * 上限 2400px 防止极端尺寸占内存；下限 360px 保证小签名清晰。
+     */
+    fun refreshBitmapFit(mark: PlacedMark) {
+        if (mark.source != MarkSource.SIGN || mark.vector == null) return // 印章/旧图无需矢量重绘
+        val w = (mark.widthPx * SignatureRender.RASTER_SCALE).roundToInt().coerceIn(360, 2400)
+        refreshBitmap(mark, renderW = w)
+    }
+
     /** 添加一个标记到预览（默认位置：签名右下 75%/80%，印章正中），并选中它。 */
     fun addMark(path: String, vector: SignatureVector?, name: String, src: MarkSource, widthCm: Float) {
         val mark = PlacedMark(
@@ -1401,6 +1416,8 @@ private fun SealSection(
         // 文档坐标下的默认尺寸与位置
         mark.widthPx = if (pdfPageW > 0f && viewW > 0f)
             SizeUtils.cmToPt(widthCm) * (viewW / pdfPageW) else 200f
+        // 按最终显示宽度重绘位图，预览清晰度与导出一致
+        refreshBitmapFit(mark)
         if (src == MarkSource.SIGN) {
             // 【修复】同类标记级联错开：连续添加多个签名不再叠在同一点。
             val idx = marks.count { it.source == src }
@@ -1554,7 +1571,10 @@ private fun SealSection(
                                     var mode = MarkGestureMode.PAGE
                                     var targetId: String? = null
 
-                                    // 1) 先看是否按在「选中标记」的三个手柄上（屏幕坐标命中，已按旋转校正手柄位置）
+                                    // 1) 先看是否按在「选中标记」的手柄上（屏幕坐标命中，已按旋转校正手柄位置）。
+                                    // 【取消签名旋转 + 修复误触发】签名只有左上删除手柄：
+                                    // 缩放/旋转手柄对签名关闭，点签名右上角/右下角落入标记体拖动，
+                                    // 不再误触发缩放/旋转。印章保留三个手柄。统一走可单测的 hitHandle。
                                     val sel = selectedId?.let { sid -> marks.firstOrNull { it.id == sid } }
                                     if (sel != null && markBitmaps.containsKey(sel.id)) {
                                         val sc = MarkGesture.docToScreen(
@@ -1562,25 +1582,13 @@ private fun SealSection(
                                         val halfW = sel.widthPx / 2f * docScale
                                         val halfH = sel.heightPx / 2f * docScale
                                         val radius = with(density) { 22.dp.toPx() }
-                                        // 手柄以标记中心为轴随旋转转动；用与绘制一致的旋转角计算手柄屏幕坐标，
-                                        // 否则签名旋转后手柄的命中区会与视觉位置脱节，难以点中。
-                                        val rot = Math.toRadians(sel.rotation.toDouble()).toFloat()
-                                        val cos = kotlin.math.cos(rot); val sin = kotlin.math.sin(rot)
-                                        fun hpos(hx: Float, hy: Float): FPoint =
-                                            FPoint(sc.x + hx * cos - hy * sin, sc.y + hx * sin + hy * cos)
-                                        val dDelete = MarkGesture.dist(down.position.x, down.position.y,
-                                            hpos(-halfW, -halfH).x, hpos(-halfW, -halfH).y)
-                                        val dScale = MarkGesture.dist(down.position.x, down.position.y,
-                                            hpos(halfW, -halfH).x, hpos(halfW, -halfH).y)
-                                        val dRotate = MarkGesture.dist(down.position.x, down.position.y,
-                                            hpos(halfW, halfH).x, hpos(halfW, halfH).y)
-                                        val best = minOf(dDelete, dScale, dRotate)
-                                        if (best <= radius) {
-                                            mode = when (best) {
-                                                dDelete -> MarkGestureMode.DELETE
-                                                dScale -> MarkGestureMode.SCALE
-                                                else -> MarkGestureMode.ROTATE
-                                            }
+                                        val isSign = sel.source == MarkSource.SIGN
+                                        val hit = MarkGesture.hitHandle(
+                                            down.position.x, down.position.y, sc.x, sc.y, halfW, halfH,
+                                            radius, sel.effectiveRotation,
+                                            allowScale = !isSign, allowRotate = !isSign)
+                                        if (hit != null) {
+                                            mode = hit
                                             targetId = sel.id
                                         }
                                     }
@@ -1664,7 +1672,7 @@ private fun SealSection(
                                                 if (m.source == MarkSource.SIGN && vw > 0f && vh > 0f) {
                                                     val w = m.widthPx
                                                     val h = m.heightPx
-                                                    val rad = Math.toRadians(m.rotation.toDouble())
+                                                    val rad = Math.toRadians(m.effectiveRotation.toDouble())
                                                     val cos = kotlin.math.cos(rad).toFloat()
                                                     val sin = kotlin.math.sin(rad).toFloat()
                                                     val halfW = (w * kotlin.math.abs(cos) + h * kotlin.math.abs(sin)) / 2f
@@ -1702,12 +1710,18 @@ private fun SealSection(
                                             }
                                             MarkGestureMode.ROTATE -> if (idx >= 0 && active.size == 1) {
                                                 val m = marks[idx]
-                                                val cur = centerScreenOf(m)
-                                                val ang = MarkGesture.angleDeg(cur.x, cur.y, centroid.x, centroid.y)
-                                                // 【即时预览修复】同上：直接构造新对象，保证每帧触发重组。
-                                                marks[idx] = m.copy(
-                                                    rotation = MarkGesture.rotated(startRotation, startAngle, ang)
-                                                )
+                                                // 【取消签名旋转】签名不应进入 ROTATE；这里再守一道，
+                                                // 即使历史残留状态误入，也不写 rotation。仅印章可旋转。
+                                                if (m.source == MarkSource.SIGN) {
+                                                    mode = MarkGestureMode.DRAG
+                                                } else {
+                                                    val cur = centerScreenOf(m)
+                                                    val ang = MarkGesture.angleDeg(cur.x, cur.y, centroid.x, centroid.y)
+                                                    // 【即时预览修复】同上：直接构造新对象，保证每帧触发重组。
+                                                    marks[idx] = m.copy(
+                                                        rotation = MarkGesture.rotated(startRotation, startAngle, ang)
+                                                    )
+                                                }
                                             }
                                             MarkGestureMode.DELETE -> Unit // 抬起且未移动时删除
                                             MarkGestureMode.PAGE -> {
@@ -1732,6 +1746,14 @@ private fun SealSection(
                                         }
                                     } else if (mode != MarkGestureMode.PAGE) {
                                         selectedId = targetId
+                                    }
+                                    // 【所见即所得】缩放结束后按最终宽度重绘位图：
+                                    // 拖动中用旧位图拉伸保证流畅，抬起后重绘到目标清晰度，与导出一致。
+                                    if (moved && mode == MarkGestureMode.SCALE) {
+                                        val tid = targetId
+                                        if (tid != null) {
+                                            marks.firstOrNull { it.id == tid }?.let { refreshBitmapFit(it) }
+                                        }
                                     }
                                 } finally {
                                     onInteract(false)
@@ -1787,10 +1809,9 @@ private fun SealSection(
                                     RoundedCornerShape(2.dp)
                                 )
                                 // 旋转作用于整个 Box（含签名位图与手柄），使手柄视觉位置与
-                                // 手势层的旋转命中区完全一致；此前只旋转 Image、手柄固定在未旋转
-                                // 边界角，签名旋转后手柄与命中区脱节、难以点中。印章有旋转手柄
-                                // 需整体旋转；签名无旋转手柄，此变换对签名视觉无影响。
-                                .rotate(mark.rotation),
+                                // 手势层的旋转命中区完全一致。签名已取消旋转（effectiveRotation=0），
+                                // 仅印章按 rotation 整体旋转。
+                                .rotate(mark.effectiveRotation),
                             // 标记 Box 不加任何手势修饰符，确保事件穿透到下层唯一手势层。
                             contentAlignment = Alignment.Center
                         ) {
@@ -1801,7 +1822,7 @@ private fun SealSection(
                             if (isSel) {
                               // 【修复】手柄整体随标记旋转：与手势层的旋转命中判定用同一角度，
                               // 否则签名旋转后手柄视觉位置与点击判定错位。
-                              Box(Modifier.matchParentSize().rotate(mark.rotation)) {
+                              Box(Modifier.matchParentSize().rotate(mark.effectiveRotation)) {
                                 // 左上删除（纯视觉，点击由唯一手势层的 DELETE 模式处理，不再各自监听）
                                 Box(
                                     modifier = Modifier
@@ -1975,19 +1996,23 @@ private fun SealSection(
                     usePlatformDefaultWidth = false
                 )
             ) {
-                // 半透明蒙层：轻遮预览但保持可见；点击空白处关闭
+                // 轻蒙层：仅 12% 黑，预览与签名保持清晰可见（所见即所得的前提）
                 Box(
                     Modifier.fillMaxSize()
-                        .background(Color.Black.copy(alpha = 0.32f))
+                        .background(Color.Black.copy(alpha = 0.12f))
                         .clickable(interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() },
                             indication = null) { settingsExpanded = false },
                     contentAlignment = Alignment.BottomCenter
                 ) {
                     Card(
-                        modifier = Modifier.fillMaxWidth(0.86f).padding(bottom = 16.dp),
+                        modifier = Modifier.fillMaxWidth(0.8f).padding(bottom = 24.dp)
+                            // 【所见即所得】设置卡可拖动：按住标题栏拖到不遮挡签名的位置。
+                            .offset {
+                                IntOffset(settingsCardOffset.x.roundToInt(), settingsCardOffset.y.roundToInt())
+                            },
                         shape = UI_RADIUS_LG,
                         colors = androidx.compose.material3.CardDefaults.cardColors(
-                            containerColor = MaterialTheme.colorScheme.surface.copy(alpha = 0.93f)
+                            containerColor = MaterialTheme.colorScheme.surface.copy(alpha = 0.96f)
                         ),
                         elevation = androidx.compose.material3.CardDefaults.cardElevation(defaultElevation = 8.dp)
                     ) {
@@ -1996,10 +2021,23 @@ private fun SealSection(
                             .verticalScroll(rememberScrollState()),
                         verticalArrangement = Arrangement.spacedBy(12.dp)
                     ) {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
+                        // 标题栏兼作拖动手柄：只在这里监听拖动，不干扰下方滑杆
+                        Row(verticalAlignment = Alignment.CenterVertically,
+                            modifier = Modifier.pointerInput(Unit) {
+                                detectDragGestures { change, dragAmount ->
+                                    change.consume()
+                                    settingsCardOffset = androidx.compose.ui.geometry.Offset(
+                                        settingsCardOffset.x + dragAmount.x,
+                                        settingsCardOffset.y + dragAmount.y
+                                    )
+                                }
+                            }) {
                             Text("设置（当前选中的标记）", fontSize = 18.sp, fontWeight = FontWeight.Bold,
                                 modifier = Modifier.weight(1f))
-                            IconButton(onClick = { settingsExpanded = false }) {
+                            IconButton(onClick = {
+                                settingsExpanded = false
+                                settingsCardOffset = androidx.compose.ui.geometry.Offset.Zero
+                            }) {
                                 Icon(Icons.Default.Close, contentDescription = "关闭设置")
                             }
                         }
@@ -2040,24 +2078,30 @@ private fun SealSection(
                             // 作用域内，设置面板 Dialog 在其外无法访问（曾是 CI 编译失败原因）。
                             val maxCm = SizeUtils.ptToCm(viewW / 3f / pxPerPt.coerceAtLeast(0.001f))
                             Text("签名宽度：${"%.1f".format(signWCm)} cm（高度按笔迹比例自动计算，上限为页面宽度的 1/3）", fontWeight = FontWeight.Medium)
-                            Slider(value = signWCm.coerceIn(minCm, maxCm), onValueChange = { cm ->
-                                commitSel { it.copy(widthPx = SizeUtils.cmToPt(cm) * pxPerPt) }
-                                signPreset = null
-                            }, valueRange = minCm..maxCm, modifier = Modifier.fillMaxWidth())
+                            Slider(value = signWCm.coerceIn(minCm, maxCm),
+                                onValueChange = { cm ->
+                                    commitSel { cur ->
+                                        val rebuilt = cur.copy(widthPx = SizeUtils.cmToPt(cm) * pxPerPt)
+                                        // 【所见即所得】宽度变化即按新尺寸重绘位图，放大也清晰
+                                        refreshBitmapFit(rebuilt)
+                                        rebuilt
+                                    }
+                                    signPreset = null
+                                }, valueRange = minCm..maxCm, modifier = Modifier.fillMaxWidth())
                             if (sel.vector != null) {
                                 Text("笔迹粗细：${"%.1f".format(sel.strokeMultiplier)}x", fontWeight = FontWeight.Medium)
                                 Slider(
                                     value = sel.strokeMultiplier,
-                                    // 【抗卡顿】拖动中低分辨率(320)快速预览，松手才 900px 高质量重绘
+                                    // 【所见即所得】拖动中与松手用同一自适应分辨率重绘，避免低清→高清跳变。
                                     onValueChange = { v ->
                                         commitSel { cur ->
                                             val rebuilt = cur.copy(strokeMultiplier = v)
-                                            refreshBitmap(rebuilt, renderW = 320)
+                                            refreshBitmapFit(rebuilt)
                                             rebuilt
                                         }
                                     },
                                     onValueChangeFinished = {
-                                        commitSel { cur -> refreshBitmap(cur, renderW = 900); cur }
+                                        commitSel { cur -> refreshBitmapFit(cur); cur }
                                     },
                                     valueRange = 0.8f..3f, modifier = Modifier.fillMaxWidth())
                             } else {
@@ -2182,8 +2226,10 @@ private fun SealSection(
                                         wPt * raw.height.toFloat() / raw.width.coerceAtLeast(1)
                                     else wPt
                                     val alphaBmp = SignatureBitmap.withAlpha(raw, mark.alpha)
-                                    val rotated = if (mark.rotation % 360f == 0f) alphaBmp
-                                        else SignatureBitmap.rotateAndTrim(alphaBmp, mark.rotation)
+                                    // 【取消签名旋转】签名恒不旋转；仅印章按 rotation 旋转裁剪。
+                                    val effRot = mark.effectiveRotation
+                                    val rotated = if (effRot % 360f == 0f) alphaBmp
+                                        else SignatureBitmap.rotateAndTrim(alphaBmp, effRot)
                                     val drawW = if (rotated === alphaBmp) wPt
                                         else wPt * rotated.width.toFloat() / alphaBmp.width.coerceAtLeast(1)
                                     val drawH = if (rotated === alphaBmp) hPt
