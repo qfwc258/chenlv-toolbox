@@ -157,6 +157,34 @@ object MarkGesture {
         return (startWidth * (curDist / startDist)).coerceIn(min, max)
     }
 
+    /**
+     * 双指捏合缩放：按「当前跨度 / 起始跨度」算宽度。
+     * 与单指 scaledWidth 分开：双指抬起一指后绝不能再用单指距离比重算，
+     * 否则会以放大前的 startWidth 为基准，把已放大的签名瞬间缩回原尺寸。
+     */
+    fun pinchWidth(startWidth: Float, startSpan: Float, span: Float, min: Float, max: Float): Float {
+        if (startSpan <= 0.001f) return startWidth.coerceIn(min, max)
+        return (startWidth * (span / startSpan)).coerceIn(min, max)
+    }
+
+    /**
+     * 双指捏合是否应结束：SCALE 由双指进入，且手指数从 >=2 降到 <2（抬起一指）。
+     * 满足时必须切回 DRAG 并 rebase 质心，否则剩余手指会被当成单指缩放，签名跳回原尺寸且拖不动。
+     */
+    fun shouldExitPinchScale(
+        mode: MarkGestureMode, scaleByPinch: Boolean, prevCount: Int, curCount: Int
+    ): Boolean = mode == MarkGestureMode.SCALE && scaleByPinch && prevCount >= 2 && curCount < 2
+
+    /**
+     * 把中心钳制在页面内；当标记比页面还大（low>high）时固定在页面中心，
+     * 避免 coerceIn(low,high) 在 low>high 时抛 IllegalArgumentException。
+     */
+    fun clampCenterInView(center: Float, half: Float, view: Float): Float {
+        val low = half
+        val high = view - half
+        return if (low > high) view / 2f else center.coerceIn(low, high)
+    }
+
     /** 旋转：起始旋转 + 角度差，结果规整到 [0,360) */
     fun rotated(startRotation: Float, startAngle: Float, curAngle: Float): Float {
         val r = startRotation + normalizeDelta(curAngle - startAngle)

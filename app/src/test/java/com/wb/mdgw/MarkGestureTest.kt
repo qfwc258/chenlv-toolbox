@@ -2,6 +2,8 @@ package com.wb.mdgw
 
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Assert.assertFalse
 import org.junit.Test
 
 /**
@@ -11,6 +13,8 @@ import org.junit.Test
 class MarkGestureTest {
 
     private val eps = 1e-3f
+    private val MIN = 40f
+    private val MAX = 900f
 
     @Test
     fun docToScreen_and_back_roundTrip_scale1() {
@@ -218,5 +222,69 @@ class MarkGestureTest {
     fun cascadedPosition_negativeIndex_safe() {
         val p = MarkGesture.cascadedPosition(-3, 100f, 200f, 20f, 30f, 4)
         assertEquals(100f, p.first, eps); assertEquals(200f, p.second, eps)
+    }
+
+    // ===== 双指缩放：抬起一指不回缩（本次修复的核心回归测试） =====
+
+    @Test
+    fun pinchWidth_scalesBySpanRatio() {
+        // 起始跨度 100 → 200（放大 2 倍），宽度从 200 → 400
+        assertEquals(400f, MarkGesture.pinchWidth(200f, 100f, 200f, MIN, MAX), eps)
+        // 跨度回到 100 → 宽度回到起始宽度（这才是"捏合"该有的可逆行为）
+        assertEquals(200f, MarkGesture.pinchWidth(200f, 100f, 100f, MIN, MAX), eps)
+    }
+
+    @Test
+    fun pinchWidth_clampsWithinBounds() {
+        assertEquals(MAX, MarkGesture.pinchWidth(200f, 100f, 10000f, MIN, MAX), eps)
+        assertEquals(MIN, MarkGesture.pinchWidth(200f, 100f, 1f, MIN, MAX), eps)
+    }
+
+    @Test
+    fun pinchWidth_zeroStartSpan_safe() {
+        // 首帧起始跨度为 0 时，不应除零、不应跳变，返回起始宽度
+        assertEquals(200f, MarkGesture.pinchWidth(200f, 0f, 300f, MIN, MAX), eps)
+    }
+
+    @Test
+    fun shouldExitPinchScale_twoFingersToSingle_exits() {
+        // 核心：双指捏合中（SCALE + pinch）从 2 指降到 1 指 → 必须切回 DRAG
+        assertTrue(MarkGesture.shouldExitPinchScale(
+            MarkGestureMode.SCALE, scaleByPinch = true, prevCount = 2, curCount = 1))
+    }
+
+    @Test
+    fun shouldExitPinchScale_singleFingerHandleScale_stays() {
+        // 单指拖手柄缩放（非 pinch）时降到 1 指不应误切
+        assertFalse(MarkGesture.shouldExitPinchScale(
+            MarkGestureMode.SCALE, scaleByPinch = false, prevCount = 1, curCount = 1))
+    }
+
+    @Test
+    fun shouldExitPinchScale_stillTwoFingers_stays() {
+        // 仍是双指 → 保持 SCALE 继续缩放
+        assertFalse(MarkGesture.shouldExitPinchScale(
+            MarkGestureMode.SCALE, scaleByPinch = true, prevCount = 2, curCount = 2))
+    }
+
+    @Test
+    fun shouldExitPinchScale_wasNotScale_noExit() {
+        assertFalse(MarkGesture.shouldExitPinchScale(
+            MarkGestureMode.DRAG, scaleByPinch = true, prevCount = 2, curCount = 1))
+    }
+
+    // ===== 边界钳制：标记大于页面不崩溃 =====
+
+    @Test
+    fun clampCenterInView_markBiggerThanPage_centers() {
+        // half=300, view=200 → low=300 > high=-100，旧 coerceIn 会抛异常，现返回页面中心
+        assertEquals(100f, MarkGesture.clampCenterInView(500f, 300f, 200f), eps)
+    }
+
+    @Test
+    fun clampCenterInView_normal_clamps() {
+        assertEquals(50f, MarkGesture.clampCenterInView(-10f, 50f, 500f), eps)
+        assertEquals(450f, MarkGesture.clampCenterInView(999f, 50f, 500f), eps)
+        assertEquals(200f, MarkGesture.clampCenterInView(200f, 50f, 500f), eps)
     }
 }

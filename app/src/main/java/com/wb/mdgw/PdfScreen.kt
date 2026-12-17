@@ -1607,6 +1607,12 @@ private fun SealSection(
                                     var last = down.position
                                     var lastSpan = 0f
                                     var moved = false
+                                    // 【修复】本次 SCALE 是否由双指捏合进入（区别于单指手柄缩放）。
+                                    // 双指抬起一指后必须切回 DRAG，否则会用单指距离比重算而缩回原尺寸。
+                                    var scaleByPinch = false
+                                    var prevCount = 1
+                                    var panRebased = false
+                                    var didScale = false // 本次手势是否发生过缩放（切回 DRAG 后仍需重绘位图）
 
                                     // 目标标记的屏幕中心与几何（拖动/缩放/旋转共用，按 id 实时取）
                                     fun centerScreenOf(m: PlacedMark) = MarkGesture.docToScreen(
@@ -1631,8 +1637,27 @@ private fun SealSection(
                                             .div(active.size.toFloat())
                                         val span = if (active.size >= 2)
                                             (active[0].position - active[1].position).getDistance() else 0f
+
+                                        // 【关键修复】双指捏合中抬起一指（2→1）：立即切回 DRAG。
+                                        // 否则 mode 停在 SCALE，剩余单指走距离比分支，用放大前的
+                                        // startWidth 重算 → 签名瞬间缩回原尺寸，且这一指被当成缩放而非拖动。
+                                        // 同时把拖动基准 rebase 到当前质心，避免质心从两指中点跳到单指
+                                        // 产生的巨大 pan，导致签名位置突跳。
+                                        if (MarkGesture.shouldExitPinchScale(
+                                                mode, scaleByPinch, prevCount, active.size)) {
+                                            mode = MarkGestureMode.DRAG
+                                            scaleByPinch = false
+                                            panRebased = true
+                                            moved = true
+                                        }
+                                        prevCount = active.size
+
                                         val zoom = if (lastSpan > 0f && span > 0f) span / lastSpan else 1f
-                                        val pan = centroid - last
+                                        // panRebased 帧丢弃质心突变造成的假位移；此后正常按质心增量拖动。
+                                        val pan = if (panRebased) {
+                                            panRebased = false
+                                            Offset.Zero
+                                        } else centroid - last
                                         if (pan != Offset.Zero || zoom != 1f) moved = true
                                         last = centroid
                                         lastSpan = span
@@ -1649,7 +1674,9 @@ private fun SealSection(
                                                 mode = MarkGestureMode.SCALE
                                                 targetId = focus.id
                                                 startWidth = focus.widthPx
+                                                startRotation = focus.rotation
                                                 scaleStartSpan = 0f // 下一帧用当前跨度初始化
+                                                scaleByPinch = true // 记下本次缩放来自双指，抬起一指时要切回拖动
                                             }
                                         }
 
@@ -1677,8 +1704,8 @@ private fun SealSection(
                                                     val sin = kotlin.math.sin(rad).toFloat()
                                                     val halfW = (w * kotlin.math.abs(cos) + h * kotlin.math.abs(sin)) / 2f
                                                     val halfH = (w * kotlin.math.abs(sin) + h * kotlin.math.abs(cos)) / 2f
-                                                    nx = nx.coerceIn(halfW, vw - halfW)
-                                                    ny = ny.coerceIn(halfH, vh - halfH)
+                                                    nx = MarkGesture.clampCenterInView(nx, halfW, vw)
+                                                    ny = MarkGesture.clampCenterInView(ny, halfH, vh)
                                                 }
                                                 marks[idx] = m.copy(centerX = nx, centerY = ny)
                                             }
@@ -1692,17 +1719,26 @@ private fun SealSection(
                                                 // 导出后严重溢出页面。这里改为 vw/3f；印章仍用 MAX_SEAL_PT。
                                                 val max = if (m.source == MarkSource.SIGN) vw / 3f
                                                     else SizeUtils.MAX_SEAL_PT * pxPerPt
-                                                if (active.size >= 2 && span > 0f) {
-                                                    // 双指捏合：按跨度比缩放，锚定标记中心（中心不变）
-                                                    if (scaleStartSpan <= 0f) scaleStartSpan = span
-                                                    val ratio = span / scaleStartSpan.coerceAtLeast(0.001f)
-                                                    marks[idx] = m.copy(widthPx = (startWidth * ratio).coerceIn(min, max))
+                                                if (scaleByPinch) {
+                                                    // 双指捏合：始终按跨度比缩放，锚定标记中心（中心不变）。
+                                                    // 【修复】不再因某一帧 active 降到 1 就掉进下面的单指距离比
+                                                    // 分支（那会用放大前的 startWidth 重算，导致突然缩小）。
+                                                    // 抬起一指的切回 DRAG 由循环顶部统一处理。
+                                                    if (active.size >= 2 && span > 0f) {
+                                                        if (scaleStartSpan <= 0f) scaleStartSpan = span
+                                                        didScale = true
+                                                        marks[idx] = m.copy(
+                                                            widthPx = MarkGesture.pinchWidth(
+                                                                startWidth, scaleStartSpan, span, min, max)
+                                                        )
+                                                    }
                                                 } else {
                                                     // 单指拖手柄：按手指到中心的距离比缩放，锚定中心
                                                     val cur = centerScreenOf(m)
                                                     val d = MarkGesture.dist(centroid.x, centroid.y, cur.x, cur.y)
                                                     // 【即时预览修复】直接构造新对象写入，避免就地改字段后
                                                     // copy 值相等导致 SnapshotStateList 不通知重组。
+                                                    didScale = true
                                                     marks[idx] = m.copy(
                                                         widthPx = MarkGesture.scaledWidth(startWidth, startDist, d, min, max)
                                                     )
@@ -1749,7 +1785,9 @@ private fun SealSection(
                                     }
                                     // 【所见即所得】缩放结束后按最终宽度重绘位图：
                                     // 拖动中用旧位图拉伸保证流畅，抬起后重绘到目标清晰度，与导出一致。
-                                    if (moved && mode == MarkGestureMode.SCALE) {
+                                    // 【修复】用 didScale 而非 mode==SCALE：双指抬起一指后已切回 DRAG，
+                                    // 若按 mode 判断就不会重绘，放大的签名会永远停在旧分辨率。
+                                    if (didScale) {
                                         val tid = targetId
                                         if (tid != null) {
                                             marks.firstOrNull { it.id == tid }?.let { refreshBitmapFit(it) }
