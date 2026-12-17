@@ -18,6 +18,12 @@ object GitBackupCore {
     const val PREFS_DIR = "prefs"
     /** 附加目录在仓库中的存放根目录 */
     const val EXTRA_DIR = "extra"
+    /**
+     * 文书模板目录（/sdcard/pylaw/mb，可在 App 内改路径）在仓库中的固定槽位。
+     * 该目录 App 已有全文件权限，直接用 File 遍历，无需用户走 SAF 手动授权；
+     * 固定名 template 便于用户一眼认出，同时不泄露本机绝对路径。
+     */
+    const val TEMPLATE_SLOT = "template"
 
     /**
      * 单个附加文件上限。法律库 / 媒体目录里的单文件常超 10MB（旧值会把它们全部静默跳过，
@@ -60,8 +66,11 @@ object GitBackupCore {
             parts.size == 2 && parts[0] == PREFS_DIR ->
                 parts[1].endsWith(".xml") && parts[1].length > 4
             // extra/<8位id>/<相对路径...>：层级不限，文件名不得为空
-            parts.size >= 3 && parts[0] == EXTRA_DIR ->
-                parts[1].matches(EXTRA_ID_REGEX) && parts.drop(2).all { it.isNotBlank() && it != "." }
+            parts.size >= 3 && parts[0] == EXTRA_DIR && parts[1].matches(EXTRA_ID_REGEX) ->
+                parts.drop(2).all { it.isNotBlank() && it != "." }
+            // extra/template/<相对路径...>：内置文书模板目录固定槽位，同样防越界
+            parts.size >= 3 && parts[0] == EXTRA_DIR && parts[1] == TEMPLATE_SLOT ->
+                parts.drop(2).all { it.isNotBlank() && it != "." }
             else -> false
         }
     }

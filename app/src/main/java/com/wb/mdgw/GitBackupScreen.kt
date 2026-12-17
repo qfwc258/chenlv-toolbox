@@ -53,11 +53,15 @@ fun GitBackupScreen(onBack: () -> Unit) {
     var history by remember { mutableStateOf<List<GitBackupManager.CommitInfo>>(emptyList()) }
     var localOrigin by remember { mutableStateOf("") }
     var confirmRestore by remember { mutableStateOf<GitBackupManager.CommitInfo?>(null) }
+    var templateStatus by remember {
+        mutableStateOf(GitBackupManager.TemplateDirStatus("", false, false, 0, 0))
+    }
 
     fun refreshHistory() {
         scope.launch {
             history = withContext(Dispatchers.IO) { GitBackupManager.history(context) }
             localOrigin = withContext(Dispatchers.IO) { GitBackupManager.localOrigin(context) }
+            templateStatus = withContext(Dispatchers.IO) { GitBackupManager.templateDirStatus(context) }
         }
     }
 
@@ -183,6 +187,32 @@ fun GitBackupScreen(onBack: () -> Unit) {
             Field("作者邮箱", config.authorEmail, "backup@chenlv.local") {
                 update { c -> c.copy(authorEmail = it) }
             }
+
+            // 内置文书模板目录：App 已有全文件权限，直接遍历，无需 SAF 手动授权
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text("文书模板目录", fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+                Spacer(Modifier.weight(1f))
+                TextButton(onClick = {
+                    scope.launch {
+                        templateStatus = withContext(Dispatchers.IO) { GitBackupManager.templateDirStatus(context) }
+                    }
+                }, contentPadding = PaddingValues(horizontal = 8.dp)) {
+                    Text("重新扫描", fontSize = 12.sp)
+                }
+            }
+            val tpl = templateStatus
+            val tplText = when {
+                !tpl.hasAccess -> "未开启「所有文件访问」权限，无法备份。请在系统设置中为本 App 开启后重试。"
+                !tpl.exists -> "目录不存在：${tpl.path}"
+                else -> "${tpl.path} · ${tpl.fileCount} 个文件" +
+                    if (tpl.overLimit > 0) "（${tpl.overLimit} 个超 100MB 将跳过）" else ""
+            }
+            Text(tplText, fontSize = 11.sp, lineHeight = 15.sp,
+                color = if (tpl.hasAccess && tpl.exists) Color(0xFF666666) else BrandTokens.BrandRed)
+            Text(
+                "该目录（默认 /sdcard/pylaw/mb，可在「生成文书」中修改）随每次备份自动上传到仓库 ${GitBackupCore.EXTRA_DIR}/${GitBackupCore.TEMPLATE_SLOT}/，无需手动添加；回退时不会写回本机模板。",
+                fontSize = 10.sp, lineHeight = 14.sp, color = Color(0xFF999999)
+            )
 
             // 附加目录：用户指定的外部目录一并推送到仓库 extra/<id>/<目录名>/ 下
             Row(verticalAlignment = Alignment.CenterVertically) {

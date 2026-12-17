@@ -73,6 +73,20 @@ class GitBackupCoreTest {
     }
 
     @Test
+    fun `template slot whitelist allows nested files but blocks traversal`() {
+        val slot = GitBackupCore.TEMPLATE_SLOT
+        assertEquals("template", slot)
+        assertTrue(GitBackupCore.isAllowedPath("extra/$slot/1.docx"))
+        assertTrue(GitBackupCore.isAllowedPath("extra/$slot/子目录/2.pdf"))
+        assertTrue(GitBackupCore.isAllowedPath("extra/$slot/a/b/c.txt"))
+        // 防越界：点目录、空段、上一级都不允许
+        assertFalse(GitBackupCore.isAllowedPath("extra/$slot/../secret.txt"))
+        assertFalse(GitBackupCore.isAllowedPath("extra/$slot/a//b.txt"))
+        assertFalse(GitBackupCore.isAllowedPath("extra/$slot/"))
+        assertFalse(GitBackupCore.isAllowedPath("extra/templat/a.txt"))
+    }
+
+    @Test
     fun `extra relative path extraction`() {
         val id = GitBackupCore.extraDirId("content://x/tree/primary%3ADocs")
         assertEquals("a/b.txt", GitBackupCore.extraRelativePath("extra/$id/a/b.txt"))

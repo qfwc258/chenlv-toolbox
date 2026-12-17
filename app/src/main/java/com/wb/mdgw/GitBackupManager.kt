@@ -5,6 +5,7 @@ import android.content.Context
 import android.net.Uri
 import android.provider.DocumentsContract
 import androidx.documentfile.provider.DocumentFile
+import com.wb.mdgw.docgen.DocTemplateDir
 import org.eclipse.jgit.api.Git
 import org.eclipse.jgit.lib.Constants
 import org.eclipse.jgit.lib.ObjectId
@@ -65,6 +66,103 @@ object GitBackupManager {
     )
 
     /**
+     * 内置文书模板目录同步：直接遍历 [SettingsStore.docgenTemplateDir] 指向的目录
+     * （默认 /sdcard/pylaw/mb），写入仓库 extra/template/ 固定槽位。
+     *
+     * App 已持有 MANAGE_EXTERNAL_STORAGE 全文件权限，这里用普通 File 遍历，
+     * 不需要用户走 SAF 文件选择器手动选中并授权——这正是此前 pylaw 一直没能备份的根因。
+     * 只备份不写回：restore 不会把 extra/template/ 写回设备目录。
+     */
+    private fun syncTemplateDir(context: Context, repoDir: File): ExtraSyncResult {
+        val templateRoot = File(File(repoDir, GitBackupCore.EXTRA_DIR), GitBackupCore.TEMPLATE_SLOT)
+        templateRoot.deleteRecursively()
+        templateRoot.mkdirs()
+
+        val path = SettingsStore.docgenTemplateDir(context).trim()
+        val stats = ExtraWalkStats()
+        val report: String
+        when {
+            !DocTemplateDir.hasAccess(context) -> {
+                report = "文书模板目录：无「所有文件访问」权限，已跳过（请在系统设置开启）"
+                stats.unreadable = 1
+            }
+            path.isBlank() -> {
+                report = "文书模板目录：路径为空，已跳过"
+                stats.unreadable = 1
+            }
+            else -> {
+                val dir = File(path)
+                if (!dir.exists() || !dir.isDirectory) {
+                    report = "文书模板目录 $path：不存在或不是目录，已跳过"
+                    stats.unreadable = 1
+                } else {
+                    val before = stats.files
+                    walkTemplateDir(dir, templateRoot, "", stats)
+                    report = "文书模板目录 $path：扫描 ${stats.files - before} 个文件" +
+                        if (stats.dirs > 0) "（含 ${stats.dirs} 个子目录）" else ""
+                }
+            }
+        }
+
+        // 把模板目录诊断追加到同一份诊断文件，远程可一眼看到这块是否成功
+        runCatching {
+            val diag = File(File(repoDir, GitBackupCore.EXTRA_DIR), DIAGNOSTIC_FILE)
+            diag.appendText("\n[内置模板目录] $report\n", Charsets.UTF_8)
+        }
+
+        // 无权限/路径不存在这类问题用 note 明确提示；正常情况只有统计信息
+        val note = if (stats.files == 0 && (stats.unreadable > 0 || stats.oversized > 0)) report else ""
+        return ExtraSyncResult(
+            files = stats.files,
+            oversized = stats.oversized,
+            unreadable = if (note.isNotBlank()) 0 else stats.unreadable,
+            sample = if (note.isNotBlank()) emptyList() else stats.skippedNames.take(3),
+            dirReports = listOf(report),
+            note = note
+        )
+    }
+
+    /** 递归遍历模板目录（普通 File），相对路径清洗后写入 templateRoot，沿用 100MB 上限 */
+    private fun walkTemplateDir(srcDir: File, destRoot: File, rel: String, stats: ExtraWalkStats) {
+        val children = runCatching { srcDir.listFiles() }.getOrNull()
+        if (children == null) {
+            stats.unreadable++
+            if (stats.skippedNames.size < 3) stats.skippedNames += "$rel/（目录读取失败）"
+            return
+        }
+        children.forEach { child ->
+            val childRel = if (rel.isEmpty()) child.name else "$rel/${child.name}"
+            if (child.isDirectory) {
+                stats.dirs++
+                walkTemplateDir(child, destRoot, childRel, stats)
+                return@forEach
+            }
+            val size = runCatching { child.length() }.getOrDefault(-1L)
+            if (size > GitBackupCore.MAX_EXTRA_FILE_BYTES) {
+                stats.oversized++
+                if (stats.skippedNames.size < 3) stats.skippedNames += childRel
+                return@forEach
+            }
+            val safe = GitBackupCore.sanitizeRelative(childRel)
+            if (safe == null) {
+                stats.unreadable++
+                if (stats.skippedNames.size < 3) stats.skippedNames += childRel
+                return@forEach
+            }
+            val dest = File(destRoot, safe)
+            val ok = runCatching {
+                dest.parentFile?.mkdirs()
+                child.copyTo(dest, overwrite = true)
+            }.isSuccess
+            if (ok) stats.files++
+            else {
+                stats.unreadable++
+                if (stats.skippedNames.size < 3) stats.skippedNames += childRel
+            }
+        }
+    }
+
+    /**
      * 附加目录同步结果。
      * [dirReports] 是每个目录的可读诊断（目录名 / 扫描到几层 / 文件数 / 跳过数），
      * 会一并写进仓库 extra/_diagnostic.txt 与备份结果，远程打不开时能直接看到根因。
@@ -74,13 +172,19 @@ object GitBackupManager {
         val oversized: Int,
         val unreadable: Int,
         val sample: List<String>,
-        val dirReports: List<String> = emptyList()
+        val dirReports: List<String> = emptyList(),
+        /** 目录本身的问题（无权限/不存在），直接展示给用户 */
+        val note: String = ""
     ) {
         val skipped: Int get() = oversized + unreadable
 
-        /** 拼进备份结果的一句话提示，没有跳过时返回空串 */
+        /** 拼进备份结果的一句话提示，没有问题时不返回内容 */
         fun notice(): String = buildString {
-            if (oversized > 0) append("跳过 $oversized 个超 100MB 文件")
+            if (note.isNotBlank()) append(note)
+            if (oversized > 0) {
+                if (isNotEmpty()) append("；")
+                append("跳过 $oversized 个超 100MB 文件")
+            }
             if (unreadable > 0) {
                 if (isNotEmpty()) append("；")
                 append("$unreadable 个文件无法读取")
@@ -118,8 +222,18 @@ object GitBackupManager {
             }
 
             val extraResult = syncExtraDirs(context, repoDir, config)
-            val fileCount = syncWorkingTree(context, repoDir) + extraResult.files
-            val skipNotice = extraResult.notice().let { if (it.isBlank()) "" else "；$it" }
+            // 【内置模板目录】直接 File 遍历 /sdcard/pylaw/mb（App 已有全文件权限），
+            // 不再依赖用户走 SAF 手动授权；只备份不写回。
+            val templateResult = syncTemplateDir(context, repoDir)
+            val fileCount = syncWorkingTree(context, repoDir) + extraResult.files + templateResult.files
+            val combinedNotice = buildString {
+                if (extraResult.notice().isNotBlank()) append(extraResult.notice())
+                if (templateResult.notice().isNotBlank()) {
+                    if (isNotEmpty()) append("；")
+                    append("模板目录：").append(templateResult.notice())
+                }
+            }
+            val skipNotice = combinedNotice.let { if (it.isBlank()) "" else "；$it" }
 
             // 【关键】必须先 add 再 commit。JGit 的 Status 默认不含 untracked 文件，
             // 且 CommitCommand 只提交已暂存内容——漏掉 add 会导致新数据永远显示
@@ -171,6 +285,33 @@ object GitBackupManager {
         } finally {
             git?.close()
         }
+    }
+
+    /** 文书模板目录的当前状态，供 Git 备份页展示（是否可备份 / 路径 / 命中文件数） */
+    data class TemplateDirStatus(
+        val path: String,
+        val hasAccess: Boolean,
+        val exists: Boolean,
+        val fileCount: Int,
+        val overLimit: Int
+    )
+
+    /** 读取模板目录状态：路径 + 权限 + 文件数（仅统计展示，不写文件） */
+    fun templateDirStatus(context: Context): TemplateDirStatus {
+        val path = SettingsStore.docgenTemplateDir(context).trim()
+        val access = DocTemplateDir.hasAccess(context)
+        val dir = File(path)
+        if (!access || !dir.exists() || !dir.isDirectory) {
+            return TemplateDirStatus(path, access, dir.exists() && dir.isDirectory, 0, 0)
+        }
+        var files = 0
+        var over = 0
+        dir.walkTopDown().forEach { f ->
+            if (f.isFile) {
+                if (f.length() > GitBackupCore.MAX_EXTRA_FILE_BYTES) over++ else files++
+            }
+        }
+        return TemplateDirStatus(path, true, true, files, over)
     }
 
     /**
