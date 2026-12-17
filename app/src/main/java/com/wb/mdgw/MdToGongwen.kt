@@ -206,6 +206,16 @@ object MdToGongwen {
                     continue
                 }
             }
+            // 删除线 ~~xxx~~（Word/PDF 均有 strike 字段，做保真还原）
+            if (i + 1 < text.length && text[i] == '~' && text[i + 1] == '~') {
+                val end = text.indexOf("~~", i + 2)
+                if (end > i + 2) {
+                    flush()
+                    runs += TextRun(text.substring(i + 2, end), font, sizePt, strike = true)
+                    i = end + 2
+                    continue
+                }
+            }
             sb.append(text[i])
             i++
         }
@@ -227,7 +237,6 @@ object MdToGongwen {
     private val IMG_RE = Regex("!\\[[^\\]]*]\\([^)]*\\)")          // 图片
     private val LINK_RE = Regex("\\[([^\\]]*)]\\([^)]*\\)")        // 链接保留文字
     private val CODE_RE = Regex("`([^`]*)`")                       // 行内代码
-    private val STRIKE_RE = Regex("~~([^~]*)~~")                   // 删除线
     private val ENUM_CN_RE = Regex("^[一二三四五六七八九十百]+[、.．]")   // 中文序号条目
     private val ENUM_NUM_RE = Regex("^[（(]?\\d+[）)、.．]")           // 数字条目
 
@@ -250,13 +259,19 @@ object MdToGongwen {
      */
     private val TAB_LINE_RE = Regex("""^tab(\.|\-|@(\d+(?:\.\d+)?)cm)?\s+(.*)$""")
 
-    /** 去除 Markdown 语法噪声：图片、链接、行内代码、删除线 */
+    /** 无序列表行：`- 内容` / `* 内容` / `+ 内容`。捕获组 1=符号，2=内容。 */
+    private val LIST_RE = Regex("""^([-*+])\s+(.+)$""")
+
+    /**
+     * 去除 Markdown 语法噪声：图片、链接、行内代码。
+     * 删除线 `~~x~~` 不在此处剥离——交由 [parseInline] 解析为 strike run，以保真还原删除线样式。
+     * 图片不再静默丢弃：替换为可见占位文字 `[图片]`，提示用户原内容含图片（本转换器不嵌入位图）。
+     */
     private fun stripNoise(s: String): String {
         var t = s
-        t = IMG_RE.replace(t, "")
+        t = IMG_RE.replace(t, "[图片]")
         t = LINK_RE.replace(t, "$1")
         t = CODE_RE.replace(t, "$1")
-        t = STRIKE_RE.replace(t, "$1")
         return t
     }
 
@@ -319,6 +334,16 @@ object MdToGongwen {
             lineSpacingPt = spacing
         )
         val noIndentProps = bodyProps.copy(firstLineIndentPt = 0.0, align = Align.LEFT)
+        // 带原始 Markdown 标记前缀的段落属性：就地编辑回写 Markdown 时还原标题层级 / 顶格 / 引用。
+        // 只在正向转换写入；这些 props 只影响 toMarkdown 的反导，不影响 docx / pdf 渲染。
+        val h1Props = ParaProps(align = Align.CENTER, firstLineIndentPt = 0.0, lineSpacingPt = spacing, mdPrefix = "#")
+        val h2Props = bodyProps.copy(align = Align.LEFT, mdPrefix = "##")
+        val h3Props = bodyProps.copy(align = Align.LEFT, mdPrefix = "###")
+        val h4Props = bodyProps.copy(align = Align.LEFT, mdPrefix = "####")
+        val h5Props = bodyProps.copy(align = Align.LEFT, mdPrefix = "#####")
+        val h6Props = bodyProps.copy(align = Align.LEFT, mdPrefix = "######")
+        val llProps = noIndentProps.copy(mdPrefix = "ll")
+        val quoteProps = bodyProps.copy(mdPrefix = ">")
 
         /** 是否已出现过正文段落——用于界定「称呼语只可能在开头」 */
         var bodyStarted = false
@@ -385,7 +410,7 @@ object MdToGongwen {
 
             // `ll ` 前缀 -> 强制顶格（手动控制，优先级最高）
             if (text.startsWith("ll ")) {
-                doc.addParagraph(parseInline(text.substring(3), bodyFont, bodySize), noIndentProps)
+                doc.addParagraph(parseInline(text.substring(3), bodyFont, bodySize), llProps)
                 bodyStarted = true
                 i++
                 continue
@@ -430,7 +455,7 @@ object MdToGongwen {
 
             // 称呼语（主送机关）自动顶格：仅在正文开始之前生效
             if (options.autoSalutation && !bodyStarted && !text.startsWith("#") && isSalutation(text)) {
-                doc.addParagraph(parseInline(text, bodyFont, bodySize), noIndentProps)
+                doc.addParagraph(parseInline(text, bodyFont, bodySize), llProps)
                 i++
                 continue
             }
@@ -460,7 +485,7 @@ object MdToGongwen {
                             options.mainTitleFont,
                             options.mainTitleSizePt
                         ),
-                        ParaProps(align = Align.CENTER, firstLineIndentPt = 0.0, lineSpacingPt = spacing)
+                        h1Props
                     )
                     doc.addEmptyParagraph(bodyProps)
                 }
@@ -468,29 +493,50 @@ object MdToGongwen {
                     // 各级标题不做两端对齐（避免短标题被拉伸得稀疏）
                     doc.addParagraph(
                         parseInline(text.removePrefix("## ").trim(), spec.level2TitleFont, bodySize),
-                        bodyProps.copy(align = Align.LEFT)
+                        h2Props
                     )
                     bodyStarted = true
                 }
                 text.startsWith("### ") -> {
                     doc.addParagraph(
                         parseInline(text.removePrefix("### ").trim(), spec.level3TitleFont, bodySize),
-                        bodyProps.copy(align = Align.LEFT)
+                        h3Props
+                    )
+                    bodyStarted = true
+                }
+                text.startsWith("###### ") -> {
+                    doc.addParagraph(
+                        parseInline(text.removePrefix("###### ").trim(), bodyFont, bodySize),
+                        h6Props
+                    )
+                    bodyStarted = true
+                }
+                text.startsWith("##### ") -> {
+                    doc.addParagraph(
+                        parseInline(text.removePrefix("##### ").trim(), bodyFont, bodySize),
+                        h5Props
                     )
                     bodyStarted = true
                 }
                 text.startsWith("#### ") -> {
                     doc.addParagraph(
                         parseInline(text.removePrefix("#### ").trim(), bodyFont, bodySize),
-                        bodyProps.copy(align = Align.LEFT)
+                        h4Props
                     )
                     bodyStarted = true
                 }
                 text.startsWith("> ") -> {
                     doc.addParagraph(
                         parseInline(text.removePrefix("> ").trim(), FONT_KAI, bodySize),
-                        bodyProps
+                        quoteProps
                     )
+                    bodyStarted = true
+                }
+                // 无序列表 `- ` / `* `：转成公文项目符号「•」，仍用正文缩进，符号不被静默吞掉。
+                // 有序列表 `1. `：数字序号本身即排版，直接按正文输出即可（无需额外处理）。
+                LIST_RE.matchEntire(text) != null -> {
+                    val body = LIST_RE.matchEntire(text)!!.groupValues[2]
+                    doc.addParagraph(parseInline("• $body", bodyFont, bodySize), bodyProps)
                     bodyStarted = true
                 }
                 else -> {

@@ -70,6 +70,8 @@ import androidx.compose.ui.unit.sp
  * @param title         顶部信息条左侧标题
  * @param hint          信息条右侧的轻提示（页面数 / 转换提示等），空态时也作为副文案
  * @param toolbarExpanded 顶部面板（信息条 + 格式工具栏）是否展开；收起后编辑区最大化
+ * @param readOnly 只读模式（打开 .docx 时用）：编辑区不可输入、格式工具栏隐藏，
+ *        内容仅供查看，引导用户到「预览」页就地编辑以保留原 Word 字体 / 样式。
  */
 @Composable
 fun MdEditorPane(
@@ -86,7 +88,8 @@ fun MdEditorPane(
     onTemplates: (() -> Unit)? = null,
     title: String = "Markdown 源",
     hint: String? = null,
-    toolbarExpanded: Boolean = true
+    toolbarExpanded: Boolean = true,
+    readOnly: Boolean = false
 ) {
     val charCount = tfv.text.length
     val lineCount = if (tfv.text.isEmpty()) 0 else tfv.text.lineSequence().count()
@@ -130,8 +133,8 @@ fun MdEditorPane(
                     }
                 }
 
-                // 格式工具栏：chips 横向滚动 + 字号步进 + 撤销/重做/清空
-                Row(
+                // 格式工具栏：只读模式（打开 .docx）隐藏，避免在仅供查看的源上做无效编辑
+                if (!readOnly) Row(
                     Modifier.fillMaxWidth().padding(top = 4.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
@@ -194,7 +197,8 @@ fun MdEditorPane(
         ) {
             BasicTextField(
                 value = tfv,
-                onValueChange = onChange,
+                onValueChange = if (readOnly) { _: TextFieldValue -> Unit } else onChange,
+                readOnly = readOnly,
                 // 垂直可滚动：键盘弹出、窗口收缩后，超出行高的正文仍可上下拉动，
                 // 被输入法遮住的文字可以滚上来（配合 Manifest 的 adjustResize）。
                 modifier = Modifier
@@ -235,7 +239,7 @@ fun MdEditorPane(
                                 color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.75f)
                             )
                             Spacer(Modifier.height(UI_SPACE_MD))
-                            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            if (!readOnly) Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                                 MarkdownSnippets.HINT_SNIPPETS.forEach { s ->
                                     Surface(
                                         onClick = { onInsert(s) },

@@ -154,7 +154,15 @@ data class ParaProps(
      */
     val leftIndentChars: Int = 0,
     /** 是否为落款块段落（反导 Markdown 时还原 `rr ` 前缀，与正文顶格行区分） */
-    val sign: Boolean = false
+    val sign: Boolean = false,
+    /**
+     * 原始 Markdown 行标记前缀（如 `#` / `##` / `###` / `####` / `ll` / `>`）。
+     * 由 [MdToGongwen.convert] 在转换时写入，仅用于反向序列化 [GovDoc.toMarkdown] 时
+     * 还原标题层级 / 顶格 / 引用标记，保证「就地编辑 → 回写 Markdown → 再次转换」幂等，
+     * 避免就地编辑成果在 Markdown 源与公文模型两条线之间丢失。
+     * 打开 .docx 生成的模型该字段为空，行为不变。
+     */
+    val mdPrefix: String = ""
 )
 
 /** 文档中的块级元素 */

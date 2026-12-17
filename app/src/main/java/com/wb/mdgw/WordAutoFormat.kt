@@ -20,7 +20,8 @@ object WordAutoFormat {
         val lines: List<String>,
         val titleDetected: Boolean = false,
         val salutationCount: Int = 0,
-        val signCount: Int = 0
+        val signCount: Int = 0,
+        val midHeadingCount: Int = 0
     )
 
     data class QuoteResult(
@@ -35,6 +36,9 @@ object WordAutoFormat {
     )
     private val CN_ENUM_RE = Regex("^[一二三四五六七八九十百]+[、.．]")
     private val NUM_ENUM_RE = Regex("^[（(]?\\d+[）)、.．]")
+    // 中间小标题：中文/数字序号开头的独立短行（如「一、事实与理由」「（二）请求事项」）。
+    // 保守识别：短、无句末标点、无显式标记，才补 `## `，避免升级正文条款。
+    private val MID_HEADING_RE = Regex("^([一二三四五六七八九十百]+[、.．]|[（(]\\d+[）)]|\\d+[、.．])\\s*\\S")
     private val TITLE_SUFFIX_RE =
         Regex("(状|书|申请|意见|合同|协议|通知|决定|裁定|判决|答辩|代理词|清单|目录|报告|函|说明|承诺|声明|授权|委托书)$")
     private val END_PUNCT_RE = Regex("[。！？；，、,.!?;:：]$")
@@ -105,6 +109,20 @@ object WordAutoFormat {
             break // 遇到正文即停止，抬头只可能在开头
         }
 
+        // ---------- ②-b 中间小标题：序号开头的独立短行补 `## ` ----------
+        // 保守策略：只在正文区（跳过首个标题行与开头抬头），且短、无句末标点、无显式标记时升级，
+        // 避免把「一、事实认定：」这类正文条款或落款误判为标题。
+        var midHeadingCount = 0
+        val bodyStart = if (titleDetected) firstIdx + 1 else 0
+        for (idx in out.indices) {
+            if (idx < bodyStart) continue
+            val t = out[idx].trim()
+            if (t.isBlank() || MANUAL_MARK_RE.containsMatchIn(t)) continue
+            if (!isMidHeading(t)) continue
+            out[idx] = "## $t"
+            midHeadingCount++
+        }
+
         // ---------- ③ 落款：从文档末尾往前识别署名与日期 ----------
         var end = out.size - 1
         while (end >= 0 && out[end].isBlank()) end--
@@ -124,7 +142,20 @@ object WordAutoFormat {
             signCount = signIdx.size
         }
 
-        return Result(out, titleDetected, salutationCount, signCount)
+        return Result(out, titleDetected, salutationCount, signCount, midHeadingCount)
+    }
+
+    /** 中间小标题判定：序号开头的独立短行，无冒号 / 句末标点、非称呼、非落款、非正文条款词。 */
+    private fun isMidHeading(t: String): Boolean {
+        if (t.length !in 3..24) return false
+        if (!MID_HEADING_RE.containsMatchIn(t)) return false
+        if (END_PUNCT_RE.containsMatchIn(t)) return false
+        // 含冒号的多为正文条目（如「一、诉讼请求：判令被告还款」），不是纯标题；
+        // 「事实/理由/证据」等词恰是法律文书常见二级标题（如「一、案件事实」），故不按业务词排除。
+        if (t.contains("：") || t.contains(":")) return false
+        if (isSalutationLike(t)) return false
+        if (isSignLine(t)) return false
+        return true
     }
 
     /** 标题判定：短、无句末标点、非序号条目；法律文书常见后缀直接认定。 */

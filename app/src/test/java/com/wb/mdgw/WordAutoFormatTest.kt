@@ -145,4 +145,45 @@ class WordAutoFormatTest {
         val first = doc.blocks[0] as Block.Para
         assertEquals(Align.BOTH, first.props.align)
     }
+
+    @Test
+    fun `中间独立序号短标题被识别为二级标题`() {
+        val lines = listOf(
+            "民事起诉状",
+            "原告：张三",
+            "一、案件事实",
+            "被告长期拖欠款项不还，现已构成违约。",
+            "二、法律依据",
+            "依据民法典相关规定提起诉讼。",
+            "代理人：李四",
+            "二〇二六年一月一日"
+        )
+        val r = WordAutoFormat.detect(lines)
+        assertEquals("## 一、案件事实", r.lines[2])
+        assertEquals("## 二、法律依据", r.lines[4])
+        assertEquals(2, r.midHeadingCount)
+        // 落款不被误伤
+        assertTrue(r.lines[6].startsWith("rr "))
+    }
+
+    @Test
+    fun `中间标题识别不误伤正文条款与带冒号条目`() {
+        val lines = listOf(
+            "起诉状",
+            "一、诉讼请求：判令被告还款",
+            "（一）证据清单",
+            "综上，请求依法支持。"
+        )
+        val r = WordAutoFormat.detect(lines)
+        assertEquals(0, r.midHeadingCount)
+        assertEquals("一、诉讼请求：判令被告还款", r.lines[1])
+    }
+
+    @Test
+    fun `格式工具栏含顶格落款删除线手动纠正片段`() {
+        val ids = MarkdownSnippets.SNIPPETS.map { it.id }
+        assertTrue("顶格片段", ids.contains("flush"))
+        assertTrue("落款片段", ids.contains("sign"))
+        assertTrue("删除线片段", ids.contains("strike"))
+    }
 }

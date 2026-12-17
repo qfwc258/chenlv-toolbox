@@ -59,8 +59,11 @@ object MarkdownSnippets {
     val SNIPPETS: List<Snippet> = listOf(
         Snippet("h1", "H1", "# ", 2),
         Snippet("h2", "H2", "## ", 3),
+        Snippet("flush", "顶格", "ll ", 3),
+        Snippet("sign", "落款", "rr ", 3),
         Snippet("bold", "加粗", "**加粗**", 2),
         Snippet("italic", "斜体", "*斜体*", 1),
+        Snippet("strike", "删除线", "~~删除线~~", 2),
         Snippet("quote", "引用", "> ", 2),
         Snippet("ul", "列表", "- ", 2),
         Snippet("ol", "编号", "1. ", 3),

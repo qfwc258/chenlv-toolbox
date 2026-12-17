@@ -267,6 +267,26 @@ fun WordScreen(
         govDoc = next
     }
 
+    /**
+     * 把公文模型的就地编辑结果回写到 Markdown 源，保持两条内容线一致。
+     * - 仅对「Markdown 源」文档生效（无 originalDocx）；打开 .docx 仍以原文件为唯一真源，
+     *   其编辑区只读，不走这里。
+     * - 回写后同步 lastGenSource，避免切回「预览」时用旧 Markdown 重新生成、覆盖就地编辑。
+     * - 用 toMarkdown() 反导，配合 MdToGongwen 写入的 mdPrefix，标题层级 / 顶格 / 落款均保真。
+     */
+    fun syncMarkdownFromGov() {
+        val d = govDoc ?: return
+        if (d.originalDocx != null) return
+        val md = d.toMarkdown()
+        if (md == tfv.text) return
+        undoStack = (undoStack + UndoHistoryStore.MdUndoSnapshot.of(tfv)).takeLast(60)
+        redoStack = emptyList()
+        tfv = TextFieldValue(md)
+        lastGenSource = md
+        dirty = true
+        autoSaved = false
+    }
+
     /** 长按「编辑」tab 快速清空：与撤销栈联动，误触可一键撤销恢复 */
     fun clearEditorKeepUndo() {
         if (busy || govBusy) return
@@ -589,6 +609,7 @@ fun WordScreen(
         }
         commitGov(d.copy(blocks = blocks, edits = d.edits + newEdits))
         govDirty = true; govAutoSaved = false; govEditVersion++; editing = null
+        syncMarkdownFromGov()
     }
     fun applyEditGroups(groupTexts: List<String>) {
         val d = govDoc ?: return
@@ -631,6 +652,7 @@ fun WordScreen(
         }
         commitGov(d.copy(blocks = blocks, edits = d.edits + newEdits))
         govDirty = true; govAutoSaved = false; govEditVersion++; editing = null
+        syncMarkdownFromGov()
     }
 
     fun startExport(kind: String) {
@@ -667,6 +689,7 @@ fun WordScreen(
         if (count > 0) {
             commitGov(d.copy(blocks = newBlocks, formatTouched = true))
             govDirty = true; govAutoSaved = false; govEditVersion++
+            syncMarkdownFromGov()
         }
         return count
     }
@@ -984,9 +1007,13 @@ fun WordScreen(
                             dirty = true; autoSaved = false
                         },
                         onTemplates = { openTemplates() },
-                        title = "Markdown 源",
-                        hint = if (autoSaved) "已自动暂存，可随时再编辑" else "切到「预览」即自动生成公文",
-                        toolbarExpanded = topExpanded
+                        // 打开 .docx 后源仅供查看：编辑区只读，引导到预览页就地编辑以保留原字体样式。
+                        title = if (govDoc?.originalDocx != null) "Word 原文（只读）" else "Markdown 源",
+                        hint = if (govDoc?.originalDocx != null)
+                            "Word 原文仅供查看；请切到「预览」页点击段落或表格修改文字，改动会保留原字体样式"
+                        else if (autoSaved) "已自动暂存，可随时再编辑" else "切到「预览」即自动生成公文",
+                        toolbarExpanded = topExpanded,
+                        readOnly = govDoc?.originalDocx != null
                     )
                     SubView.PREVIEW -> PaperPreview(
                         doc = govDoc,

@@ -122,9 +122,9 @@ data class GovDoc(
      * 按行输出、行内格式映射为 `**粗**` / `*斜*` / `<u>下划线</u>`，表格按 GFM 语法还原，
      * 标题随首段原样呈现，不再单列。
      *
-     * 注意：该文本仅作「可编辑源」展示。打开的 Word 文档以原文件为唯一真源，就地编辑
-     * （预览区点字直改）即可 100% 保留原字体 / 下划线 / 表格；不要在编辑区改写后从 Markdown
-     * 重建，那会丢失原文档的字体与样式。
+     * 注意：对打开的 Word 文档（originalDocx 非空），该文本仅作「可编辑源」展示，以原文件
+     * 为唯一真源；对 Markdown 生成的公文，ParaProps.mdPrefix 会记录原始行标记，使本方法
+     * 无损还原标题层级 / 顶格 / 引用，从而支持「就地编辑 → 回写 Markdown → 再次转换」幂等。
      */
     fun toMarkdown(): String = buildString {
         for (b in blocks) when (b) {
@@ -149,6 +149,9 @@ data class GovDoc(
                         t.isBlank() -> appendLine()
                         // 落款（含历史右对齐行）：反导时把前缀还原回去才谈得上往返一致
                         b.props.sign || b.props.align == Align.RIGHT -> appendLine("rr $t")
+                        // 标题 / 顶格 / 引用：用转换时记录的原始 Markdown 标记前缀还原，
+                        // 保证「就地编辑 → 回写 Markdown → 再次转换」时标题层级不丢失。
+                        b.props.mdPrefix.isNotBlank() -> appendLine("${b.props.mdPrefix} $t")
                         else -> appendLine(t)
                     }
                 }
