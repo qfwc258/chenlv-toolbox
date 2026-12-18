@@ -108,6 +108,6 @@ private fun CostRow(label: String, value: String) {
     Row(Modifier.fillMaxWidth()) {
         Text(label, fontSize = 13.sp, modifier = Modifier.weight(1f))
         Text(value, fontSize = 13.sp, fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold,
-            color = androidx.compose.ui.graphics.Color(0xFF6B4E1F))
+            color = com.wb.mdgw.BrandTokens.BrandBronze)
     }
 }

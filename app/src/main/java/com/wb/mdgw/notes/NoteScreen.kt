@@ -53,6 +53,8 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -85,7 +87,8 @@ import java.util.Locale
 @Composable
 fun NoteScreen(
     onBack: () -> Unit,
-    initialTarget: Pair<String, String>? = null
+    initialTarget: Pair<String, String>? = null,
+    registerNestedBack: ((() -> Boolean)?) -> Unit = {}
 ) {
     val context = LocalContext.current
     var notes by remember { mutableStateOf(NoteStore.load(context)) }
@@ -100,6 +103,22 @@ fun NoteScreen(
     var isNew by remember { mutableStateOf(false) }
     var confirmDelete by remember { mutableStateOf<StickyNote?>(null) }
     var editingSchedule by remember { mutableStateOf<Schedule?>(null) }
+
+    // 统一返回：编辑/详情/日程编辑时先退一层，系统返回键与子页返回按钮共用
+    val handleBack: () -> Boolean = {
+        when {
+            editingId != null -> { editingId = null; true }
+            viewingId != null -> { viewingId = null; true }
+            editingSchedule != null -> { editingSchedule = null; true }
+            else -> false // 列表页，交还全局返回主页
+        }
+    }
+    val currentBack by rememberUpdatedState(handleBack)
+    DisposableEffect(registerNestedBack) {
+        registerNestedBack { currentBack() }
+        onDispose { registerNestedBack(null) }
+    }
+
     // 页面常驻：每次从全局搜索带入新目标时重新定位（不能只靠 remember 初值）
     LaunchedEffect(initialTarget) {
         if (initialTarget != null) {
@@ -210,7 +229,7 @@ fun NoteScreen(
                                 modifier = Modifier.padding(end = 12.dp)
                             )
                         },
-                        colors = TopAppBarDefaults.topAppBarColors(containerColor = BrandTokens.BrandPaper)
+                        colors = BrandTokens.BrandTopAppBarColors
                     )
                 },
                 floatingActionButton = {
@@ -452,7 +471,7 @@ private fun NoteDetailScreen(
                         Icon(Icons.Default.Delete, contentDescription = "删除", tint = MaterialTheme.colorScheme.error)
                     }
                 },
-                colors = TopAppBarDefaults.topAppBarColors(containerColor = BrandTokens.BrandPaper)
+                colors = BrandTokens.BrandTopAppBarColors
             )
         }
     ) { pad ->
@@ -557,7 +576,7 @@ private fun NoteEditorScreen(
                 actions = {
                     TextButton(onClick = { save() }) { Text("保存") }
                 },
-                colors = TopAppBarDefaults.topAppBarColors(containerColor = BrandTokens.BrandPaper)
+                colors = BrandTokens.BrandTopAppBarColors
             )
         }
     ) { pad ->

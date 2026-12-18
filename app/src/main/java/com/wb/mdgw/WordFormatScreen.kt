@@ -97,7 +97,7 @@ fun WordFormatScreen(onBack: () -> Unit) {
                         showEditor = true
                     }) { Icon(Icons.Default.Add, contentDescription = "新增") }
                 },
-                colors = TopAppBarDefaults.topAppBarColors(containerColor = BrandTokens.BrandPaper)
+                colors = BrandTokens.BrandTopAppBarColors
             )
         },
         containerColor = BrandTokens.BrandPaper

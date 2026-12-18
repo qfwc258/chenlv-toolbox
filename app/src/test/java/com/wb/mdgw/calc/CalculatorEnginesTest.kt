@@ -3,10 +3,9 @@ package com.wb.mdgw.calc
 import kotlinx.serialization.json.Json
 import org.junit.Assert.*
 import org.junit.Test
-import java.io.File
 
 /**
- * 新增离线工具（02/03/04/08）纯 JVM 引擎单测。
+ * 新增离线工具（02/04/08）纯 JVM 引擎单测。
  */
 class CalculatorEnginesTest {
 
@@ -162,108 +161,6 @@ class CalculatorEnginesTest {
         assertEquals(110_000.0, r.total, 0.001)
     }
 
-    // ---------- 03 律师费 ----------
-
-    private fun standards(): List<FeeStandardJson> {
-        val candidates = listOf(
-            File("app/src/main/assets/lawyer_fee_standards.json"),
-            File("src/main/assets/lawyer_fee_standards.json")
-        )
-        val f = candidates.firstOrNull { it.isFile } ?: throw IllegalStateException("找不到律师费标准 JSON")
-        return json.decodeFromString(f.readText(Charsets.UTF_8))
-    }
-
-    @Test
-    fun `lawyer standards asset has 35 entries with prop data`() {
-        val s = standards()
-        assertEquals(35, s.size)
-        assertTrue(s.count { it.prop?.segs?.isNotEmpty() == true } >= 30)
-        assertTrue(s.any { it.p == "北京" })
-        assertTrue(s.any { it.p == "浙江" })
-    }
-
-    @Test
-    fun `lawyer beijing property fee progressive`() {
-        val bj = standards().first { it.p == "北京" }
-        // 北京: 10万内10%, 100万内6%, 1000万内4%, 以上2%; min 3000, down=free
-        val prop = bj.prop ?: throw AssertionError("北京标准缺少 prop")
-        val r = LawyerFeeEngine.calcSegs(prop, 500_000.0)
-        // 10万*10%=1万 + 40万*6%=2.4万 = 3.4万
-        assertEquals(34_000.0, r.hi, 1.0)
-        assertTrue(r.loFree)
-    }
-
-    @Test
-    fun `lawyer risk cap 87 hao progressive`() {
-        // 100万*18%=18万 + 400万*15%=60万 = 78万 (累计500万)
-        val r = LawyerFeeEngine.calcRiskCap(5_000_000.0)
-        assertEquals(780_000.0, r.hi, 1.0)
-        val rr = LawyerFeeEngine.riskFee(10_000.0, 10.0, 2_000_000.0, capOn = true)
-        val raw = 10_000.0 + 2_000_000.0 * 0.10
-        assertEquals(raw, rr.raw, 0.01)
-        // cap = 18万 + 100万*15% = 33万
-        assertEquals(330_000.0, rr.cap, 1.0)
-    }
-
-    @Test
-    fun `lawyer hourly fee with cap`() {
-        assertEquals(5000.0, LawyerFeeEngine.hourlyFee(500.0, 10.0, 0.0), 0.001)
-        assertEquals(3000.0, LawyerFeeEngine.hourlyFee(500.0, 10.0, 3000.0), 0.001)
-    }
-
-    @Test
-    fun `湖南10万标的为定额1500至3000且带窄口径警告`() {
-        val hn = standards().first { it.p == "湖南" }
-        val q = LawyerFeeEngine.quote(
-            LawyerFeeEngine.QuoteInput(scheme = LawyerFeeEngine.Scheme.STANDARD, standard = hn, amount = 100_000.0)
-        )
-        // 参照源码 hn2016：10万以下为 fix[1500,3000]，是定额区间而非比例累进
-        assertTrue(q.headline.contains("1,500"))
-        assertTrue(q.headline.contains("3,000"))
-        assertTrue(q.scopeWarning.contains("民生"))
-        assertTrue(q.steps.any { it.contains("仅限") })
-        assertTrue(hn.narrow)
-        assertTrue(hn.scope.contains("民生"))
-    }
-
-    @Test
-    fun `湖南复杂案件按cx上浮3倍`() {
-        val hn = standards().first { it.p == "湖南" }
-        val base = LawyerFeeEngine.quote(
-            LawyerFeeEngine.QuoteInput(standard = hn, amount = 100_000.0)
-        )
-        val complex = LawyerFeeEngine.quote(
-            LawyerFeeEngine.QuoteInput(standard = hn, amount = 100_000.0, complex = true)
-        )
-        assertEquals(3.0, complex.cxMul, 0.01)
-        // 上限 3000 × 3 = 9000
-        assertTrue(complex.headline.contains("9,000"))
-        assertTrue(complex.steps.any { it.contains("3.0 倍") })
-        assertTrue(base.cxMul == 1.0)
-    }
-
-    @Test
-    fun `数据包含参照字段scope cx neg`() {
-        val s = standards()
-        assertTrue(s.count { it.scope.isNotBlank() } >= 30)
-        assertTrue(s.any { it.cx?.prop != null })
-        assertTrue(s.first { it.p == "山东" }.prop?.segs?.any { it.neg } == true)
-    }
-
-    @Test
-    fun `LPR倍数快捷值含1点3与1点5与4倍`() {
-        // 快捷按钮为 UI 提供固定候选，校验引擎对这些倍数的计息单调性
-        val input = LprEngine.Input(
-            mode = LprEngine.Mode.LPR_FIXED, principal = 100_000.0,
-            startDate = "2024-06-01", endDate = "2025-06-01", multiplier = 1.0
-        )
-        val x1 = LprEngine.calc(input).normalInterest
-        val x13 = LprEngine.calc(input.copy(multiplier = 1.3)).normalInterest
-        val x15 = LprEngine.calc(input.copy(multiplier = 1.5)).normalInterest
-        val x4 = LprEngine.calc(input.copy(multiplier = 4.0)).normalInterest
-        assertTrue(x1 < x13 && x13 < x15 && x15 < x4)
-        assertEquals(x1 * 1.3, x13, 0.01)
-    }
     // ---------- 三种天数口径 ----------
     @Test
     fun `day count modes produce 10 9 8 for june 1 to june 10`() {

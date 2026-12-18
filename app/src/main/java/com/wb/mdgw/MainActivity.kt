@@ -73,8 +73,7 @@ import com.wb.mdgw.tableform.TableFormScreen
 import com.wb.mdgw.ftp.FtpScreen
 import com.wb.mdgw.injury.InjuryHubScreen
 import com.wb.mdgw.calc.LitigationFeeScreen
-import com.wb.mdgw.calc.LawyerFeeScreen
-import com.wb.mdgw.calc.FeeHubScreen
+import com.wb.mdgw.calc.LitigationFeeScreen
 import com.wb.mdgw.calc.LprScreen
 import com.wb.mdgw.calc.LaborScreen
 import com.wb.mdgw.update.UpdateManager
@@ -138,33 +137,53 @@ private enum class Route {
     PROMPT_SAVER, SEARCH
 }
 
+/** 首页分组：QUICK 单独渲染为 2×2 快捷大卡，其余按组聚合 */
+private enum class FeatureGroup { QUICK, DOC, TOOL, SYS }
+
 /** 宫格功能项 */
 private data class Feature(
     val route: Route,
     val title: String,
-    val icon: ImageVector
+    val icon: ImageVector,
+    val subtitle: String = "",
+    val group: FeatureGroup = FeatureGroup.TOOL
 )
 
 private val HOME_FEATURES = listOf(
-    Feature(Route.WORD, "WORD 文档", Icons.Default.Article),
-    Feature(Route.PPTX, "PPTX 制作", Icons.Default.Slideshow),
-    Feature(Route.PDF, "PDF 处理", Icons.Default.PictureAsPdf),
-    Feature(Route.WECHAT, "公众号排版", Icons.Default.ChatBubble),
-    Feature(Route.DOC_GEN, "生成文书", Icons.Default.EditNote),
-    Feature(Route.ELEMENT_DOC, "要素式文书", Icons.Default.Gavel),
-    Feature(Route.EVIDENCE_CATALOG, "证据目录", Icons.Default.Article),
-    Feature(Route.SCREENSHOT, "截图排版", Icons.Default.Camera),
-    Feature(Route.AI_CHAT, "AI 法律助手", Icons.Default.AutoAwesome),
-    Feature(Route.INJURY, "工伤与人损", Icons.Default.Calculate),
-    Feature(Route.LITIGATION_FEE, "诉讼费与律师费", Icons.Default.Calculate),
-    Feature(Route.LPR_INTEREST, "LPR利息", Icons.Default.Calculate),
-    Feature(Route.LABOR_COMP, "劳动补偿金", Icons.Default.Calculate),
-    Feature(Route.PERIOD, "期间时效", Icons.Default.Event),
-    Feature(Route.NOTE, "便签", Icons.Default.EditNote),
-    Feature(Route.PROMPT_SAVER, "提示词库", Icons.Default.Description),
-    Feature(Route.DOCUMENTS, "我的文档", Icons.Default.Folder),
-    Feature(Route.FTP, "FTP 服务", Icons.Default.Dns)
+    // 常用快捷（固定顺序渲染为 2×2 大卡，仍受「隐藏」影响）
+    Feature(Route.DOC_GEN, "生成文书", Icons.Default.EditNote, "按模板批量出文书", FeatureGroup.QUICK),
+    Feature(Route.WORD, "WORD 文档", Icons.Default.Article, "Markdown 转 Word", FeatureGroup.QUICK),
+    Feature(Route.LAW_SEARCH, "法律查询", Icons.Default.Gavel, "国家法规库检索", FeatureGroup.QUICK),
+    Feature(Route.SCREENSHOT, "截图排版", Icons.Default.Camera, "多图拼接排版", FeatureGroup.QUICK),
+    // 文书创作
+    Feature(Route.PPTX, "PPTX 制作", Icons.Default.Slideshow, group = FeatureGroup.DOC),
+    Feature(Route.WECHAT, "公众号排版", Icons.Default.ChatBubble, group = FeatureGroup.DOC),
+    Feature(Route.ELEMENT_DOC, "要素式文书", Icons.Default.Gavel, group = FeatureGroup.DOC),
+    Feature(Route.EVIDENCE_CATALOG, "证据目录", Icons.Default.Article, group = FeatureGroup.DOC),
+    Feature(Route.AI_CHAT, "AI 法律助手", Icons.Default.AutoAwesome, group = FeatureGroup.DOC),
+    // 法律工具
+    Feature(Route.PDF, "PDF 处理", Icons.Default.PictureAsPdf, group = FeatureGroup.TOOL),
+    Feature(Route.INJURY, "工伤与人损", Icons.Default.Calculate, group = FeatureGroup.TOOL),
+    Feature(Route.LITIGATION_FEE, "诉讼费计算", Icons.Default.Calculate, group = FeatureGroup.TOOL),
+    Feature(Route.LPR_INTEREST, "LPR利息", Icons.Default.Calculate, group = FeatureGroup.TOOL),
+    Feature(Route.LABOR_COMP, "劳动补偿金", Icons.Default.Calculate, group = FeatureGroup.TOOL),
+    Feature(Route.PERIOD, "期间时效", Icons.Default.Event, group = FeatureGroup.TOOL),
+    // 我的资料
+    Feature(Route.NOTE, "便签", Icons.Default.EditNote, group = FeatureGroup.SYS),
+    Feature(Route.PROMPT_SAVER, "提示词库", Icons.Default.Description, group = FeatureGroup.SYS),
+    Feature(Route.DOCUMENTS, "我的文档", Icons.Default.Folder, group = FeatureGroup.SYS),
+    Feature(Route.FTP, "FTP 服务", Icons.Default.Dns, group = FeatureGroup.SYS)
 )
+
+/** 分组主题色：朱砂 / 铜金 / 深墨，对应三组（深浅自适应） */
+@androidx.compose.runtime.Composable
+@androidx.compose.runtime.ReadOnlyComposable
+private fun groupAccent(group: FeatureGroup) = when (group) {
+    FeatureGroup.DOC -> BrandTokens.BrandRed
+    FeatureGroup.TOOL -> BrandTokens.BrandBronze
+    FeatureGroup.SYS -> BrandTokens.BrandInk
+    FeatureGroup.QUICK -> BrandTokens.BrandRed
+}
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -207,8 +226,28 @@ fun AppScreen(initialUri: Uri? = null) {
     val snackbar = remember { SnackbarHostState() }
     val darkMode by AppSettings.darkMode.collectAsState()
 
-    // 返回逻辑：功能页 → 回主页；主页不拦截（退出 App）
-    BackHandler(enabled = route != Route.HOME) { route = Route.HOME }
+    // 统一回主页：集中清空所有跨页流转参数，保证顶栏返回与系统返回键行为一致
+    fun navigateHome() {
+        route = Route.HOME
+        searchRecentUri = null
+        pendingPdfUri = null
+        searchTemplateId = null
+        searchNoteTarget = null
+        searchLawQuery = ""
+    }
+
+    // 层级返回拦截：二级页注册处理器，返回 true 表示已消费（退子层）
+    // 按 Route 分别存储，避免常驻页面互相覆盖（从 A 页切回 B 页时 B 的处理器仍保留）
+    val nestedBacks = remember { mutableStateMapOf<Route, () -> Boolean>() }
+    val registerNestedBack = remember { { r: Route, h: (() -> Boolean)? ->
+        if (h != null) nestedBacks[r] = h else nestedBacks.remove(r)
+    } }
+
+    // 返回逻辑：先交给当前页的层级处理器；未消费则统一回主页；主页不拦截（退出 App）
+    BackHandler(enabled = route != Route.HOME) {
+        val consumed = nestedBacks[route]?.invoke() == true
+        if (!consumed) navigateHome()
+    }
 
     MdGwTheme(darkTheme = darkMode) {
         Scaffold(snackbarHost = { SnackbarHost(snackbar) }) { pad ->
@@ -223,39 +262,40 @@ fun AppScreen(initialUri: Uri? = null) {
                 AnimatedVisibility(route == Route.WORD, enter = fadeIn(), exit = fadeOut()) {
                     WordScreen(
                         snackbar = snackbar,
-                        onBack = { route = Route.HOME },
+                        onBack = ::navigateHome,
                         initialUri = searchRecentUri ?: initialUri.takeIf { initialRoute == Route.WORD }
                     )
                 }
                 AnimatedVisibility(route == Route.PPTX, enter = fadeIn(), exit = fadeOut()) {
-                    MdPptxScreen(snackbar = snackbar, onBack = { route = Route.HOME })
+                    MdPptxScreen(snackbar = snackbar, onBack = ::navigateHome)
                 }
                 AnimatedVisibility(route == Route.WECHAT, enter = fadeIn(), exit = fadeOut()) {
-                    WeChatScreen(snackbar = snackbar, onBack = { route = Route.HOME })
+                    WeChatScreen(snackbar = snackbar, onBack = ::navigateHome)
                 }
 
                 // 自带顶部栏的子页
                 AnimatedVisibility(route == Route.DOC_GEN, enter = fadeIn(), exit = fadeOut()) {
-                    DocGenScreen(onBack = { route = Route.HOME })
+                    DocGenScreen(onBack = ::navigateHome)
                 }
 
                 // 要素式文书：最高法 113 份官方要素式示范文本
                 AnimatedVisibility(route == Route.ELEMENT_DOC, enter = fadeIn(), exit = fadeOut()) {
                     ElementDocScreen(
-                        onBack = { route = Route.HOME; searchTemplateId = null },
-                        initialTemplateId = searchTemplateId
+                        onBack = ::navigateHome,
+                        initialTemplateId = searchTemplateId,
+                        registerNestedBack = { h -> registerNestedBack(Route.ELEMENT_DOC, h) }
                     )
                 }
 
                 // 证据目录入口：证据目录 / 法援目录 / 表格填报 三合一
                 AnimatedVisibility(route == Route.EVIDENCE_CATALOG, enter = fadeIn(), exit = fadeOut()) {
-                    EvidenceHubScreen(onBack = { route = Route.HOME })
+                    EvidenceHubScreen(onBack = ::navigateHome)
                 }
 
                 // 无自带标题栏的页面：统一套一个带返回的标题栏
                 AnimatedVisibility(route == Route.PDF, enter = fadeIn(), exit = fadeOut()) {
                     // PDF 页自行控制内边距（签章预览需满宽、顶部紧凑），去掉统一 body padding 避免双重留白
-                    SimpleScreenFrame("PDF 处理", onBack = { route = Route.HOME },
+                    SimpleScreenFrame("PDF 处理", onBack = ::navigateHome,
                         bodyPadding = androidx.compose.foundation.layout.PaddingValues(0.dp)) {
                         PdfScreen(
                             initialUri = searchRecentUri ?: pendingPdfUri ?: initialUri.takeIf { initialRoute == Route.PDF },
@@ -264,7 +304,7 @@ fun AppScreen(initialUri: Uri? = null) {
                     }
                 }
                 AnimatedVisibility(route == Route.SCREENSHOT, enter = fadeIn(), exit = fadeOut()) {
-                    SimpleScreenFrame("截图排版", onBack = { route = Route.HOME }) {
+                    SimpleScreenFrame("截图排版", onBack = ::navigateHome) {
                         ShotScreen(
                             snackbar = snackbar,
                             initialUri = initialUri.takeIf { initialRoute == Route.SCREENSHOT },
@@ -277,43 +317,49 @@ fun AppScreen(initialUri: Uri? = null) {
                 }
                 AnimatedVisibility(route == Route.LAW_SEARCH, enter = fadeIn(), exit = fadeOut()) {
                     LawSearchNewScreen(
-                        onBack = { route = Route.HOME; searchLawQuery = "" },
-                        initialQuery = searchLawQuery
+                        onBack = ::navigateHome,
+                        initialQuery = searchLawQuery,
+                        registerNestedBack = { h -> registerNestedBack(Route.LAW_SEARCH, h) }
                     )
                 }
                 AnimatedVisibility(route == Route.AI_CHAT, enter = fadeIn(), exit = fadeOut()) {
-                    com.wb.mdgw.ai.AiChatScreen(onBack = { route = Route.HOME })
+                    com.wb.mdgw.ai.AiChatScreen(onBack = ::navigateHome)
                 }
                 AnimatedVisibility(route == Route.INJURY, enter = fadeIn(), exit = fadeOut()) {
-                    SimpleScreenFrame("工伤与人损", onBack = { route = Route.HOME }) {
+                    SimpleScreenFrame("工伤与人损", onBack = ::navigateHome) {
                         InjuryHubScreen()
                     }
                 }
-                // 诉讼费入口：诉讼费计算 / 律师费 二合一
                 AnimatedVisibility(route == Route.LITIGATION_FEE, enter = fadeIn(), exit = fadeOut()) {
-                    FeeHubScreen(onBack = { route = Route.HOME })
+                    SimpleScreenFrame("诉讼费计算", onBack = ::navigateHome) {
+                        LitigationFeeScreen()
+                    }
                 }
                 AnimatedVisibility(route == Route.LPR_INTEREST, enter = fadeIn(), exit = fadeOut()) {
-                    SimpleScreenFrame("LPR 利息与迟延金", onBack = { route = Route.HOME }) { LprScreen() }
+                    SimpleScreenFrame("LPR 利息与迟延金", onBack = ::navigateHome) { LprScreen() }
                 }
                 AnimatedVisibility(route == Route.LABOR_COMP, enter = fadeIn(), exit = fadeOut()) {
-                    SimpleScreenFrame("劳动补偿金", onBack = { route = Route.HOME }) { LaborScreen() }
+                    SimpleScreenFrame("劳动补偿金", onBack = ::navigateHome) { LaborScreen() }
                 }
                 AnimatedVisibility(route == Route.PERIOD, enter = fadeIn(), exit = fadeOut()) {
-                    PeriodScreen(onBack = { route = Route.HOME })
+                    PeriodScreen(onBack = ::navigateHome)
                 }
                 AnimatedVisibility(route == Route.NOTE, enter = fadeIn(), exit = fadeOut()) {
                     NoteScreen(
-                        onBack = { route = Route.HOME; searchNoteTarget = null },
-                        initialTarget = searchNoteTarget
+                        onBack = ::navigateHome,
+                        initialTarget = searchNoteTarget,
+                        registerNestedBack = { h -> registerNestedBack(Route.NOTE, h) }
                     )
                 }
                 AnimatedVisibility(route == Route.PROMPT_SAVER, enter = fadeIn(), exit = fadeOut()) {
-                    com.wb.mdgw.prompt.PromptSaverScreen(onBack = { route = Route.HOME })
+                    com.wb.mdgw.prompt.PromptSaverScreen(
+                        onBack = ::navigateHome,
+                        registerNestedBack = { h -> registerNestedBack(Route.PROMPT_SAVER, h) }
+                    )
                 }
                 AnimatedVisibility(route == Route.DOCUMENTS, enter = fadeIn(), exit = fadeOut()) {
                     DocumentsScreen(
-                        onBack = { route = Route.HOME },
+                        onBack = ::navigateHome,
                         snackbar = snackbar,
                         onOpenPdf = { uri ->
                             pendingPdfUri = uri
@@ -322,12 +368,12 @@ fun AppScreen(initialUri: Uri? = null) {
                     )
                 }
                 AnimatedVisibility(route == Route.SETTINGS, enter = fadeIn(), exit = fadeOut()) {
-                    SimpleScreenFrame("设置", onBack = { route = Route.HOME }) {
+                    SimpleScreenFrame("设置", onBack = ::navigateHome) {
                         SettingsScreen()
                     }
                 }
                 AnimatedVisibility(route == Route.FTP, enter = fadeIn(), exit = fadeOut()) {
-                    FtpScreen(onBack = { route = Route.HOME })
+                    FtpScreen(onBack = ::navigateHome)
                 }
                 AnimatedVisibility(route == Route.SEARCH, enter = fadeIn(), exit = fadeOut()) {
                     GlobalSearchScreen(
@@ -342,7 +388,7 @@ fun AppScreen(initialUri: Uri? = null) {
                                 )
                             }
                         },
-                        onBack = { route = Route.HOME },
+                        onBack = ::navigateHome,
                         onPick = { item ->
                             when (item.kind) {
                                 "route" -> route = runCatching { Route.valueOf(item.target) }.getOrDefault(Route.HOME)
@@ -369,7 +415,7 @@ fun AppScreen(initialUri: Uri? = null) {
     }
 }
 
-/** 功能主页：平铺宫格（支持自定义顺序与隐藏） */
+/** 功能主页：常用快捷 + 分组聚合（支持编辑排序/隐藏） */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun HomeScreen(onOpen: (Route) -> Unit) {
@@ -421,17 +467,16 @@ private fun HomeScreen(onOpen: (Route) -> Unit) {
             )
         }
     ) { pad ->
-        LazyVerticalGrid(
-            columns = GridCells.Fixed(3),
-            modifier = Modifier.fillMaxSize().padding(pad),
-            // 紧凑化：外边距与间距收紧，一屏多显示一行；卡片自身高度在 FeatureCard 里
-            // 为长标题留足两行空间，避免省略号截断（见 FeatureCard）。
-            contentPadding = PaddingValues(start = UI_SPACE_MD, end = 10.dp, top = 10.dp, bottom = 14.dp),
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp)
-        ) {
-            items(features, key = { it.route.name }) { f ->
-                if (editMode) {
+        // 编辑模式：保持原扁平宫格，支持上移/隐藏（编辑态改动即时反映到分组视图）
+        if (editMode) {
+            LazyVerticalGrid(
+                columns = GridCells.Fixed(3),
+                modifier = Modifier.fillMaxSize().padding(pad),
+                contentPadding = PaddingValues(start = UI_SPACE_MD, end = 10.dp, top = 10.dp, bottom = 14.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                items(features, key = { it.route.name }) { f ->
                     Box {
                         FeatureCard(feature = f, onClick = {})
                         Row(Modifier.align(Alignment.TopEnd).padding(4.dp)) {
@@ -456,17 +501,81 @@ private fun HomeScreen(onOpen: (Route) -> Unit) {
                             }
                         }
                     }
-                } else {
-                    FeatureCard(feature = f, onClick = { onOpen(f.route) })
                 }
+            }
+        } else {
+            // 常规模式：快捷大卡 + 三组分区。6 列细网格，快捷项占 3 列、普通项占 2 列。
+            val visible = remember(features) { features.map { it.route.name }.toSet() }
+            val quick = HOME_FEATURES.filter { it.group == FeatureGroup.QUICK && it.route.name in visible }
+            val byGroup = remember(features) { features.filter { it.group != FeatureGroup.QUICK }.groupBy { it.group } }
+            LazyVerticalGrid(
+                columns = GridCells.Fixed(6),
+                modifier = Modifier.fillMaxSize().padding(pad),
+                contentPadding = PaddingValues(start = UI_SPACE_MD, end = 10.dp, top = 10.dp, bottom = 20.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                item(span = { GridItemSpan(6) }) {
+                    Text(
+                        "常用", style = BrandTokens.SECTION_STYLE,
+                        color = BrandTokens.BrandRed,
+                        modifier = Modifier.padding(start = 2.dp, bottom = 2.dp)
+                    )
+                }
+                quick.forEach { f ->
+                    item(key = "q_" + f.route.name, span = { GridItemSpan(3) }) {
+                        QuickCard(feature = f, onClick = { onOpen(f.route) })
+                    }
+                }
+                listOf(FeatureGroup.DOC to "文书创作", FeatureGroup.TOOL to "法律工具", FeatureGroup.SYS to "我的资料")
+                    .forEach { (group, label) ->
+                        val items = byGroup[group].orEmpty()
+                        if (items.isNotEmpty()) {
+                            item(key = "h_" + group.name, span = { GridItemSpan(6) }) {
+                                HomeSectionLabel(label, groupAccent(group), items.size)
+                            }
+                            items.forEach { f ->
+                                item(key = f.route.name, span = { GridItemSpan(2) }) {
+                                    FeatureCard(feature = f, onClick = { onOpen(f.route) })
+                                }
+                            }
+                        }
+                    }
             }
         }
     }
-
 }
 
-/** 分组标签保留 composable 定义（暂未使用，后续若需要分组可快速启用），
- *  实际不再被调用，避免删除已有引用造成编译错误。 */
+/** 快捷大卡：图标 + 标题 + 一行说明，占半宽，突出高频入口 */
+@Composable
+private fun QuickCard(feature: Feature, onClick: () -> Unit) {
+    Card(
+        modifier = Modifier.fillMaxWidth().height(72.dp).clickable(onClick = onClick),
+        shape = UI_RADIUS_MD,
+        colors = CardDefaults.cardColors(containerColor = BrandTokens.BrandParchment),
+        elevation = CardDefaults.cardElevation(defaultElevation = 2.dp, pressedElevation = 1.dp)
+    ) {
+        Row(Modifier.fillMaxSize().padding(horizontal = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+            Box(
+                Modifier.size(38.dp).background(BrandTokens.BrandSealRed, CircleShape),
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(feature.icon, contentDescription = null, modifier = Modifier.size(20.dp),
+                    tint = MaterialTheme.colorScheme.primary)
+            }
+            Spacer(Modifier.width(10.dp))
+            Column {
+                Text(feature.title, fontFamily = FontFamily.Serif, fontSize = 14.sp,
+                    fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.onBackground,
+                    maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(feature.subtitle, fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1, overflow = TextOverflow.Ellipsis)
+            }
+        }
+    }
+}
+
+/** 分组标签：左侧品牌色小条 + 衬线标题 + 右侧计数，用于首页分组区。 */
 @Suppress("unused")
 private val EDITORIAL_ROUTES = setOf(
     Route.WORD, Route.WECHAT, Route.PPTX, Route.DOC_GEN,
@@ -543,7 +652,7 @@ private fun FeatureCard(feature: Feature, onClick: () -> Unit) {
         modifier = Modifier
             .fillMaxWidth()
             // 紧凑但保证完整：图标 36 + 间距 6 + 标题最多两行(2×16=32) = 74dp，
-            // 92dp 高度留 18dp 缓冲，长标题（诉讼费与律师费 / AI 法律助手）可换行完整显示。
+            // 92dp 高度留 18dp 缓冲，长标题（AI 法律助手 / 要素式文书）可换行完整显示。
             .height(92.dp)
             .clickable(onClick = onClick),
         shape = UI_RADIUS_SM,     // 直角微圆，比 Material3 默认 12dp 略小，更稳重
@@ -629,22 +738,10 @@ private fun SimpleScreenFrame(
         // 容器色改成宣纸色暖白，与主页卡片、WordScreen 视觉一致
         containerColor = BrandTokens.BrandPaper,
         topBar = {
-            TopAppBar(
-                title = {
-                    Text(
-                        title,
-                        style = BrandTokens.BrandTopBarTitleStyle.copy(fontSize = com.wb.mdgw.BrandTokens.TYPE_TITLE_SP.sp)  // P2：20sp
-                    )
-                },
-                navigationIcon = {
-                    IconButton(
-                        onClick = onBack,
-                        modifier = Modifier.padding(start = 6.dp)
-                    ) {
-                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "返回主页")
-                    }
-                },
-                colors = BrandTokens.BrandTopAppBarColors
+            AppTopBar(
+                title = title,
+                onBack = onBack,
+                showDivider = false
             )
         }
     ) { pad ->

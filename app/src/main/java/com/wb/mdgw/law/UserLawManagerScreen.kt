@@ -123,7 +123,7 @@ fun UserLawManagerScreen(onBack: () -> Unit, onChanged: () -> Unit) {
                         Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "返回")
                     }
                 },
-                colors = TopAppBarDefaults.topAppBarColors(containerColor = BrandTokens.BrandPaper)
+                colors = BrandTokens.BrandTopAppBarColors
             )
         }
     ) { pad ->

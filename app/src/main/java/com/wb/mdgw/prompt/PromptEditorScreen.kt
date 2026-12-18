@@ -175,7 +175,7 @@ fun PromptEditorScreen(
                         }
                     }
                 },
-                colors = TopAppBarDefaults.topAppBarColors(containerColor = BrandTokens.BrandPaper)
+                colors = BrandTokens.BrandTopAppBarColors
             )
         }
     ) { pad ->

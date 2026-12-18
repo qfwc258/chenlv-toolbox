@@ -42,7 +42,7 @@ fun EvidenceHubScreen(onBack: () -> Unit) {
                             Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "返回")
                         }
                     },
-                    colors = TopAppBarDefaults.topAppBarColors(containerColor = BrandTokens.BrandPaper)
+                    colors = BrandTokens.BrandTopAppBarColors
                 )
                 PrimaryTabRow(selectedTabIndex = tab) {
                     Tab(selected = tab == 0, onClick = { tab = 0 }, text = { Text("证据目录") })

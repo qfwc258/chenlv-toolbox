@@ -7,6 +7,8 @@ import androidx.compose.material3.TopAppBarColors
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.ReadOnlyComposable
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
@@ -86,37 +88,54 @@ object BrandTokens {
     // 颜色：语义色（与 MaterialTheme.colorScheme 互补，针对品牌场景）
     // ----------------------------------------------------------------
 
+    /** 当前是否深色主题：跟随 MaterialTheme.colorScheme（由用户 darkMode 开关驱动），
+     *  不用 isSystemInDarkTheme，保证与 App 内开关一致。 */
+    val isDark: Boolean
+        @Composable @ReadOnlyComposable get() = MaterialTheme.colorScheme.background.luminance() < 0.5f
+
     /** 主品牌色（朱砂印泥） — 用于标题、关键 CTA、品牌徽标 */
-    val BrandRed       = androidx.compose.ui.graphics.Color(0xFFB03A2E)
+    val BrandRed: Color
+        @Composable @ReadOnlyComposable get() = if (isDark) Color(0xFFE57373) else Color(0xFFB03A2E)
     /** 副品牌色（铜金） — 用于点缀、二级标签、分割线 */
-    val BrandBronze    = androidx.compose.ui.graphics.Color(0xFF8C6D3F)
+    val BrandBronze: Color
+        @Composable @ReadOnlyComposable get() = if (isDark) Color(0xFFD4B87D) else Color(0xFF8C6D3F)
     /** 强调色（深墨） — 用于版心文字 */
-    val BrandInk       = androidx.compose.ui.graphics.Color(0xFF2A2622)
-    /** 纸张暖白 — 用于 Hero 区背景，比 background 再亮一档 */
-    val BrandPaper     = androidx.compose.ui.graphics.Color(0xFFFDFBF8)
-    /** 宣纸底色 — 用于卡片背景，比 surfaceVariant 暖一档 */
-    val BrandParchment = androidx.compose.ui.graphics.Color(0xFFF1ECE0)
+    val BrandInk: Color
+        @Composable @ReadOnlyComposable get() = if (isDark) Color(0xFFF6E3E0) else Color(0xFF2A2622)
+    /** 纸张暖白 — 用于页面/Hero 背景；深色下切为暖墨底 */
+    val BrandPaper: Color
+        @Composable @ReadOnlyComposable get() = if (isDark) Color(0xFF1C1B1A) else Color(0xFFFDFBF8)
+    /** 宣纸底色 — 用于卡片背景；深色下切为略亮的暖灰 */
+    val BrandParchment: Color
+        @Composable @ReadOnlyComposable get() = if (isDark) Color(0xFF2C2A27) else Color(0xFFF1ECE0)
     /**
      * 加深一档的宣纸底色 — 只给高频入口（生成文书）使用，靠明度差把最常用的功能
      * 从宫格里「提」出来，仍保持同一暖纸色系，不引入新的强调色。
      */
-    val BrandParchmentStrong = androidx.compose.ui.graphics.Color(0xFFE4D6BE)
+    val BrandParchmentStrong: Color
+        @Composable @ReadOnlyComposable get() = if (isDark) Color(0xFF3A3631) else Color(0xFFE4D6BE)
     /** 印章泥红（半透明） — 用于选中态、品牌水印 */
-    val BrandSealRed   = androidx.compose.ui.graphics.Color(0x1FB03A2E)
+    val BrandSealRed: Color
+        @Composable @ReadOnlyComposable get() = if (isDark) Color(0x18E57373) else Color(0x1FB03A2E)
 
     // ----------------------------------------------------------------
     // 语义状态色 + 中性灰：全 App 统一，替代各屏重复的硬编码
     // ----------------------------------------------------------------
     /** 成功（完成、校验通过） */
-    val StatusSuccess = androidx.compose.ui.graphics.Color(0xFF2E7D32)
+    val StatusSuccess: Color
+        @Composable @ReadOnlyComposable get() = if (isDark) Color(0xFF81C784) else Color(0xFF2E7D32)
     /** 警告（需注意） */
-    val StatusWarning = androidx.compose.ui.graphics.Color(0xFFE65100)
+    val StatusWarning: Color
+        @Composable @ReadOnlyComposable get() = if (isDark) Color(0xFFFFB74D) else Color(0xFFE65100)
     /** 信息（提示） */
-    val StatusInfo    = androidx.compose.ui.graphics.Color(0xFF1976D2)
+    val StatusInfo: Color
+        @Composable @ReadOnlyComposable get() = if (isDark) Color(0xFF64B5F6) else Color(0xFF1976D2)
     /** 中性描边灰（边框、分隔） */
-    val Hairline      = androidx.compose.ui.graphics.Color(0xFFBDBDBD)
+    val Hairline: Color
+        @Composable @ReadOnlyComposable get() = if (isDark) Color(0xFF5A5A5A) else Color(0xFFBDBDBD)
     /** 浅灰填充（占位、印章底） */
-    val SubtleGray    = androidx.compose.ui.graphics.Color(0xFFE0E0E0)
+    val SubtleGray: Color
+        @Composable @ReadOnlyComposable get() = if (isDark) Color(0xFF3A3A3A) else Color(0xFFE0E0E0)
 
     // ----------------------------------------------------------------
     // TopAppBar 配色（品牌版）

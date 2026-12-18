@@ -440,6 +440,14 @@ fun WordScreen(
     // 应用入口（文件管理器分享/打开）传入的 initialUri 首次自动载入
     LaunchedEffect(initialUri) { initialUri?.let { openFile(it) } }
 
+    /** 导出成功后登记到最近文件，避免「刚生成的文件找不到」 */
+    fun recordExport(uri: Uri?, name: String, subtitle: String) {
+        if (uri == null) return
+        RecentFilesStore.touch(context, RecentFile.KIND_WORD, uri, name, subtitle)
+        wordRecent = RecentFilesStore.list(context, RecentFile.KIND_WORD)
+        recentHidden = false
+    }
+
     fun doSave() {
         if (tfv.text.isEmpty() && originalUri == null && govDoc == null) {
             scope.launch { snackbar.showSnackbar("没有可保存的内容") }
@@ -471,6 +479,7 @@ fun WordScreen(
                 }
                 val sf = FileUtils.saveToDownloads(context, outName, bytes, DOCX_MIME)
                 resultUri = sf.uri; resultName = outName; resultPath = sf.displayPath; resultIsPdf = false
+                recordExport(sf.uri, outName, "Word 文档")
                 fileName = outName; dirty = false; autoSaved = false
                 GovDocDraftStore.clear(context)
                 busy = false; showSaveDialog = false
@@ -482,9 +491,11 @@ fun WordScreen(
                 }
                 if (wroteBack) {
                     resultUri = originalUri; resultName = outName; resultPath = "已写回原文件"
+                    recordExport(originalUri, outName, "文本")
                 } else {
                     val sf = FileUtils.saveTextAsFile(context, outName, tfv.text)
                     resultUri = sf.uri; resultName = outName; resultPath = sf.displayPath
+                    recordExport(sf.uri, outName, "文本")
                 }
                 fileName = outName; dirty = false; autoSaved = false
                 DraftStore.clear(context)
@@ -814,6 +825,7 @@ fun WordScreen(
                 }.onSuccess { (sf, outName, ext) ->
                     resultUri = sf.uri; resultName = outName; resultPath = sf.displayPath
                     resultIsPdf = false; resultExt = ext; showResult = true
+                    recordExport(sf.uri, outName, "文本")
                     snackbar.showSnackbar("已导出：$outName")
                 }.onFailure { snackbar.showSnackbar("导出失败：${it.message ?: "未知错误"}") }
                 govBusy = false
@@ -835,6 +847,7 @@ fun WordScreen(
                 val sf = FileUtils.saveToDownloads(context, outName, bytes, mime)
                 resultUri = sf.uri; resultName = outName; resultPath = sf.displayPath
                 resultIsPdf = kind == "pdf"; resultExt = if (kind == "pdf") "pdf" else "docx"; showResult = true
+                recordExport(sf.uri, outName, if (kind == "pdf") "PDF" else "Word 文档")
                 GovDocDraftStore.clear(context)
                 govDirty = false; govAutoSaved = false
                 snackbar.showSnackbar("已导出：$outName")

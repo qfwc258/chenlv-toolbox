@@ -76,7 +76,7 @@ fun ElementA4PreviewScreen(
                         Icon(Icons.Default.Print, contentDescription = "A4打印/存PDF")
                     }
                 },
-                colors = TopAppBarDefaults.topAppBarColors(containerColor = BrandTokens.BrandPaper)
+                colors = BrandTokens.BrandTopAppBarColors
             )
         }
     ) { padding ->

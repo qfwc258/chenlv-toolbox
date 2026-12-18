@@ -51,6 +51,8 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -89,7 +91,8 @@ fun LawSearchNewScreen(
     onBack: () -> Unit,
     embedded: Boolean = false,
     contentPadding: PaddingValues = PaddingValues(0.dp),
-    initialQuery: String = ""
+    initialQuery: String = "",
+    registerNestedBack: ((() -> Boolean)?) -> Unit = {}
 ) {
     val context = LocalContext.current
     // 管理页保存自建法规后 revision +1，强制重建语料与索引
@@ -113,6 +116,21 @@ fun LawSearchNewScreen(
     // 全文阅读：null=不显示，否则为法名（含初始章节）
     data class FullTextTarget(val law: String, val chapter: String?)
     var fullTextTarget by remember { mutableStateOf<FullTextTarget?>(null) }
+
+    // 统一返回：全文阅读 / 法规管理 / 快速定位面板逐层回退，系统返回键与顶栏一致
+    val handleBack: () -> Boolean = {
+        when {
+            fullTextTarget != null -> { fullTextTarget = null; true }
+            showManager -> { showManager = false; true }
+            directoryLaw != null -> { directoryLaw = null; true }
+            else -> false // 顶层，交还全局返回主页
+        }
+    }
+    val currentBack by rememberUpdatedState(handleBack)
+    DisposableEffect(registerNestedBack) {
+        registerNestedBack { currentBack() }
+        onDispose { registerNestedBack(null) }
+    }
 
     val departments = remember(nationalCorpus) {
         nationalCorpus?.let { NationalLawEngine.departments(it) } ?: emptyList()
@@ -166,7 +184,7 @@ fun LawSearchNewScreen(
     }
 
     Scaffold(
-        containerColor = if (embedded) Color(0xFFFFFFFF) else BrandTokens.BrandPaper,
+        containerColor = BrandTokens.BrandPaper,
         topBar = {
             // 嵌入 AI 助手时外层已有 TopAppBar + TabRow，这里不再画自己的标题栏，
             // 否则两层 Scaffold 的 topBar 叠在一起会把搜索框顶出可视区。
@@ -187,7 +205,7 @@ fun LawSearchNewScreen(
                                 Text("法规管理", fontSize = 12.sp)
                             }
                         },
-                        colors = TopAppBarDefaults.topAppBarColors(containerColor = BrandTokens.BrandPaper)
+                        colors = BrandTokens.BrandTopAppBarColors
                     )
                     LawSubTabs(tab, { tab = it }, false)
                 }
@@ -470,7 +488,7 @@ fun LawSearchNewScreen(
 private fun LawSubTabs(selected: Int, onSelect: (Int) -> Unit, embedded: Boolean) {
     PrimaryTabRow(
         selectedTabIndex = selected,
-        containerColor = if (embedded) Color(0xFFFFFFFF) else BrandTokens.BrandPaper
+        containerColor = BrandTokens.BrandPaper
     ) {
         Tab(selected = selected == 0, onClick = { onSelect(0) }, text = { Text("法规检索") })
         Tab(selected = selected == 1, onClick = { onSelect(1) }, text = { Text("引用核验") })
@@ -665,7 +683,7 @@ private fun CitationVerifyTab(corpus: NationalLawCorpus?, dataAsOf: String, cust
                     Text(d.message, fontSize = 11.sp, color = MaterialTheme.colorScheme.outline,
                         modifier = Modifier.padding(top = 3.dp))
                     if (d.verified && d.resolvedLaw in customLawNames) {
-                        Text("自定义法规 · 非官方现行文本", fontSize = 10.sp, color = Color(0xFF9A773E),
+                        Text("自定义法规 · 非官方现行文本", fontSize = BrandTokens.TYPE_BADGE_SP.sp, color = BrandTokens.BrandBronze,
                             modifier = Modifier.padding(top = 3.dp))
                     }
                     if (expanded == key && d.articleText.isNotBlank()) {

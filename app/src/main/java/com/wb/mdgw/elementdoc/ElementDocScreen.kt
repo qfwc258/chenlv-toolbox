@@ -33,7 +33,8 @@ import com.wb.mdgw.BrandTokens
 @Composable
 fun ElementDocScreen(
     onBack: () -> Unit,
-    initialTemplateId: String? = null
+    initialTemplateId: String? = null,
+    registerNestedBack: ((() -> Boolean)?) -> Unit = {}
 ) {
     val context = LocalContext.current
     val snackbar = remember { SnackbarHostState() }
@@ -52,6 +53,21 @@ fun ElementDocScreen(
     var keyword by remember { mutableStateOf("") }
     var showSearch by remember { mutableStateOf(false) }
     var showAbout by remember { mutableStateOf(false) }
+
+    // 统一返回：顶栏按钮与系统返回键共用同一套层级逻辑，返回 true 表示已处理
+    val handleBack: () -> Boolean = {
+        when {
+            selectedTemplate != null && initialTemplateId != null -> { selectedTemplate = null; onBack(); true }
+            selectedTemplate != null -> { selectedTemplate = null; true }
+            selectedDomain != null -> { selectedDomain = null; keyword = ""; true }
+            else -> false // 顶层，交还全局返回主页
+        }
+    }
+    val currentBack by rememberUpdatedState(handleBack)
+    DisposableEffect(registerNestedBack) {
+        registerNestedBack { currentBack() }
+        onDispose { registerNestedBack(null) }
+    }
 
     // 类型筛选只显示当前领域实际存在的文书角色（如无「申请」「陈述」则去掉对应 chip）
     val domainTemplates = remember(selectedDomain) { SpcCorpusStore.templates(context, selectedDomain) }
@@ -86,16 +102,9 @@ fun ElementDocScreen(
                     }
                 },
                 navigationIcon = {
-                    IconButton(onClick = {
-                        when {
-                            selectedTemplate != null && initialTemplateId != null -> {
-                                selectedTemplate = null; onBack()
-                            }
-                            selectedTemplate != null -> selectedTemplate = null
-                            selectedDomain != null -> { selectedDomain = null; keyword = "" }
-                            else -> onBack()
-                        }
-                    }) { Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "返回") }
+                    IconButton(onClick = { if (!handleBack()) onBack() }) {
+                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "返回")
+                    }
                 },
                 actions = {
                     if (selectedDomain != null) {
@@ -105,7 +114,7 @@ fun ElementDocScreen(
                     }
                     IconButton(onClick = { showAbout = true }) { Icon(Icons.Default.Info, contentDescription = "关于") }
                 },
-                colors = TopAppBarDefaults.topAppBarColors(containerColor = BrandTokens.BrandPaper)
+                colors = BrandTokens.BrandTopAppBarColors
             )
         }
     ) { padding ->

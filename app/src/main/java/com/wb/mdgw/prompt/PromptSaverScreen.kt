@@ -30,6 +30,8 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -52,11 +54,24 @@ import com.wb.mdgw.BrandTokens
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun PromptSaverScreen(onBack: () -> Unit) {
+fun PromptSaverScreen(
+    onBack: () -> Unit,
+    registerNestedBack: ((() -> Boolean)?) -> Unit = {}
+) {
     val context = LocalContext.current
     var items by remember { mutableStateOf(PromptStore.load(context)) }
     var editingId by remember { mutableStateOf<String?>(null) }
     var toast by remember { mutableStateOf("") }
+
+    // 编辑页时系统返回先退编辑，系统返回键与页面返回按钮共用
+    val handleBack: () -> Boolean = {
+        if (editingId != null) { editingId = null; true } else false
+    }
+    val currentBack by rememberUpdatedState(handleBack)
+    DisposableEffect(registerNestedBack) {
+        registerNestedBack { currentBack() }
+        onDispose { registerNestedBack(null) }
+    }
 
     LaunchedEffect(toast) {
         if (toast.isNotBlank()) {
@@ -118,7 +133,7 @@ fun PromptSaverScreen(onBack: () -> Unit) {
                         Icon(Icons.Default.Add, contentDescription = "新增", tint = BrandTokens.BrandRed)
                     }
                 },
-                colors = TopAppBarDefaults.topAppBarColors(containerColor = BrandTokens.BrandPaper)
+                colors = BrandTokens.BrandTopAppBarColors
             )
         }
     ) { pad ->

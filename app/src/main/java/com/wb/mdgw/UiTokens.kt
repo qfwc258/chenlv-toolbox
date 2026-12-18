@@ -8,6 +8,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.OpenInNew
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Edit
@@ -158,7 +159,7 @@ fun EditPreviewBar(
     Row(modifier, verticalAlignment = Alignment.CenterVertically) {
         IconButton(onClick = onHome, modifier = Modifier.size(UI_TOUCH_TARGET)) {
             Icon(
-                Icons.Default.Home,
+                Icons.AutoMirrored.Filled.ArrowBack,
                 contentDescription = "返回主页",
                 modifier = Modifier.size(24.dp),
                 tint = MaterialTheme.colorScheme.primary

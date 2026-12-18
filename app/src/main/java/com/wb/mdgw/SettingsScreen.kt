@@ -117,7 +117,7 @@ fun SettingsScreen() {
                                 Modifier
                                     .size(8.dp)
                                     .clip(CircleShape)
-                                    .background(Color(0xFFE53935))
+                                    .background(BrandTokens.BrandRed)
                             )
                             Spacer(Modifier.width(8.dp))
                         }
