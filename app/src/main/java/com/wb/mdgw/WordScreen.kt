@@ -158,6 +158,16 @@ fun WordScreen(
     var sourceName by remember { mutableStateOf("") }
     var fidelityNotes by remember { mutableStateOf<List<String>>(emptyList()) }
     var editing by remember { mutableStateOf<EditTarget?>(null) }
+    // 全文字段识别状态（打开 .docx 自动扫描 + 集中填写，未识别处仍可点击文字就地补改）
+    var fieldOptions by remember { mutableStateOf(FieldScanOptions()) }
+    var ignoredFieldIds by remember { mutableStateOf<Set<String>>(emptySet()) }
+    var fieldsDialogOpen by remember { mutableStateOf(false) }
+    val allDetectedFields = remember(govDoc, fieldOptions) {
+        govDoc?.let { WordFieldScanner.scan(it, fieldOptions) }.orEmpty()
+    }
+    val detectedFields = remember(allDetectedFields, ignoredFieldIds) {
+        allDetectedFields.filter { it.id !in ignoredFieldIds }
+    }
     var searchOpen by remember { mutableStateOf(false) }
     var query by remember { mutableStateOf("") }
     var findReplaceOpen by remember { mutableStateOf(false) }
@@ -407,8 +417,14 @@ fun WordScreen(
                     govDirty = false; govAutoSaved = false
                     DraftStore.clear(context); GovDocDraftStore.clear(context); resultUri = null
                     subView = SubView.PREVIEW
+                    // 打开 Word 文档：自动识别全文待填字段并默认弹出集中填写面板
+                    fieldOptions = FieldScanOptions()
+                    ignoredFieldIds = emptySet()
+                    val foundFields = if (payload.originalDocx != null) WordFieldScanner.scan(payload) else emptyList()
+                    fieldsDialogOpen = foundFields.isNotEmpty()
                     val extra = if (fidelityNotes.isNotEmpty()) "（含特殊内容，已原样保留）" else ""
-                    snackbar.showSnackbar("已打开：$name$extra，已生成对应 Markdown")
+                    val fieldTip = if (foundFields.isNotEmpty()) "，已识别 ${foundFields.size} 处待填字段" else ""
+                    snackbar.showSnackbar("已打开：$name$extra$fieldTip，已生成对应 Markdown")
                 } else {
                     val content = payload as String
                     fileName = name
@@ -985,11 +1001,23 @@ fun WordScreen(
                 onLongEdit = { clearEditorKeepUndo() }
             )
 
-            // 实时字数 / 段落统计（编辑态与预览态共享一行小字）
+            // 预览态常驻「待填字段」入口 + 实时字数 / 段落统计
             Row(
                 Modifier.fillMaxWidth().padding(horizontal = 12.dp),
-                horizontalArrangement = Arrangement.End
+                verticalAlignment = Alignment.CenterVertically
             ) {
+                if (subView == SubView.PREVIEW && detectedFields.isNotEmpty()) {
+                    FilledTonalButton(
+                        onClick = { fieldsDialogOpen = true },
+                        modifier = Modifier.height(32.dp),
+                        contentPadding = PaddingValues(horizontal = 10.dp)
+                    ) {
+                        Icon(Icons.Default.Edit, contentDescription = null, modifier = Modifier.size(15.dp))
+                        Spacer(Modifier.width(4.dp))
+                        Text("待填字段 (${detectedFields.size})", fontSize = 12.sp)
+                    }
+                }
+                Spacer(Modifier.weight(1f))
                 Text(
                     statsText,
                     fontSize = 11.sp,
@@ -1041,6 +1069,7 @@ fun WordScreen(
                             // 关闭文档时立即销毁旧 WebView，释放 HTML/CSS 解析占用的内存
                             safeDestroyWebView(webView); webView = null
                             commitGov(null); resultUri = null; fidelityNotes = emptyList(); lastGenSource = ""
+                            fieldOptions = FieldScanOptions(); ignoredFieldIds = emptySet(); fieldsDialogOpen = false
                         },
                         fidelityNotes = fidelityNotes,
                         onDismissFidelity = { fidelityNotes = emptyList() },
@@ -1238,6 +1267,38 @@ fun WordScreen(
                 showRestoreGov = false
                 pendingGovDraft = null
             }
+        )
+    }
+
+    // ---------- 全文待填字段集中填写面板 ----------
+    if (fieldsDialogOpen && govDoc != null) {
+        WordFieldsDialog(
+            fields = detectedFields,
+            options = fieldOptions,
+            onOptionsChange = { fieldOptions = it },
+            onRescan = {
+                ignoredFieldIds = emptySet()
+                val n = govDoc?.let { WordFieldScanner.scan(it, fieldOptions).size } ?: 0
+                scope.launch { snackbar.showSnackbar("已重新识别 $n 处待填字段") }
+            },
+            onIgnore = { ignoredFieldIds = ignoredFieldIds + it },
+            onRestoreIgnored = { ignoredFieldIds = emptySet() },
+            ignoredCount = allDetectedFields.size - detectedFields.size,
+            onEditParagraph = { t -> fieldsDialogOpen = false; startEdit(t) },
+            onSave = { values ->
+                val d = govDoc
+                if (d != null) {
+                    val next = WordFieldEditor.applyFields(d, values, fieldOptions, ignoredFieldIds)
+                    if (next != d) {
+                        commitGov(next)
+                        govDirty = true; govAutoSaved = false; govEditVersion++
+                        syncMarkdownFromGov()
+                        scope.launch { snackbar.showSnackbar("已保存字段修改") }
+                    }
+                }
+                fieldsDialogOpen = false
+            },
+            onDismiss = { fieldsDialogOpen = false }
         )
     }
 

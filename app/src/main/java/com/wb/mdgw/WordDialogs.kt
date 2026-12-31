@@ -279,7 +279,8 @@ internal fun InPlaceEditDialog(
 ) {
     val groups = remember(target) { groupRuns(runs) }
     val hasFormat = runs.any { it.bold || it.italic || it.underline }
-    var splitMode by remember(target) { mutableStateOf(false) }
+    // 默认按字段拆分：打开 Word 时自动识别并集中填写，未识别字段点开此处也能逐项补改
+    var splitMode by remember(target) { mutableStateOf(true) }
     var fullText by remember(target) { mutableStateOf(runs.joinToString("") { it.text }) }
     var groupTexts by remember(target) { mutableStateOf(groups.map { it.text }) }
     AlertDialog(
@@ -332,6 +333,118 @@ internal fun InPlaceEditDialog(
         },
         confirmButton = {
             Button(onClick = { if (splitMode) onApplyGroups(groupTexts) else onApplySingle(fullText) }, shape = UI_BTN_RADIUS) { Text("保存") }
+        },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("取消") } }
+    )
+}
+
+/**
+ * 全文待填字段集中填写面板。
+ *
+ * 由 [WordFieldScanner] 扫描得到全文档字段，一次填完保存；
+ * 每行提供「编辑本段」跳转 [InPlaceEditDialog]，供漏识别字段在原文上下文里补改。
+ */
+@Composable
+internal fun WordFieldsDialog(
+    fields: List<WordField>,
+    options: FieldScanOptions,
+    onOptionsChange: (FieldScanOptions) -> Unit,
+    onRescan: () -> Unit,
+    onIgnore: (String) -> Unit,
+    onRestoreIgnored: () -> Unit,
+    ignoredCount: Int,
+    onEditParagraph: (EditTarget) -> Unit,
+    onSave: (Map<String, String>) -> Unit,
+    onDismiss: () -> Unit
+) {
+    var values by remember { mutableStateOf(mapOf<String, String>()) }
+    var onlyChanged by remember { mutableStateOf(false) }
+    val ids = fields.map { it.id }
+    LaunchedEffect(ids) {
+        val current = values.toMutableMap()
+        current.keys.retainAll(ids.toSet())
+        fields.forEach { current.putIfAbsent(it.id, it.value) }
+        values = current
+    }
+    val changedCount = fields.count { values[it.id] != null && values[it.id] != it.value }
+    val shown = if (onlyChanged) fields.filter { values[it.id] != null && values[it.id] != it.value } else fields
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text("待填字段 (${fields.size})", fontWeight = FontWeight.Bold, fontSize = 16.sp, modifier = Modifier.weight(1f))
+                TextButton(onClick = onRescan) { Text("重新识别", fontSize = 12.sp) }
+            }
+        },
+        text = {
+            Column(Modifier.fillMaxWidth()) {
+                Row(Modifier.fillMaxWidth().padding(bottom = 4.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    FmtChip("下划线", options.includeUnderline) {
+                        onOptionsChange(options.copy(includeUnderline = !options.includeUnderline))
+                    }
+                    FmtChip("占位符", options.includePlaceholder) {
+                        onOptionsChange(options.copy(includePlaceholder = !options.includePlaceholder))
+                    }
+                    FmtChip("装饰线", options.includeDecoration) {
+                        onOptionsChange(options.copy(includeDecoration = !options.includeDecoration))
+                    }
+                }
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                    Text("只看已修改", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.weight(1f))
+                    Switch(checked = onlyChanged, onCheckedChange = { onlyChanged = it }, modifier = Modifier.height(20.dp))
+                }
+                if (ignoredCount > 0) {
+                    TextButton(onClick = onRestoreIgnored, modifier = Modifier.height(28.dp)) {
+                        Text("恢复已忽略的 $ignoredCount 处字段", fontSize = 11.sp)
+                    }
+                }
+                Text(
+                    "按顺序汇总全文可替换字段；未识别的位置可点预览文字逐处修改。",
+                    fontSize = 11.sp, lineHeight = 15.sp, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(bottom = UI_SPACE_CARD)
+                )
+                Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState())) {
+                    if (shown.isEmpty()) {
+                        Text(
+                            if (fields.isEmpty()) "未识别到待填字段，可直接点击文档中的文字修改。"
+                            else "暂无已修改的字段",
+                            fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.padding(vertical = UI_SPACE_CARD)
+                        )
+                    }
+                    shown.forEach { f ->
+                        Column(Modifier.fillMaxWidth().padding(bottom = UI_SPACE_CARD)) {
+                            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                                Text(f.label, fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+                                Spacer(Modifier.width(4.dp))
+                                StyleTag(if (f.kind == WordFieldKind.UNDERLINE) "下划线" else "占位符")
+                                TextButton(onClick = { onEditParagraph(f.target) }, modifier = Modifier.height(28.dp)) {
+                                    Text("编辑本段", fontSize = 11.sp)
+                                }
+                                TextButton(onClick = { onIgnore(f.id) }, modifier = Modifier.height(28.dp)) {
+                                    Text("忽略", fontSize = 11.sp)
+                                }
+                            }
+                            OutlinedTextField(
+                                value = values[f.id] ?: f.value,
+                                onValueChange = { v -> values = values + (f.id to v) },
+                                modifier = Modifier.fillMaxWidth(),
+                                singleLine = true,
+                                shape = UI_RADIUS_MD,
+                                textStyle = TextStyle(fontSize = 14.sp)
+                            )
+                        }
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            Button(onClick = { onSave(values) }, shape = UI_BTN_RADIUS) {
+                Text(if (changedCount > 0) "全部保存 ($changedCount)" else "完成")
+            }
         },
         dismissButton = { TextButton(onClick = onDismiss) { Text("取消") } }
     )
