@@ -119,7 +119,10 @@ object DocxHtml {
         append("function put(el,arr){if(!arr)return;var s=el.querySelectorAll('span[data-run]');")
         append("var g={};for(var i=0;i<s.length;i++){var k=s[i].getAttribute('data-run');")
         append("(g[k]=g[k]||[]).push(s[i]);}for(var k in g){var parts=(arr[+k]||'').split('\\t');")
-        append("var a=g[k];for(var j=0;j<a.length;j++)a[j].textContent=parts[j]!==undefined?parts[j]:'';}}")
+        append("var a=g[k];for(var j=0;j<a.length;j++){var v=parts[j]!==undefined?parts[j]:'';")
+        // 与首次渲染一致：下划线 span 中的半角空格转不可断行空格，防止编辑后填空线消失
+        append("if((a[j].style.textDecoration||'').indexOf('underline')>=0)v=v.replace(/ /g,'\\u00A0');")
+        append("a[j].textContent=v;}}}")
         append("var ps=document.querySelectorAll('p[data-block]');")
         append("for(var i=0;i<ps.length;i++){var e=ps[i];if(e.closest('td'))continue;put(e,P[e.getAttribute('data-block')]);}")
         append("var tds=document.querySelectorAll('td[data-block]');")
@@ -213,29 +216,33 @@ object DocxHtml {
         append("<meta name='viewport' content='width=device-width,initial-scale=1.0,maximum-scale=4.0,user-scalable=yes'>")
         append("<style>")
         append("*{box-sizing:border-box;margin:0;padding:0;}")
-        append("body{background:#E8E8E8;font-family:'Source Han Serif SC','Noto Serif CJK SC','宋体',SimSun,serif;")
-        append("-webkit-text-size-adjust:100%;}")
+        append("body{background:#E8E8E8;font-family:'Noto Serif CJK SC','Source Han Serif SC','Songti SC','宋体',SimSun,serif;")
+        // 禁止 WebKit 跳过空白/字形上的下划线，并贴近 Word/WPS 的下划线位置
+        append("-webkit-text-size-adjust:100%;text-decoration-skip:none;-webkit-text-decoration-skip:none;")
+        append("text-underline-offset:0.12em;}")
         if (fitMode == PreviewFitMode.FIT_WIDTH) {
             append(".page{background:white;width:100%;max-width:${pageW}px;min-height:100vh;margin:0 auto;")
             // 先给老 WebView 一个可识别的物理边距兜底，再以 min(vw,px) 覆盖为等比缩放边距
             append("padding:${tPad}px ${rPad}px ${bPad}px ${lPad}px;")
-            append("padding:${fitPadding};font-family:'宋体',SimSun,'Source Han Serif SC',serif;")
+            append("padding:${fitPadding};font-family:'Noto Serif CJK SC','Source Han Serif SC','Songti SC','宋体',SimSun,serif;")
             append("line-height:1.6;font-size:12pt;color:#000;text-align:justify;text-justify:inter-ideograph;")
             append("overflow-wrap:break-word;word-break:break-word;}")
         } else {
             append(".page{background:white;width:${pageW}px;min-height:${pageH}px;margin:0 auto 16px auto;")
             append("padding:${tPad}px ${rPad}px ${bPad}px ${lPad}px;")
-            append("box-shadow:0 4px 20px rgba(0,0,0,0.18);font-family:'宋体',SimSun,'Source Han Serif SC',serif;")
+            append("box-shadow:0 4px 20px rgba(0,0,0,0.18);font-family:'Noto Serif CJK SC','Source Han Serif SC','Songti SC','宋体',SimSun,serif;")
             append("line-height:1.6;font-size:12pt;color:#000;text-align:justify;text-justify:inter-ideograph;}")
             append(".page-number{position:absolute;bottom:${bPad / 2}px;left:0;right:0;text-align:center;font-size:10pt;color:#666;}")
             append(".content-source{position:absolute;left:-9999px;top:-9999px;width:${pageW}px;visibility:hidden;}")
         }
-        append(".doc-para{margin:0;padding:0;white-space:pre-line;overflow-wrap:break-word;}")
+        // pre-wrap 保留连续半角空格：Word/WPS 的填空下划线通常由「w:u + 多个空格」构成，
+        // 旧版 pre-line 会把连续空格折叠成 1 个，导致下划线几乎不可见。
+        append(".doc-para{margin:0;padding:0;white-space:pre-wrap;overflow-wrap:break-word;}")
         append(".doc-para-flex{display:flex;flex-wrap:nowrap;align-items:flex-end;width:100%;white-space:normal;}")
         append(".doc-para-flex>span{flex:0 0 auto;white-space:pre-wrap;}")
         append(".doc-leader{display:inline-block;height:1.1em;border-bottom:1pt solid #000;margin:0 2px;}")
         append(".doc-table{width:100%;border-collapse:collapse;margin:6pt 0;table-layout:fixed;}")
-        append(".doc-table td{padding:4pt 6pt;vertical-align:middle;text-align:center;white-space:pre-line;overflow-wrap:break-word;}")
+        append(".doc-table td{padding:4pt 6pt;vertical-align:middle;text-align:center;white-space:pre-wrap;overflow-wrap:break-word;}")
         append("</style></head><body>")
 
         if (fitMode == PreviewFitMode.PRINT) {
@@ -367,7 +374,9 @@ object DocxHtml {
     /** 计算单个 run 的内联 style 属性（含前导空格），供整段渲染与制表位分段渲染复用 */
     private fun runStyleAttr(r: TextRun): String {
         val styles = mutableListOf<String>()
-        if (r.font.isNotBlank()) styles += "font-family:'${r.font.escapeHtml()}',serif"
+        // 外层 style 用单引号，字体名必须用双引号，否则 '宋体' 会提前截断 style 属性，
+        // 导致同一 span 的 font-size / text-decoration:underline 等后续样式全部失效。
+        if (r.font.isNotBlank()) styles += "font-family:\"${r.font.escapeHtml()}\",\"Noto Serif CJK SC\",\"SimSun\",serif"
         if (r.sizePt > 0) styles += "font-size:${"%.2f".format(r.sizePt)}pt"
         if (r.bold) styles += "font-weight:bold"
         if (r.italic) styles += "font-style:italic"
@@ -375,6 +384,8 @@ object DocxHtml {
         if (r.underline) {
             val ds = underlineStyleKeyword(r.underlineStyle)
             deco += if (ds != null) "underline $ds" else "underline"
+            // Word/WPS 下划线不会因空白折叠或字形墨迹而断开
+            styles += "text-decoration-skip:none;-webkit-text-decoration-skip:none"
         }
         if (r.strike) deco += "line-through"
         if (deco.isNotEmpty()) styles += "text-decoration:${deco.joinToString(" ")}"
@@ -393,8 +404,18 @@ object DocxHtml {
         return if (styles.isNotEmpty()) " style='${styles.joinToString(";")}'" else ""
     }
 
+    /**
+     * 把 run 文本转为 HTML 片段。
+     * 下划线 run 中的半角空格换成 `&nbsp;`：Word/WPS 的填空线常是「带下划线的连续空格」，
+     * 普通空格在行尾或空白折叠规则下可能不绘制下划线，不可断行空格可稳定还原整条横线。
+     */
+    private fun runTextToHtml(r: TextRun, text: String = r.text): String {
+        val escaped = text.escapeHtml()
+        return if (r.underline) escaped.replace(" ", "&nbsp;") else escaped
+    }
+
     private fun runToHtml(r: TextRun, runIndex: Int = -1): String =
-        "<span${if (runIndex >= 0) " data-run='$runIndex'" else ""}${runStyleAttr(r)}>${r.text.escapeHtml()}</span>"
+        "<span${if (runIndex >= 0) " data-run='$runIndex'" else ""}${runStyleAttr(r)}>${runTextToHtml(r)}</span>"
 
     private fun underlineStyleKeyword(v: String?): String? = when (v) {
         "double", "wavyDouble" -> "double"
@@ -449,7 +470,7 @@ object DocxHtml {
                     usedPt = target
                 }
                 if (seg.isNotEmpty()) {
-                    append("<span data-run='$ri'$styleAttr>${seg.escapeHtml()}</span>")
+                    append("<span data-run='$ri'$styleAttr>${runTextToHtml(r, seg)}</span>")
                     usedPt += estimateTextWidthPt(seg, if (r.sizePt > 0) r.sizePt else baseFontPt)
                 }
             }

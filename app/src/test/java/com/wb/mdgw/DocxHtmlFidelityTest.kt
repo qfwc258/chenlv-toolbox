@@ -119,6 +119,46 @@ class DocxHtmlFidelityTest {
     }
 
     @Test
+    fun underlineSpacesSurviveHtmlWhitespaceCollapsing() {
+        // WPS/Word 填空线典型写法：<w:u w:val="single"/> + 连续半角空格
+        val body =
+            """<w:p><w:r><w:t>代理人姓名：</w:t></w:r>""" +
+                """<w:r><w:rPr><w:u w:val="single"/><w:sz w:val="32"/></w:rPr><w:t xml:space="preserve">               </w:t></w:r>""" +
+                """<w:r><w:t>与受援人关系：</w:t></w:r></w:p>""" +
+                """<w:tbl><w:tblGrid><w:gridCol w:w="8000"/></w:tblGrid><w:tr><w:tc><w:tcPr><w:tcW w:w="8000" w:type="dxa"/></w:tcPr>""" +
+                """<w:p><w:r><w:rPr><w:u w:val="single"/></w:rPr><w:t xml:space="preserve">        </w:t></w:r></w:p></w:tc></w:tr></w:tbl>"""
+        val bytes = docx(body)
+        val doc = DocxReader.read(bytes)
+        val para = doc.blocks.filterIsInstance<Block.Para>().first()
+        assertTrue("下划线空格 run 应完整保留下划线与连续空格",
+            para.runs[1].underline && para.runs[1].text == "               ")
+
+        val html = DocxHtml.govDocToHtml(doc, bytes, PreviewFitMode.FIT_WIDTH)
+        assertContains(html, "white-space:pre-wrap")
+        assertFalse("不应使用会折叠连续空格的 pre-line", html.contains("white-space:pre-line"))
+        assertContains(html, "text-decoration:underline")
+        assertContains(html, "text-decoration-skip:none")
+        assertContains(html, "&nbsp;".repeat(15))
+        assertContains(html, "&nbsp;".repeat(8))
+    }
+
+    @Test
+    fun fontFamilyQuotesMustNotBreakInlineStyle() {
+        // 回归：WPS 每个 run 都带 w:rFonts，若 style='...' 内再嵌单引号会截断整段样式，
+        // 导致 font-size / text-decoration:underline / color 全部失效（下划线整体消失）。
+        val body = """<w:p><w:r><w:rPr><w:rFonts w:eastAsia="宋体"/><w:sz w:val="32"/>""" +
+            """<w:color w:val="FF0000"/><w:u w:val="single"/></w:rPr>""" +
+            """<w:t xml:space="preserve">        </w:t></w:r></w:p>"""
+        val bytes = docx(body)
+        val html = DocxHtml.govDocToHtml(DocxReader.read(bytes), bytes, PreviewFitMode.FIT_WIDTH)
+        val span = Regex("""<span style='[^']*text-decoration:underline[^']*'>""").find(html)
+        assertNotNull("下划线样式必须落在完整的 style 属性内", span)
+        assertContains(span!!.value, """font-family:"宋体","Noto Serif CJK SC","SimSun",serif""")
+        assertContains(span.value, "font-size:16.00pt")
+        assertContains(span.value, "color:#FF0000")
+    }
+
+    @Test
     fun applyEditsScriptTargetsRunsAndEscapesText() {
         val w = DocxWriter(page = PageSetup(), defaultFont = "仿宋", defaultSizePt = 16.0)
         w.addParagraph(listOf(TextRun("原文", "仿宋", 16.0)), ParaProps())

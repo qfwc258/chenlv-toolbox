@@ -943,7 +943,9 @@ fun WordScreen(
     // 主布局：参照「公众号」Tab 的 Scaffold 骨架
     // ============================================================
     // 全屏沉浸预览：顶/底工具栏与切换条全部让位，文档占满整屏
-    val immersive = previewFullscreen && subView == SubView.PREVIEW
+    // Word 来源下编辑页同样按打印效果显示，故两种 tab 均可沉浸
+    val immersive = previewFullscreen &&
+        (subView == SubView.PREVIEW || govDoc?.originalDocx != null)
     BackHandler(enabled = immersive) { previewFullscreen = false }
     Scaffold(
         topBar = {
@@ -1002,7 +1004,11 @@ fun WordScreen(
             }
 
             Box(Modifier.fillMaxSize().weight(1f)) {
-                when (subView) {
+                // Word 来源：编辑与预览统一显示实际打印版面（点段落 / 表格就地改字，
+                // 编辑结果按原样式回显），不再切到割裂的只读纯文本源。
+                // 用固定 PREVIEW 渲染槽，切「编辑 / 预览」不会销毁重建 WebView。
+                val renderView = if (govDoc?.originalDocx != null) SubView.PREVIEW else subView
+                when (renderView) {
                     SubView.EDIT -> MdEditorPane(
                         tfv = tfv,
                         fontSize = fontSize,
@@ -1684,7 +1690,10 @@ private fun GovDocPaper(
     var wvRef by remember { mutableStateOf<WebView?>(null) }
     var latestDoc by remember { mutableStateOf(doc) }
     latestDoc = doc
-    val htmlResult = remember(doc, fitMode) {
+    // Word 来源以 originalDocx 为骨架 key：编辑文字后 HTML 不变，只走下方 DOM 局部更新，
+    // 避免整页重载造成滚动归零、闪烁与字号跳变；Markdown 来源随 doc 正常重算。
+    val htmlKey = remember(doc) { doc.originalDocx ?: doc }
+    val htmlResult = remember(htmlKey, fitMode) {
         runCatching { DocxHtml.govDocToHtml(doc, doc.originalDocx, fitMode) }
     }
     if (loadFailed || htmlResult.isFailure) {
