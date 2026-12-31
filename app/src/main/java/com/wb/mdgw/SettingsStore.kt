@@ -35,6 +35,8 @@ object SettingsStore {
     private const val K_WORD_FONT_SIZE = "word_font_size"
     private const val K_WORD_TOP_EXPANDED = "word_top_expanded"
     private const val K_WORD_BOTTOM_EXPANDED = "word_bottom_expanded"
+    private const val K_WORD_PREVIEW_FIT = "word_preview_fit"
+    private const val K_WORD_PREVIEW_FULLSCREEN = "word_preview_fullscreen"
     /** 合并后的「类型」单选 code（旧的两个 key 保留，供一次性迁移读取） */
     private const val K_DOCGEN_SELECTED_TYPE = "docgen_selected_type"
     /** 律师个人执业档案：要素式文书一键带入代理信息 */
@@ -215,6 +217,22 @@ object SettingsStore {
 
     fun saveWordBottomExpanded(ctx: Context, v: Boolean) {
         prefs(ctx).edit().putBoolean(K_WORD_BOTTOM_EXPANDED, v).apply()
+    }
+
+    /** 预览适配模式：0=适应屏宽（默认，字号清晰），1=原版打印（A4 等比还原） */
+    fun wordPreviewFitMode(ctx: Context): Int =
+        prefs(ctx).getInt(K_WORD_PREVIEW_FIT, 0)
+
+    fun saveWordPreviewFitMode(ctx: Context, v: Int) {
+        prefs(ctx).edit().putInt(K_WORD_PREVIEW_FIT, if (v == 1) 1 else 0).apply()
+    }
+
+    /** 全屏沉浸预览：隐藏切换条与工具栏，把整个屏幕让给文档 */
+    fun wordPreviewFullscreen(ctx: Context): Boolean =
+        prefs(ctx).getBoolean(K_WORD_PREVIEW_FULLSCREEN, false)
+
+    fun saveWordPreviewFullscreen(ctx: Context, v: Boolean) {
+        prefs(ctx).edit().putBoolean(K_WORD_PREVIEW_FULLSCREEN, v).apply()
     }
 
     // ---------- 律师个人执业档案 ----------

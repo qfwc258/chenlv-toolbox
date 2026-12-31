@@ -10,6 +10,7 @@ import android.webkit.JavascriptInterface
 import android.webkit.WebView
 import android.webkit.WebViewClient
 
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
@@ -87,12 +88,6 @@ private enum class SubView { EDIT, PREVIEW }
 /** 旧版二进制 .doc（Word 97-2003），本应用只支持 .docx / 文本 */
 private class LegacyWordException(val uri: Uri, val name: String) : Exception("legacy .doc")
 
-/** 把一个公文块的所有 run 文本拼成纯文本，用于字数统计 */
-private fun blockPlainText(b: Block): String = when (b) {
-    is Block.Para -> b.runs.joinToString("") { it.text }
-    is Block.Table -> b.rows.joinToString("") { row -> row.joinToString("") { cell -> cell.joinToString("") { it.text } } }
-}
-
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun WordScreen(
@@ -119,10 +114,23 @@ fun WordScreen(
     // 沉浸式布局：顶栏/底栏折叠状态与字号持久化，下次进入沿用上次的布局。
     var topExpanded by remember { mutableStateOf(SettingsStore.wordTopExpanded(context)) }
     var bottomExpanded by remember { mutableStateOf(SettingsStore.wordBottomExpanded(context)) }
+    // 预览适配：适应屏宽（默认，字号清晰）/ 原版打印（A4 等比还原），以及全屏沉浸预览
+    var previewFitMode by remember {
+        mutableStateOf(if (SettingsStore.wordPreviewFitMode(context) == 1) PreviewFitMode.PRINT else PreviewFitMode.FIT_WIDTH)
+    }
+    var previewFullscreen by remember { mutableStateOf(SettingsStore.wordPreviewFullscreen(context)) }
     // 布局与字号变化即时落盘（IO 线程，不阻塞编辑）
     LaunchedEffect(fontSize) { withContext(Dispatchers.IO) { SettingsStore.saveWordFontSize(context, fontSize) } }
     LaunchedEffect(topExpanded) { withContext(Dispatchers.IO) { SettingsStore.saveWordTopExpanded(context, topExpanded) } }
     LaunchedEffect(bottomExpanded) { withContext(Dispatchers.IO) { SettingsStore.saveWordBottomExpanded(context, bottomExpanded) } }
+    LaunchedEffect(previewFitMode) {
+        withContext(Dispatchers.IO) {
+            SettingsStore.saveWordPreviewFitMode(context, if (previewFitMode == PreviewFitMode.PRINT) 1 else 0)
+        }
+    }
+    LaunchedEffect(previewFullscreen) {
+        withContext(Dispatchers.IO) { SettingsStore.saveWordPreviewFullscreen(context, previewFullscreen) }
+    }
     // 上次用于生成公文的源 Markdown；切到「预览」时若与当前不一致则自动重新生成
     var lastGenSource by remember { mutableStateOf("") }
 
@@ -176,20 +184,6 @@ fun WordScreen(
 
     // 空白编辑态：无正文、未打开文件、无公文模型时，用于在编辑区展示「最近打开」
     val isBlankEditor = tfv.text.isBlank() && originalUri == null && govDoc == null
-
-    // 实时字数 / 段落统计：编辑态按 Markdown 源，预览态按公文文本（随内容变化自动重算）
-    val statsText = run {
-        val source = if (subView == SubView.EDIT) tfv.text else govDoc?.let { d ->
-            buildString {
-                d.blocks.forEach { b -> append(blockPlainText(b)); append('\n') }
-            }
-        }.orEmpty()
-        val chars = source.count { !it.isWhitespace() }
-        val paragraphs = if (subView == SubView.EDIT)
-            source.split('\n').count { it.isNotBlank() }
-        else govDoc?.blocks?.size ?: 0
-        "$chars 字 · $paragraphs 段"
-    }
 
     // 公文撤销 / 重做（持久化版）
     //   - 当前态（govDoc）由 [GovDocDraftStore] 草稿承载；栈仅承载历史快照。
@@ -948,10 +942,13 @@ fun WordScreen(
     // ============================================================
     // 主布局：参照「公众号」Tab 的 Scaffold 骨架
     // ============================================================
+    // 全屏沉浸预览：顶/底工具栏与切换条全部让位，文档占满整屏
+    val immersive = previewFullscreen && subView == SubView.PREVIEW
+    BackHandler(enabled = immersive) { previewFullscreen = false }
     Scaffold(
         topBar = {
             AnimatedVisibility(
-                visible = topExpanded,
+                visible = !immersive && topExpanded,
                 enter = expandVertically(),
                 exit = shrinkVertically()
             ) {
@@ -967,7 +964,7 @@ fun WordScreen(
         },
         bottomBar = {
             AnimatedVisibility(
-                visible = bottomExpanded,
+                visible = !immersive && bottomExpanded,
                 enter = expandVertically(),
                 exit = shrinkVertically()
             ) {
@@ -985,47 +982,26 @@ fun WordScreen(
             }
         }
     ) { pad ->
-        Column(Modifier.fillMaxSize().padding(pad)) {
+        Box(Modifier.fillMaxSize().padding(if (immersive) PaddingValues(0.dp) else pad)) {
+        Column(Modifier.fillMaxSize()) {
             // 常驻切换条：折叠顶栏开关 + 编辑/预览 + 折叠底栏开关（唯一常驻控件）
-            EditPreviewBar(
-                selectedIndex = subView.ordinal,
-                onSelect = { i ->
-                    if (i == SubView.PREVIEW.ordinal) switchToPreview() else subView = SubView.EDIT
-                },
-                topExpanded = topExpanded,
-                onToggleTop = { topExpanded = !topExpanded },
-                bottomExpanded = bottomExpanded,
-                onToggleBottom = { bottomExpanded = !bottomExpanded },
-                onHome = onBack,
-                modifier = Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 4.dp),
-                onLongEdit = { clearEditorKeepUndo() }
-            )
-
-            // 预览态常驻「待填字段」入口 + 实时字数 / 段落统计
-            Row(
-                Modifier.fillMaxWidth().padding(horizontal = 12.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                if (subView == SubView.PREVIEW && detectedFields.isNotEmpty()) {
-                    FilledTonalButton(
-                        onClick = { fieldsDialogOpen = true },
-                        modifier = Modifier.height(32.dp),
-                        contentPadding = PaddingValues(horizontal = 10.dp)
-                    ) {
-                        Icon(Icons.Default.Edit, contentDescription = null, modifier = Modifier.size(15.dp))
-                        Spacer(Modifier.width(4.dp))
-                        Text("待填字段 (${detectedFields.size})", fontSize = 12.sp)
-                    }
-                }
-                Spacer(Modifier.weight(1f))
-                Text(
-                    statsText,
-                    fontSize = 11.sp,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
+            if (!immersive) {
+                EditPreviewBar(
+                    selectedIndex = subView.ordinal,
+                    onSelect = { i ->
+                        if (i == SubView.PREVIEW.ordinal) switchToPreview() else subView = SubView.EDIT
+                    },
+                    topExpanded = topExpanded,
+                    onToggleTop = { topExpanded = !topExpanded },
+                    bottomExpanded = bottomExpanded,
+                    onToggleBottom = { bottomExpanded = !bottomExpanded },
+                    onHome = onBack,
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 2.dp),
+                    onLongEdit = { clearEditorKeepUndo() }
                 )
             }
 
-            Box(Modifier.fillMaxSize().weight(1f).padding(horizontal = 8.dp)) {
+            Box(Modifier.fillMaxSize().weight(1f)) {
                 when (subView) {
                     SubView.EDIT -> MdEditorPane(
                         tfv = tfv,
@@ -1074,7 +1050,16 @@ fun WordScreen(
                         fidelityNotes = fidelityNotes,
                         onDismissFidelity = { fidelityNotes = emptyList() },
                         onStartEdit = { startEdit(it) },
-                        onWebViewReady = { webView = it }
+                        onWebViewReady = { webView = it },
+                        fitMode = previewFitMode,
+                        onToggleFitMode = {
+                            previewFitMode = if (previewFitMode == PreviewFitMode.FIT_WIDTH)
+                                PreviewFitMode.PRINT else PreviewFitMode.FIT_WIDTH
+                        },
+                        immersive = immersive,
+                        onToggleImmersive = { previewFullscreen = !previewFullscreen },
+                        detectedFieldsCount = detectedFields.size,
+                        onOpenFields = { fieldsDialogOpen = true }
                     )
                 }
 
@@ -1116,6 +1101,45 @@ fun WordScreen(
                     }
                 }
             }
+        }
+        // 全屏沉浸态：右上角悬浮小按钮，随时恢复工具栏 / 打开待填字段
+        if (immersive) {
+            Row(
+                Modifier.align(Alignment.TopEnd).padding(8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                if (detectedFields.isNotEmpty()) {
+                    Surface(
+                        onClick = { fieldsDialogOpen = true },
+                        shape = CircleShape,
+                        color = MaterialTheme.colorScheme.surface.copy(alpha = 0.88f),
+                        shadowElevation = 3.dp
+                    ) {
+                        Row(
+                            Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Icon(Icons.Default.Edit, null, modifier = Modifier.size(16.dp), tint = MaterialTheme.colorScheme.primary)
+                            Spacer(Modifier.width(4.dp))
+                            Text("待填 ${detectedFields.size}", fontSize = 11.sp, color = MaterialTheme.colorScheme.primary)
+                        }
+                    }
+                }
+                Surface(
+                    onClick = { previewFullscreen = false },
+                    shape = CircleShape,
+                    color = MaterialTheme.colorScheme.surface.copy(alpha = 0.88f),
+                    shadowElevation = 3.dp,
+                    modifier = Modifier.size(36.dp)
+                ) {
+                    Box(contentAlignment = Alignment.Center) {
+                        Icon(Icons.Default.FullscreenExit, "退出全屏预览", modifier = Modifier.size(18.dp),
+                            tint = MaterialTheme.colorScheme.onSurface)
+                    }
+                }
+            }
+        }
         }
     }
 
@@ -1480,7 +1504,13 @@ private fun PaperPreview(
     fidelityNotes: List<String>,
     onDismissFidelity: () -> Unit,
     onStartEdit: (EditTarget) -> Unit,
-    onWebViewReady: (WebView) -> Unit
+    onWebViewReady: (WebView) -> Unit,
+    fitMode: PreviewFitMode,
+    onToggleFitMode: () -> Unit,
+    immersive: Boolean,
+    onToggleImmersive: () -> Unit,
+    detectedFieldsCount: Int,
+    onOpenFields: () -> Unit
 ) {
     if (doc == null) {
         Column(
@@ -1506,51 +1536,89 @@ private fun PaperPreview(
     }
 
     Column(Modifier.fillMaxSize()) {
-        // 信息行
-        Surface(color = MaterialTheme.colorScheme.surface, tonalElevation = 1.dp, shadowElevation = 1.dp, modifier = Modifier.fillMaxWidth()) {
-            Column(Modifier.fillMaxWidth()) {
-                Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Surface(color = MaterialTheme.colorScheme.primaryContainer, shape = CircleShape, modifier = Modifier.size(32.dp)) {
-                        Box(contentAlignment = Alignment.Center) { Icon(Icons.Default.Article, null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(17.dp)) }
+        // 精简信息行（仅一行，最大化纸面）：
+        // 标题 + 适应屏宽/原版A4切换 + 待填字段 + 全屏 + 检索 + 关闭
+        if (!immersive) {
+            Surface(color = MaterialTheme.colorScheme.surface, tonalElevation = 1.dp, shadowElevation = 1.dp, modifier = Modifier.fillMaxWidth()) {
+                Column(Modifier.fillMaxWidth()) {
+                    Row(Modifier.fillMaxWidth().height(40.dp).padding(horizontal = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Text(doc.title.ifBlank { "公文" }, fontWeight = FontWeight.SemiBold, fontSize = 13.sp,
+                            maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+                        if (detectedFieldsCount > 0) {
+                            FilledTonalButton(
+                                onClick = onOpenFields,
+                                modifier = Modifier.height(28.dp),
+                                contentPadding = PaddingValues(horizontal = 8.dp)
+                            ) {
+                                Icon(Icons.Default.Edit, contentDescription = null, modifier = Modifier.size(13.dp))
+                                Spacer(Modifier.width(3.dp))
+                                Text("待填 $detectedFieldsCount", fontSize = 11.sp)
+                            }
+                            Spacer(Modifier.width(2.dp))
+                        }
+                        Surface(
+                            onClick = onToggleFitMode,
+                            color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.6f),
+                            shape = UI_RADIUS_SM,
+                            modifier = Modifier.height(28.dp)
+                        ) {
+                            Row(
+                                Modifier.padding(horizontal = 8.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Icon(
+                                    if (fitMode == PreviewFitMode.FIT_WIDTH) Icons.Default.Article else Icons.Default.Print,
+                                    contentDescription = "切换预览模式",
+                                    modifier = Modifier.size(14.dp),
+                                    tint = MaterialTheme.colorScheme.primary
+                                )
+                                Spacer(Modifier.width(3.dp))
+                                Text(
+                                    if (fitMode == PreviewFitMode.FIT_WIDTH) "适应屏宽" else "原版A4",
+                                    fontSize = 11.sp,
+                                    color = MaterialTheme.colorScheme.primary,
+                                    maxLines = 1,
+                                    softWrap = false
+                                )
+                            }
+                        }
+                        IconButton(onClick = onToggleImmersive, modifier = Modifier.size(36.dp)) {
+                            Icon(Icons.Default.Fullscreen, "全屏预览", tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(18.dp))
+                        }
+                        IconButton(onClick = onToggleSearch, modifier = Modifier.size(36.dp)) {
+                            Icon(Icons.Default.Search, "检索正文", tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(18.dp))
+                        }
+                        IconButton(onClick = onCloseDoc, modifier = Modifier.size(36.dp)) {
+                            Icon(Icons.Default.Close, "关闭文档", modifier = Modifier.size(18.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
                     }
-                    Spacer(Modifier.width(8.dp))
-                    Column(Modifier.weight(1f)) {
-                        Text(doc.title.ifBlank { "公文" }, fontWeight = FontWeight.SemiBold, fontSize = 14.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                        Text("${doc.blocks.size} 个段落 · 点文字可直接修改", fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    }
-                    IconButton(onClick = onToggleSearch) {
-                        Icon(Icons.Default.Search, "检索正文", tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(18.dp))
-                    }
-                    IconButton(onClick = onCloseDoc, modifier = Modifier.size(UI_TOUCH_TARGET)) {
-                        Icon(Icons.Default.Close, "关闭文档", modifier = Modifier.size(18.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
-                    }
-                }
-                if (searchOpen) {
-                    Row(Modifier.fillMaxWidth().padding(horizontal = 6.dp, vertical = 4.dp).padding(bottom = 6.dp), verticalAlignment = Alignment.CenterVertically) {
-                        IconButton(onClick = onToggleSearch) { Icon(Icons.Default.ArrowBack, "退出检索", tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(20.dp)) }
-                        OutlinedTextField(value = query, onValueChange = onQueryChange, placeholder = { Text("搜索正文 / 表格…", fontSize = 14.sp) }, singleLine = true, modifier = Modifier.weight(1f), textStyle = TextStyle(fontSize = 14.sp),
-                            trailingIcon = if (query.isNotEmpty()) { { IconButton(onClick = { onQueryChange("") }) { Icon(Icons.Default.Close, "清空检索词", tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(18.dp)) } } } else null)
+                    if (searchOpen) {
+                        Row(Modifier.fillMaxWidth().padding(horizontal = 6.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                            IconButton(onClick = onToggleSearch, modifier = Modifier.size(36.dp)) { Icon(Icons.Default.ArrowBack, "退出检索", tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(20.dp)) }
+                            OutlinedTextField(value = query, onValueChange = onQueryChange, placeholder = { Text("搜索正文 / 表格…", fontSize = 14.sp) }, singleLine = true, modifier = Modifier.weight(1f), textStyle = TextStyle(fontSize = 14.sp),
+                                trailingIcon = if (query.isNotEmpty()) { { IconButton(onClick = { onQueryChange("") }) { Icon(Icons.Default.Close, "清空检索词", tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(18.dp)) } } } else null)
+                        }
                     }
                 }
             }
         }
 
         // 保真度提示
-        if (fidelityNotes.isNotEmpty()) {
+        if (fidelityNotes.isNotEmpty() && !immersive) {
             Surface(color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.7f), modifier = Modifier.fillMaxWidth()) {
-                Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Icon(Icons.Default.Info, null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(18.dp))
-                    Spacer(Modifier.width(8.dp))
-                    Text("本文含 ${fidelityNotes.joinToString("、")}，已按原样保留、暂不可直接编辑", fontSize = 12.sp, lineHeight = 17.sp, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.weight(1f))
-                    IconButton(onClick = onDismissFidelity, modifier = Modifier.size(UI_TOUCH_TARGET)) {
+                Row(Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Icon(Icons.Default.Info, null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(16.dp))
+                    Spacer(Modifier.width(6.dp))
+                    Text("本文含 ${fidelityNotes.joinToString("、")}，已按原样保留、暂不可直接编辑", fontSize = 11.sp, lineHeight = 15.sp, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.weight(1f))
+                    IconButton(onClick = onDismissFidelity, modifier = Modifier.size(32.dp)) {
                         Icon(Icons.Default.Close, "关闭提示", tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(16.dp))
                     }
                 }
             }
         }
 
-        // 纸面 / 检索结果
-        Box(Modifier.weight(1f).fillMaxWidth().padding(12.dp), contentAlignment = Alignment.TopCenter) {
+        // 纸面 / 检索结果（去掉四周留白，把宽度与高度全部让给文档）
+        Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.TopCenter) {
             val searching = searchOpen && query.isNotBlank()
             val hits = GovDocSearch.search(doc, query)
             if (searching) {
@@ -1581,63 +1649,60 @@ private fun PaperPreview(
                     }
                 }
             } else {
-                // A4 纸面模拟：灰底白页 + 阴影，页面按文档页宽等比缩放适配屏宽并水平居中
-                GovDocPaper(doc = doc, onStartEdit = onStartEdit, onWebViewReady = onWebViewReady)
+                // 纸面预览：适应屏宽 / 原版打印两种模式
+                GovDocPaper(
+                    doc = doc,
+                    fitMode = fitMode,
+                    onStartEdit = onStartEdit,
+                    onWebViewReady = onWebViewReady
+                )
             }
         }
     }
 }
 
 /**
- * A4 纸面模拟：用 WebView 渲染 HTML，实现与 WPS / Word 打印效果一致的预览。
- * 纸页按文档真实物理尺寸渲染，加载后 JS 把整页等比缩放到屏宽——字号与纸页
- * 同比例缩放，显示即真实打印比例（WYSIWYG）。字号 / 行距等格式（字体、字号、
- * 颜色、粗斜体、下划线、删除线、高亮、上下标、表格列宽/边框）由 CSS 原生表达。
+ * 纸面预览：用 WebView 渲染 [DocxHtml.govDocToHtml] 生成的高保真 HTML。
  *
- * 编辑不依赖 contenteditable：段落 / 表格单元格带 data-block 钩子，点击经 JS 桥
- * （editBridge.startEdit）回调触发结构化编辑弹窗，编辑结果写回 GovDoc 模型。
- * 渲染失败时降级到 Compose SimpleTextFallback，保证用户始终能预览。
+ * - 适应屏宽（默认）：真实字号 + 按屏宽流式重排，手机上清晰可读；
+ * - 原版打印：真实纸张尺寸 + 等比缩放 + 模拟分页，还原 WPS / Word 打印版面。
+ *
+ * 点击段落 / 单元格经 JS 桥（editBridge.startEdit）触发就地编辑弹窗；编辑结果写回
+ * [GovDoc] 后通过 [DocxHtml.applyEditsScript] 局部更新 DOM 文本，不重载页面、
+ * 不丢滚动位置、保留全部 CSS 格式。渲染失败降级到 [SimpleTextFallback]。
  */
 @SuppressLint("SetJavaScriptEnabled")
 @Composable
 private fun GovDocPaper(
     doc: GovDoc,
+    fitMode: PreviewFitMode,
     onStartEdit: (EditTarget) -> Unit,
     onWebViewReady: (WebView) -> Unit
 ) {
-    // 加载进度与失败状态：让用户看到「正在渲染」反馈
     var loadProgress by remember { mutableStateOf(0) }
     var loadFailed by remember { mutableStateOf(false) }
-    // 预生成 HTML：失败时不进入 WebView 而走降级
-    // 关键：Word 打开场景下以 originalDocx 为 key，避免导出后 commitGov 触发 recomposition
-    // 把已编辑的 WebView 重新加载回原始内容（覆盖用户刚改的字）。Markdown 场景下以 doc
-    // 自身为 key，模型变更时正常刷新。
-    val htmlKey = remember(doc) { doc.originalDocx ?: doc }
-    val htmlResult = remember(htmlKey) {
-        runCatching { DocxHtml.govDocToHtml(doc) }
+    var wvRef by remember { mutableStateOf<WebView?>(null) }
+    var latestDoc by remember { mutableStateOf(doc) }
+    latestDoc = doc
+    val htmlResult = remember(doc, fitMode) {
+        runCatching { DocxHtml.govDocToHtml(doc, doc.originalDocx, fitMode) }
     }
     if (loadFailed || htmlResult.isFailure) {
-        // 渲染失败：降级到简化文本预览，避免递归调用 PaperPreview
         SimpleTextFallback(doc = doc, onStartEdit = onStartEdit)
         return
     }
     val html = htmlResult.getOrNull() ?: return
-    Column(modifier = Modifier.fillMaxSize().background(Color(0xFFE8E8E8))) {
-        // Word 文档源：提示可直接在页面内编辑，避免被误认为只读
-        if (doc.originalDocx != null) {
-            Surface(
-                color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.7f),
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                Text(
-                    "点击段落或表格即可编辑文字；改完后点顶部「保存」将另存为新的 Word 文档。",
-                    fontSize = 11.sp, lineHeight = 15.sp,
-                    color = MaterialTheme.colorScheme.onPrimaryContainer,
-                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)
-                )
-            }
+    // Word 来源：HTML 骨架不变，编辑只更新正文文本，避免整页重载导致缩放 / 滚动归零
+    LaunchedEffect(doc) {
+        runCatching {
+            wvRef?.takeIf { it.tag as? String == html }
+                ?.evaluateJavascript(DocxHtml.applyEditsScript(doc), null)
         }
-        // 加载进度条（顶部细线），加载完成后自动消失
+    }
+    DisposableEffect(Unit) {
+        onDispose { wvRef = null }
+    }
+    Column(modifier = Modifier.fillMaxSize().background(Color(0xFFE8E8E8))) {
         if (loadProgress in 1..99) {
             LinearProgressIndicator(
                 progress = { loadProgress / 100f },
@@ -1656,11 +1721,13 @@ private fun GovDocPaper(
                     settings.builtInZoomControls = true
                     settings.displayZoomControls = false
                     settings.setSupportZoom(true)
-                    // 允许混合内容（如有）
                     settings.mixedContentMode = android.webkit.WebSettings.MIXED_CONTENT_ALWAYS_ALLOW
                     webViewClient = object : WebViewClient() {
                         override fun onPageFinished(view: WebView?, url: String?) {
                             loadProgress = 100
+                            runCatching {
+                                view?.evaluateJavascript(DocxHtml.applyEditsScript(latestDoc), null)
+                            }
                         }
                         override fun onReceivedError(view: WebView?, errorCode: Int, description: String?, failingUrl: String?) {
                             loadFailed = true
@@ -1672,8 +1739,6 @@ private fun GovDocPaper(
                         }
                     }
                     isVerticalScrollBarEnabled = true
-                    // 不设 initialScale：HTML 内按真实页宽布局并 JS 整体 zoom 到视口宽，
-                    // 还原真实打印比例；双指缩放仍可用（maximum-scale=4.0）。
                     setBackgroundColor(0xFFE8E8E8.toInt())
                     addJavascriptInterface(object : Any() {
                         @JavascriptInterface
@@ -1682,6 +1747,7 @@ private fun GovDocPaper(
                             onStartEdit(t)
                         }
                     }, "editBridge")
+                    wvRef = this
                     onWebViewReady(this)
                 }
             },

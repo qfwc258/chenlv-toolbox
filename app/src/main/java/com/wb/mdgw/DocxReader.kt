@@ -315,9 +315,15 @@ object DocxReader {
     private fun parsePara(p: Element, styles: StyleTable): Block.Para {
         var align = Align.LEFT
         var firstLinePt = 0.0
+        var firstLineChars = 0
         var leftChars = 0
         var rightChars = 0
-        var linePt = MdToGongwen.LINE_SPACING
+        // w:spacing 的 w:line 单位取决于 w:lineRule：
+        //  - exact / atLeast：1/20 磅（固定行距，与本 App 写入端一致）
+        //  - auto（或省略）：1/240 倍行距，须乘「单倍行距」才是真实磅值；
+        //    旧实现一律除以 20，把 1.5 倍行距当成 18pt，导致 WPS/Word 文档预览行距明显偏小。
+        var lineRule = "auto"
+        var lineRaw = 0.0
         // 段前 / 段后间距（缇 → 磅）：标题段与正文段的呼吸感由它决定，缺失会让预览版面挤成一片
         var spaceBeforePt = 0.0
         var spaceAfterPt = 0.0
@@ -345,12 +351,16 @@ object DocxReader {
                     "both" -> align = Align.BOTH
                 }
             }
-            pPr.child("w:ind")?.attr("w:firstLine")?.toDoubleOrNull()?.let { firstLinePt = it / 20.0 }
-            // 左右缩进按字符计（落款用 w:leftChars），读回来才能不丢
-            pPr.child("w:ind")?.attr("w:leftChars")?.toIntOrNull()?.let { leftChars = it }
-            pPr.child("w:ind")?.attr("w:rightChars")?.toIntOrNull()?.let { rightChars = it }
+            pPr.child("w:ind")?.let { ind ->
+                ind.attr("w:firstLine")?.toDoubleOrNull()?.let { firstLinePt = it / 20.0 }
+                ind.attr("w:firstLineChars")?.toIntOrNull()?.let { firstLineChars = it }
+                // 左右缩进按字符计（落款用 w:leftChars），读回来才能不丢
+                ind.attr("w:leftChars")?.toIntOrNull()?.let { leftChars = it }
+                ind.attr("w:rightChars")?.toIntOrNull()?.let { rightChars = it }
+            }
             pPr.child("w:spacing")?.let { sp ->
-                sp.attr("w:line")?.toDoubleOrNull()?.let { linePt = it / 20.0 }
+                sp.attr("w:lineRule")?.let { lineRule = it }
+                sp.attr("w:line")?.toDoubleOrNull()?.let { lineRaw = it }
                 sp.attr("w:before")?.toDoubleOrNull()?.let { spaceBeforePt = it / 20.0 }
                 sp.attr("w:after")?.toDoubleOrNull()?.let { spaceAfterPt = it / 20.0 }
             }
@@ -396,11 +406,19 @@ object DocxReader {
                 font = if (it.font.isBlank()) effFont else it.font
             )
         }
+        val linePt = when {
+            lineRaw <= 0.0 -> MdToGongwen.LINE_SPACING
+            lineRule == "exact" || lineRule == "atLeast" -> lineRaw / 20.0
+            else -> effSize * 1.25 * (lineRaw / 240.0)
+        }
+        // 首行缩进的「字符」单位须按段落真实字号换算，否则真实 Word 文档常见的
+        // w:firstLineChars="200"（2 字符）在预览中会整体丢失首行缩进。
+        val effectiveFirstLinePt = if (firstLinePt > 0.0) firstLinePt else firstLineChars / 100.0 * effSize
         return Block.Para(
             finalRuns,
             ParaProps(
                 align = align,
-                firstLineIndentPt = firstLinePt,
+                firstLineIndentPt = effectiveFirstLinePt,
                 lineSpacingPt = linePt,
                 spaceBeforePt = spaceBeforePt,
                 spaceAfterPt = spaceAfterPt,
