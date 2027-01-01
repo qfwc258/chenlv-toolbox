@@ -15,12 +15,14 @@ import java.io.FileOutputStream
 import kotlin.math.roundToInt
 
 /**
- * PDF 证据提取：把一份 PDF 按「页号规则」拆成若干独立 PDF，分别命名为「证据N-自定义名称」。
+ * PDF 证据提取：把一份 PDF 按「页号规则」拆成若干独立 PDF，
+ * 分别命名为「[前缀][序号]-[自定义名称]-[统一后缀].pdf」（默认「证据一-名称.pdf」）。
  *
  * 移植自用户的 Python 参考实现（PyPDF2 的 parse_page_range + extract_pdf_pages）：
  *  - 页号规则形如 `1,2-3,4-15,16-18,19`，按逗号切分为若干片段；
  *    每个片段是单页 `n` 或闭区间 `a-b`，区间起止倒置时自动交换；
- *  - 片段数量与自定义名称数量一一对应，产物命名为 `证据1-名称.pdf`、`证据2-名称.pdf`……
+ *  - 片段数量与自定义名称数量一一对应；前缀与序号格式（中文「一、二」或数字「1、2」）
+ *    均可自定义，产物如 `证据一-名称.pdf`、`附件1-名称-张三.pdf`。
  *
  * 与加页码/盖章一致的「双引擎」策略：
  *  1. 首选 PDFBox 无损拆分（[extractByPdfBox]）：保留原页矢量/文字/图片，清晰度不变；
@@ -95,14 +97,62 @@ object PdfEvidenceExtract {
         return null
     }
 
+    private val CN_DIGITS = arrayOf("", "一", "二", "三", "四", "五", "六", "七", "八", "九")
+
+    /** 1..9999 转为法律文书常用的中文序号（一、十、十一、二十、一百零一…）；超出范围兜底阿拉伯数字。 */
+    fun chineseNumber(n: Int): String {
+        if (n <= 0 || n > 9999) return n.toString()
+        val thousands = n / 1000
+        val hundreds = (n / 100) % 10
+        val tens = (n / 10) % 10
+        val ones = n % 10
+        val sb = StringBuilder()
+        if (thousands > 0) sb.append(CN_DIGITS[thousands]).append("千")
+        if (hundreds > 0) {
+            if (thousands > 0 && n % 1000 < 100) sb.append("零")
+            sb.append(CN_DIGITS[hundreds]).append("百")
+        } else if (thousands > 0 && (tens > 0 || ones > 0)) {
+            sb.append("零")
+        }
+        if (tens > 0) {
+            if (tens == 1 && sb.isEmpty()) sb.append("十") else sb.append(CN_DIGITS[tens]).append("十")
+        } else if (hundreds > 0 && ones > 0) {
+            sb.append("零")
+        }
+        if (ones > 0) sb.append(CN_DIGITS[ones])
+        return sb.toString()
+    }
+
+    /** 清洗自定义前缀：非法字符替换、限长 20、去开头连字符；保留尾部连字符以支持「被告证据-」这类写法。 */
+    private fun cleanPrefix(raw: String): String = raw.trim()
+        .replace(Regex("[\\\\/:*?\"<>|]"), "_")
+        .take(20)
+        .trimStart('-')
+
+    /** 片段显示编号（与产物名前缀一致），如「证据一」「证据1」「一」「1」。 */
+    fun labelOf(
+        index: Int,
+        prefix: String = "证据",
+        cnNum: Boolean = true
+    ): String = cleanPrefix(prefix) + if (cnNum) chineseNumber(index + 1) else "${index + 1}"
+
     /**
-     * 按片段生成产物文件名：名称为空时用 `证据N.pdf`，否则 `证据N-名称.pdf`。
-     * [suffix] 为全局统一后缀（如当事人名），非空时在末尾追加 `-后缀`；
-     * 同样清洗非法字符、去除首尾连字符，并限长 40 字符。
+     * 按片段生成产物文件名：`[前缀][序号]-[名称]-[后缀].pdf`。
+     * - [prefix] 默认「证据」，留空则仅保留序号（如 `一-合同.pdf`）；
+     * - [cnNum] 为 true 时用中文序号「一、二…」，为 false 时用「1、2…」；
+     * - [rawName] 为空时省略名称段；[suffix] 为全局统一后缀（如当事人名），非空时末尾追加 `-后缀`；
+     * 名称与后缀均清洗非法字符、去除首尾连字符，并分别限长 60 / 40 字符。
      */
-    fun outputName(index: Int, rawName: String, suffix: String = ""): String {
+    fun outputName(
+        index: Int,
+        rawName: String,
+        suffix: String = "",
+        prefix: String = "证据",
+        cnNum: Boolean = true
+    ): String {
         val cleaned = rawName.trim().replace(Regex("[\\\\/:*?\"<>|]"), "_").take(60)
-        val base = if (cleaned.isBlank()) "证据${index + 1}" else "证据${index + 1}-$cleaned"
+        val label = labelOf(index, prefix, cnNum)
+        val base = if (cleaned.isBlank()) label else "$label-$cleaned"
         val cleanSuffix = suffix.trim()
             .replace(Regex("[\\\\/:*?\"<>|]"), "_")
             .trim('-')

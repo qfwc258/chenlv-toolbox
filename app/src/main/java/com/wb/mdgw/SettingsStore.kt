@@ -46,6 +46,10 @@ object SettingsStore {
     private const val K_LAWYER_PHONE = "lawyer_phone"
     private const val K_LAWYER_ADDRESS = "lawyer_address"
     private const val K_LAWYER_EMAIL = "lawyer_email"
+    /** PDF 拆分命名偏好：统一前缀、中文序号、统一后缀 */
+    private const val K_PDF_SPLIT_PREFIX = "pdf_split_prefix"
+    private const val K_PDF_SPLIT_CN_NUM = "pdf_split_cn_num"
+    private const val K_PDF_SPLIT_SUFFIX = "pdf_split_suffix"
 
     /** 生成文书：默认模板目录（与 PC 端 mb/ 对齐，可在 App 内修改） */
     const val DOCGEN_DEFAULT_TEMPLATE_DIR = "/sdcard/pylaw/mb"
@@ -233,6 +237,32 @@ object SettingsStore {
 
     fun saveWordPreviewFullscreen(ctx: Context, v: Boolean) {
         prefs(ctx).edit().putBoolean(K_WORD_PREVIEW_FULLSCREEN, v).apply()
+    }
+
+    // ---------- PDF 拆分命名偏好 ----------
+
+    /** 拆分文件名统一前缀，默认「证据」；空字符串表示只保留序号 */
+    fun pdfSplitPrefix(ctx: Context): String =
+        prefs(ctx).getString(K_PDF_SPLIT_PREFIX, "证据").orEmpty()
+
+    fun savePdfSplitPrefix(ctx: Context, v: String) {
+        prefs(ctx).edit().putString(K_PDF_SPLIT_PREFIX, v).apply()
+    }
+
+    /** 拆分序号使用中文（一、二）还是数字（1、2），默认中文 */
+    fun pdfSplitChineseNumber(ctx: Context): Boolean =
+        prefs(ctx).getBoolean(K_PDF_SPLIT_CN_NUM, true)
+
+    fun savePdfSplitChineseNumber(ctx: Context, v: Boolean) {
+        prefs(ctx).edit().putBoolean(K_PDF_SPLIT_CN_NUM, v).apply()
+    }
+
+    /** 拆分文件名统一后缀，默认空 */
+    fun pdfSplitSuffix(ctx: Context): String =
+        prefs(ctx).getString(K_PDF_SPLIT_SUFFIX, "").orEmpty()
+
+    fun savePdfSplitSuffix(ctx: Context, v: String) {
+        prefs(ctx).edit().putString(K_PDF_SPLIT_SUFFIX, v).apply()
     }
 
     // ---------- 律师个人执业档案 ----------

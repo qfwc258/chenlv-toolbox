@@ -157,9 +157,15 @@ fun PdfScreen(initialUri: Uri? = null, snackbar: SnackbarHostState) {
     var colorPreset by remember { mutableStateOf(PdfPageNum.ColorPreset.BLACK) }
 
     // 拆分：页号规则 + 各片段自定义名称 + 拆分产物
+    // 命名偏好持久化：前缀默认「证据」、序号默认中文，切换 PDF 文件不清空
     var splitRule by remember { mutableStateOf("") }
     val splitNames = remember { mutableStateListOf<String>() }
-    var splitSuffix by remember { mutableStateOf("") } // 统一后缀：追加到每份产物文件名末尾，切换文件不清空
+    var splitPrefix by remember { mutableStateOf(SettingsStore.pdfSplitPrefix(context)) }
+    var splitChineseNumber by remember { mutableStateOf(SettingsStore.pdfSplitChineseNumber(context)) }
+    var splitSuffix by remember { mutableStateOf(SettingsStore.pdfSplitSuffix(context)) }
+    LaunchedEffect(splitPrefix) { withContext(Dispatchers.IO) { SettingsStore.savePdfSplitPrefix(context, splitPrefix) } }
+    LaunchedEffect(splitChineseNumber) { withContext(Dispatchers.IO) { SettingsStore.savePdfSplitChineseNumber(context, splitChineseNumber) } }
+    LaunchedEffect(splitSuffix) { withContext(Dispatchers.IO) { SettingsStore.savePdfSplitSuffix(context, splitSuffix) } }
     var splitResults by remember { mutableStateOf<List<Pair<String, FileUtils.SavedFile>>>(emptyList()) }
     var splitTotalPages by remember { mutableStateOf(0) }
 
@@ -295,8 +301,14 @@ fun PdfScreen(initialUri: Uri? = null, snackbar: SnackbarHostState) {
         if (mb > LARGE_FILE_MB) showLargeFileWarning = true else executeProcess()
     }
 
-    /** 提取证据：按片段拆分并逐份保存为「证据N-名称[-后缀].pdf」。 */
-    fun executeSplit(segments: List<PdfEvidenceExtract.Segment>, names: List<String>, suffix: String) {
+    /** 提取证据：按片段拆分并逐份保存为「[前缀][序号]-名称[-后缀].pdf」。 */
+    fun executeSplit(
+        segments: List<PdfEvidenceExtract.Segment>,
+        names: List<String>,
+        prefix: String,
+        cnNum: Boolean,
+        suffix: String
+    ) {
         val data = pdfBytes ?: return
         scope.launch {
             busy = true
@@ -341,7 +353,9 @@ fun PdfScreen(initialUri: Uri? = null, snackbar: SnackbarHostState) {
                     }
                     val saved = ArrayList<Pair<String, FileUtils.SavedFile>>(finalOutputs.size)
                     finalOutputs.forEachIndexed { i, bytes ->
-                        val name = PdfEvidenceExtract.outputName(i, names.getOrElse(i) { "" }, suffix)
+                        val name = PdfEvidenceExtract.outputName(
+                            i, names.getOrElse(i) { "" }, suffix, prefix, cnNum
+                        )
                         saved += name to FileUtils.saveToDownloads(context, name, bytes, FileUtils.PDF_MIME)
                     }
                     saved
@@ -729,6 +743,8 @@ fun PdfScreen(initialUri: Uri? = null, snackbar: SnackbarHostState) {
                 PdfTab.SPLIT -> SplitSection(
                     rule = splitRule, onRule = { splitRule = it },
                     names = splitNames,
+                    prefix = splitPrefix, onPrefix = { splitPrefix = it },
+                    cnNum = splitChineseNumber, onCnNum = { splitChineseNumber = it },
                     suffix = splitSuffix, onSuffix = { splitSuffix = it },
                     totalPages = splitTotalPages,
                     onTotalPages = { splitTotalPages = it },
@@ -736,7 +752,9 @@ fun PdfScreen(initialUri: Uri? = null, snackbar: SnackbarHostState) {
                     busy = busy,
                     addPageNum = splitAddPageNum, onAddPageNum = { splitAddPageNum = it },
                     numStartAt = splitNumStartAt, onNumStartAt = { splitNumStartAt = it },
-                    onExtract = { segments -> executeSplit(segments, splitNames.toList(), splitSuffix) },
+                    onExtract = { segments ->
+                        executeSplit(segments, splitNames.toList(), splitPrefix, splitChineseNumber, splitSuffix)
+                    },
                     onError = { errorMessage = it; showErrorDialog = true }
                 )
                 PdfTab.MERGE -> {}
@@ -883,7 +901,7 @@ fun PdfScreen(initialUri: Uri? = null, snackbar: SnackbarHostState) {
                     Spacer(Modifier.height(2.dp))
                     Text("• 加页码：在每页按所选位置叠加页码，不改变原文字与版式", fontSize = 14.sp)
                     Text("• 盖章/签名：选透明印章 PNG 或直接屏幕手写，拖动定位、缩放旋转后导出", fontSize = 14.sp)
-                    Text("• 拆分：按页号一次拆成多份独立 PDF，命名为「证据1-名称[-后缀]」等\n• 合并：多份 PDF 按顺序合成一份，可选加页码", fontSize = 14.sp)
+                    Text("• 拆分：按页号一次拆成多份独立 PDF，命名为「前缀序号-名称[-后缀]」（前缀默认「证据」，序号可选中/数字）\n• 合并：多份 PDF 按顺序合成一份，可选加页码", fontSize = 14.sp)
                     Text("• 纯本地处理，文件不上传任何服务器", fontSize = 14.sp)
                     Spacer(Modifier.height(4.dp))
                     Text("暂不支持已加密（设密码）的 PDF。", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -1046,6 +1064,8 @@ private fun PdfThumb(uri: Uri, modifier: Modifier = Modifier) {
 private fun SplitSection(
     rule: String, onRule: (String) -> Unit,
     names: MutableList<String>,
+    prefix: String, onPrefix: (String) -> Unit,
+    cnNum: Boolean, onCnNum: (Boolean) -> Unit,
     suffix: String, onSuffix: (String) -> Unit,
     totalPages: Int, onTotalPages: (Int) -> Unit,
     pdfBytes: ByteArray,
@@ -1066,11 +1086,15 @@ private fun SplitSection(
     val parsed = remember(rule) { PdfEvidenceExtract.parse(rule) }
     val segments = parsed.segments
 
-    // 名称列表随片段数量自动增减：保留已输入前缀，避免改规则时全部清空
+    // 名称列表随片段数量自动增减：保留已输入名称，避免改规则时全部清空
     LaunchedEffect(segments.size) {
         while (names.size > segments.size) names.removeAt(names.size - 1)
         while (names.size < segments.size) names.add("")
     }
+
+    // 命名示例随前缀 / 序号格式 / 后缀实时变化，所见即所得
+    val sampleLabel = PdfEvidenceExtract.labelOf(0, prefix, cnNum)
+    val sampleWithSuffix = PdfEvidenceExtract.outputName(0, "合同首页", "张三", prefix, cnNum)
 
     // 规则为空时不提前报错，避免用户还没输入就看到红字
     val rangeError = if (rule.isBlank()) null else parsed.error
@@ -1113,9 +1137,29 @@ private fun SplitSection(
             Column(Modifier.padding(UI_SPACE_MD), verticalArrangement = Arrangement.spacedBy(UI_SPACE_CARD)) {
                 StepTitle(3, "自定义名称")
                 Text(
-                    "每段对应一份产物，文件名自动加「证据N-」前缀；留空则仅用「证据N」。",
+                    "文件名格式为「${sampleLabel}-名称[-后缀].pdf」；名称留空则仅用「$sampleLabel」。",
                     fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
+                OutlinedTextField(
+                    value = prefix,
+                    onValueChange = onPrefix,
+                    label = { Text("统一前缀（默认「证据」）") },
+                    placeholder = { Text("证据 / 附件 / 材料，留空仅保留序号") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth()
+                )
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    FilterChip(
+                        selected = cnNum,
+                        onClick = { onCnNum(true) },
+                        label = { Text("中文序号（一、二）") }
+                    )
+                    FilterChip(
+                        selected = !cnNum,
+                        onClick = { onCnNum(false) },
+                        label = { Text("数字序号（1、2）") }
+                    )
+                }
                 OutlinedTextField(
                     value = suffix,
                     onValueChange = onSuffix,
@@ -1125,14 +1169,14 @@ private fun SplitSection(
                     modifier = Modifier.fillMaxWidth()
                 )
                 Text(
-                    "填写后追加「-后缀」，如 证据1-合同首页-张三.pdf；留空则不追加。",
+                    "填写后追加「-后缀」，如 $sampleWithSuffix；留空则不追加。",
                     fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
                 segments.forEachIndexed { i, seg ->
                     OutlinedTextField(
                         value = names.getOrElse(i) { "" },
                         onValueChange = { v -> if (i < names.size) names[i] = v },
-                        label = { Text("证据 ${i + 1}（第 $seg 页）") },
+                        label = { Text("${PdfEvidenceExtract.labelOf(i, prefix, cnNum)}（第 $seg 页）") },
                         placeholder = { Text("名称，如 合同首页") },
                         singleLine = true,
                         modifier = Modifier.fillMaxWidth()
@@ -1166,7 +1210,7 @@ private fun SplitSection(
                         )
                     }
                     Text(
-                        if (numStartAt == 1) "按整份原 PDF 顺序编号（如证据2 首页延续证据1 末页页码）"
+                        if (numStartAt == 1) "按整份原 PDF 顺序编号（后续产物延续前一份末页页码）"
                         else "每份产物页码独立从 1 开始",
                         fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
