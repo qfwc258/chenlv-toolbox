@@ -33,6 +33,32 @@ class PdfEvidenceExtractTest {
     }
 
     @Test
+    fun parse_chineseEnumerationComma() {
+        val p = PdfEvidenceExtract.parse("1、2-3、4、5")
+        assertNull(p.error)
+        assertEquals(
+            listOf(Segment(1, 1), Segment(2, 3), Segment(4, 4), Segment(5, 5)),
+            p.segments
+        )
+    }
+
+    @Test
+    fun parse_mixedSeparatorsAndSpaces() {
+        val p = PdfEvidenceExtract.parse(" 1 、 2-3 ， 4 , 5-6 、 ")
+        assertNull(p.error)
+        assertEquals(
+            listOf(Segment(1, 1), Segment(2, 3), Segment(4, 4), Segment(5, 6)),
+            p.segments
+        )
+    }
+
+    @Test
+    fun parse_enumerationCommaWithInvalidTokenStillErrors() {
+        assertNotNull(PdfEvidenceExtract.parse("1、abc、3").error)
+        assertNotNull(PdfEvidenceExtract.parse("1、2-").error)
+    }
+
+    @Test
     fun parse_ignoresEmptySegments() {
         val p = PdfEvidenceExtract.parse("1,,2-3,")
         assertNull(p.error)

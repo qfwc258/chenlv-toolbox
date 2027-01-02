@@ -46,6 +46,8 @@ object SettingsStore {
     private const val K_LAWYER_PHONE = "lawyer_phone"
     private const val K_LAWYER_ADDRESS = "lawyer_address"
     private const val K_LAWYER_EMAIL = "lawyer_email"
+    /** 全局默认输出目录（绝对路径，空表示系统「下载/陈律文档」） */
+    private const val K_OUTPUT_DIR = "output_dir"
     /** PDF 拆分命名偏好：统一前缀、中文序号、统一后缀 */
     private const val K_PDF_SPLIT_PREFIX = "pdf_split_prefix"
     private const val K_PDF_SPLIT_CN_NUM = "pdf_split_cn_num"
@@ -237,6 +239,18 @@ object SettingsStore {
 
     fun saveWordPreviewFullscreen(ctx: Context, v: Boolean) {
         prefs(ctx).edit().putBoolean(K_WORD_PREVIEW_FULLSCREEN, v).apply()
+    }
+
+    // ---------- 全局默认输出目录 ----------
+
+    /** 自定义输出目录；空字符串表示系统「下载 / 陈律文档」（默认）。读取时做合法性校验。 */
+    fun outputDir(ctx: Context): String =
+        FileUtils.normalizeOutputDir(prefs(ctx).getString(K_OUTPUT_DIR, "").orEmpty()) ?: ""
+
+    /** 保存自定义输出目录；非法路径会被拒绝并恢复默认。 */
+    fun saveOutputDir(ctx: Context, path: String) {
+        val normalized = FileUtils.normalizeOutputDir(path) ?: ""
+        prefs(ctx).edit().putString(K_OUTPUT_DIR, normalized).apply()
     }
 
     // ---------- PDF 拆分命名偏好 ----------

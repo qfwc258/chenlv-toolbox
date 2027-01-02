@@ -3,6 +3,7 @@ package com.wb.mdgw.law
 import android.annotation.SuppressLint
 import android.app.DownloadManager
 import android.content.Context
+import android.media.MediaScannerConnection
 import android.net.Uri
 import android.os.Environment
 import android.view.ViewGroup
@@ -42,6 +43,9 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
+import com.wb.mdgw.FileUtils
+import java.net.HttpURLConnection
+import java.net.URL
 
 /**
  * 法规详情界面 - WebView + OFD 阅读器自适应手机
@@ -135,28 +139,33 @@ fun LawDetailScreen(
                         webChromeClient = WebChromeClient()
 
                         // 下载支持：WebView 默认不提供下载功能，需手动设置 DownloadListener
-                        setDownloadListener { url, userAgent, contentDisposition, mimeType, contentLength ->
-                            try {
-                                val request = DownloadManager.Request(Uri.parse(url))
-                                request.setMimeType(mimeType)
-                                // 添加 Cookie，确保下载请求携带登录态
-                                val cookies = CookieManager.getInstance().getCookie(url)
-                                if (cookies != null) {
-                                    request.addRequestHeader("cookie", cookies)
-                                }
-                                request.addRequestHeader("User-Agent", userAgent)
-                                request.setDescription("正在下载")
-                                request.setTitle(guessFileName(url, contentDisposition))
-                                request.allowScanningByMediaScanner()
-                                request.setNotificationVisibility(DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED)
-                                request.setDestinationInExternalPublicDir(
-                                    Environment.DIRECTORY_DOWNLOADS,
-                                    guessFileName(url, contentDisposition)
-                                )
-                                val dm = context.getSystemService(Context.DOWNLOAD_SERVICE) as DownloadManager
-                                dm.enqueue(request)
-                            } catch (e: Exception) {
-                                e.printStackTrace()
+                        setDownloadListener { url, userAgent, contentDisposition, mimeType, _ ->
+                            val fileName = guessFileName(url, contentDisposition)
+                            val target = FileUtils.uniqueOutputFile(context, fileName)
+                            if (target != null) {
+                                // 设置了全局自定义输出目录：DownloadManager 无法写任意绝对路径，
+                                // 这里沿用网页的 Cookie / UA 直接落盘，失败则回退系统下载目录。
+                                Thread {
+                                    val ok = runCatching {
+                                        val conn = URL(url).openConnection() as HttpURLConnection
+                                        conn.instanceFollowRedirects = true
+                                        conn.connectTimeout = 15_000
+                                        conn.readTimeout = 60_000
+                                        conn.setRequestProperty("User-Agent", userAgent)
+                                        CookieManager.getInstance().getCookie(url)
+                                            ?.takeIf { it.isNotBlank() }
+                                            ?.let { conn.setRequestProperty("cookie", it) }
+                                        conn.inputStream.use { input ->
+                                            target.outputStream().use { out -> input.copyTo(out) }
+                                        }
+                                        MediaScannerConnection.scanFile(
+                                            context, arrayOf(target.absolutePath), arrayOf(mimeType), null
+                                        )
+                                    }.isSuccess
+                                    if (!ok) enqueueSystemDownload(context, url, userAgent, fileName, mimeType)
+                                }.start()
+                            } else {
+                                enqueueSystemDownload(context, url, userAgent, fileName, mimeType)
                             }
                         }
 
@@ -641,6 +650,28 @@ private fun waitForOfdAndInject(view: WebView?, retryCount: Int) {
 
         view.evaluateJavascript(js, null)
     }
+
+/** 未设置自定义输出目录时，沿用系统 DownloadManager 下载到公共「下载」目录。 */
+private fun enqueueSystemDownload(
+    context: Context, url: String, userAgent: String, fileName: String, mimeType: String
+) {
+    try {
+        val request = DownloadManager.Request(Uri.parse(url))
+        request.setMimeType(mimeType)
+        val cookies = CookieManager.getInstance().getCookie(url)
+        if (cookies != null) request.addRequestHeader("cookie", cookies)
+        request.addRequestHeader("User-Agent", userAgent)
+        request.setDescription("正在下载")
+        request.setTitle(fileName)
+        request.allowScanningByMediaScanner()
+        request.setNotificationVisibility(DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED)
+        request.setDestinationInExternalPublicDir(Environment.DIRECTORY_DOWNLOADS, fileName)
+        val dm = context.getSystemService(Context.DOWNLOAD_SERVICE) as DownloadManager
+        dm.enqueue(request)
+    } catch (e: Exception) {
+        e.printStackTrace()
+    }
+}
 
 /**
  * 从 URL 或 Content-Disposition 中提取文件名

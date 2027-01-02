@@ -96,15 +96,60 @@ data class DocItem(
     val mime: String,
     val size: Long,
     val modified: Long,
-    val relPath: String
+    val relPath: String,
+    /** 自定义输出目录下的真实文件路径；为此类文件删除时直接删 File，而非 MediaStore */
+    val filePath: String? = null
 ) {
     val isPdf: Boolean get() = name.lowercase().endsWith(".pdf")
 }
 
-/** 扫描「下载 / 陈律文档」目录（含案件子目录）。Q+ 走 MediaStore，低版本走 File。 */
-fun scanDocuments(context: Context): List<DocItem> =
-    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) scanViaMediaStore(context)
+/**
+ * 扫描全部产物：设置了自定义输出目录时递归扫描该目录；
+ * 否则默认扫描「下载 / 陈律文档」（Q+ 走 MediaStore，低版本走 File）。
+ */
+fun scanDocuments(context: Context): List<DocItem> {
+    val customRoot = FileUtils.customOutputDir(context)
+    if (customRoot != null) return scanCustomDir(context, customRoot)
+    return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) scanViaMediaStore(context)
     else scanViaFile(context)
+}
+
+/** 自定义输出目录扫描（含案件子目录），取最近修改的最多 1000 个文件，避免目录过大时卡顿。 */
+private fun scanCustomDir(context: Context, rootPath: String): List<DocItem> = runCatching {
+    val root = File(rootPath)
+    if (!root.exists() || !root.isDirectory) return emptyList()
+    val authority = "${context.packageName}.fileprovider"
+    val displayRoot = rootPath.replaceFirst("/storage/emulated/0", "/sdcard").trimEnd('/')
+    root.walkTopDown()
+        .filter { it.isFile }
+        .sortedByDescending { it.lastModified() }
+        .take(1000)
+        .mapNotNull { f ->
+            runCatching {
+                val rel = f.parentFile?.relativeTo(root)?.path
+                    ?.takeIf { it != "." }?.replace(File.separatorChar, '/')
+                DocItem(
+                    uri = FileProvider.getUriForFile(context, authority, f),
+                    name = f.name,
+                    mime = mimeOf(f.name, null),
+                    size = f.length(),
+                    modified = f.lastModified(),
+                    relPath = if (rel.isNullOrEmpty()) "$displayRoot/" else "$displayRoot/$rel/",
+                    filePath = f.absolutePath
+                )
+            }.getOrNull()
+        }
+        .toList()
+}.getOrDefault(emptyList())
+
+/** 删除一个文档项：自定义目录直接删 File，默认目录删 MediaStore 项。 */
+private fun deleteDocItem(context: Context, item: DocItem): Boolean {
+    if (item.filePath != null) {
+        return runCatching { File(item.filePath).delete() }.getOrDefault(false)
+    }
+    return runCatching { context.contentResolver.delete(item.uri, null, null) > 0 }
+        .getOrDefault(false)
+}
 
 private fun mimeOf(name: String, reported: String?): String = when {
     !reported.isNullOrBlank() && reported != "application/octet-stream" && reported != "content/unknown" -> reported
@@ -237,11 +282,7 @@ fun DocumentsScreen(
 
     fun performDelete(item: DocItem) {
         scope.launch {
-            // 陈律文档目录下均为本应用生成的文件，Android 10+ 对自有 MediaStore 项可直接删除
-            val ok = withContext(Dispatchers.IO) {
-                runCatching { context.contentResolver.delete(item.uri, null, null) > 0 }
-                    .getOrDefault(false)
-            }
+            val ok = withContext(Dispatchers.IO) { deleteDocItem(context, item) }
             if (ok) {
                 snackbar.showSnackbar("已删除：${item.name}")
                 reload()
@@ -255,10 +296,7 @@ fun DocumentsScreen(
         val targets = items.filter { it.uri.toString() in selected }
         scope.launch {
             val deleted = withContext(Dispatchers.IO) {
-                targets.count { item ->
-                    runCatching { context.contentResolver.delete(item.uri, null, null) > 0 }
-                        .getOrDefault(false)
-                }
+                targets.count { item -> deleteDocItem(context, item) }
             }
             selected = emptySet()
             selectionMode = false
@@ -402,7 +440,7 @@ fun DocumentsScreen(
                         Text("暂无文档", fontWeight = FontWeight.Medium, fontSize = 16.sp)
                         Spacer(Modifier.height(4.dp))
                         Text(
-                            "生成文书、截图排版、WORD / PPTX 等产物都会保存在这里",
+                            "当前位置：${FileUtils.outputLocationText(context)}\n生成文书、截图排版、WORD / PPTX 等产物都会保存在这里",
                             fontSize = 12.sp,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                             lineHeight = 18.sp

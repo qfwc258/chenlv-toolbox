@@ -128,8 +128,8 @@ object FileUtils {
         val safeName = sanitize(fileName)
         // 主副本：缓存目录，最可靠
         val cacheUri = writeCache(context, safeName, data)
-        // 公共副本：下载目录，best-effort
-        val publicPath = tryWritePublic(context, safeName, data, mimeType)
+        // 公共副本：自定义输出目录或下载目录，best-effort
+        val publicPath = tryWritePublicAuto(context, safeName, data, mimeType, "")
         val display = publicPath ?: "已生成（应用缓存），点击下方按钮可直接打开 / 分享"
         return SavedFile(cacheUri, display)
     }
@@ -141,17 +141,126 @@ object FileUtils {
     fun saveToDownloads(context: Context, fileName: String, source: File, mimeType: String = DOCX_MIME): SavedFile {
         val safeName = sanitize(fileName)
         val cacheUri = writeCacheFromFile(context, safeName, source)
-        val publicPath = tryWritePublicFromFile(context, safeName, source, mimeType)
+        val publicPath = tryWritePublicAutoFromFile(context, safeName, source, mimeType, "")
         val display = publicPath ?: "已生成（应用缓存），点击下方按钮可直接打开 / 分享"
         return SavedFile(cacheUri, display)
     }
 
-    /** 生成文件统一存放的目录名（位于系统「下载」下的同名子目录） */
-    private const val OUTPUT_DIR = "陈律文档"
+    /** 未设置自定义目录时，生成文件统一存放的目录名（位于系统「下载」下） */
+    const val OUTPUT_DIR = "陈律文档"
+
+    /**
+     * 校验并规范化自定义输出目录：只接受外部存储下的绝对路径。
+     * 空字符串表示恢复默认「下载 / 陈律文档」；非法路径返回 null。
+     * 纯字符串逻辑，不依赖 Android API，便于单元测试。
+     */
+    fun normalizeOutputDir(raw: String): String? {
+        val p = raw.trim().trimEnd('/')
+        if (p.isEmpty()) return ""
+        if (!p.startsWith("/")) return null
+        val norm = File(p).normalize().path
+        val allowedRoots = listOf("/sdcard", "/storage/emulated/0", "/mnt/sdcard")
+        // 外置 SD 卡卷标形如 /storage/1234-ABCD，按卷标格式放行，避免放宽到整个 /storage
+        val externalVolume = Regex("^/storage/[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}(/|$)").containsMatchIn(norm)
+        if (allowedRoots.none { norm == it || norm.startsWith(it + "/") } && !externalVolume) return null
+        if (norm.contains('\u0000') || norm.contains(Regex("[\\\\:*?\"<>|]"))) return null
+        return norm
+    }
+
+    /** 当前生效的自定义输出目录；未设置、路径非法或无存储权限时返回 null（自动回退默认目录）。 */
+    fun customOutputDir(context: Context): String? {
+        val raw = SettingsStore.outputDir(context)
+        if (raw.isEmpty()) return null
+        if (!com.wb.mdgw.docgen.DocTemplateDir.hasAccess(context)) return null
+        val dir = File(raw)
+        if (!(dir.exists() || dir.mkdirs()) || !dir.isDirectory) return null
+        return runCatching { dir.canonicalPath }.getOrDefault(dir.absolutePath)
+    }
+
+    /** 自定义输出目录下的不覆盖目标文件；未设置自定义目录或无权限时返回 null。 */
+    fun uniqueOutputFile(context: Context, fileName: String, subDir: String = ""): File? {
+        val root = customOutputDir(context) ?: return null
+        val dir = if (subDir.isEmpty()) File(root) else File(root, sanitize(subDir).trim('/'))
+        if (!(dir.exists() || dir.mkdirs()) || !dir.isDirectory) return null
+        return uniqueTargetFile(dir, sanitize(fileName))
+    }
+
+    /** 面向用户展示的当前输出位置（含案件子目录）。 */
+    fun outputLocationText(context: Context, subDir: String = ""): String {
+        val custom = customOutputDir(context)?.replaceFirst("/storage/emulated/0", "/sdcard")
+        val base = custom ?: "下载/$OUTPUT_DIR"
+        val safeSub = subDir.trim().trim('/')
+        return if (safeSub.isEmpty()) base else "$base/$safeSub"
+    }
+
+    /** 同目录同名文件不覆盖，自动追加「 (1)」「 (2)」保证历史产物不丢。 */
+    private fun uniqueTargetFile(dir: File, safeName: String): File {
+        val first = File(dir, safeName)
+        if (!first.exists()) return first
+        val dot = safeName.lastIndexOf('.')
+        val stem = if (dot > 0) safeName.substring(0, dot) else safeName
+        val ext = if (dot > 0) safeName.substring(dot) else ""
+        var n = 1
+        while (true) {
+            val cand = File(dir, "$stem ($n)$ext")
+            if (!cand.exists()) return cand
+            n++
+        }
+    }
 
     /** 流式拷贝：把 [src] 内容写入 [dst]，全程不把文件整体读进内存。 */
     private fun copyFile(src: File, dst: File) {
         src.inputStream().use { input -> dst.outputStream().use { output -> input.copyTo(output) } }
+    }
+
+    /** 写自定义目录（ByteArray 版），成功返回展示用绝对路径，失败返回 null。 */
+    private fun tryWriteCustomDir(
+        root: String, subDir: String, safeName: String, data: ByteArray
+    ): String? = try {
+        val dir = if (subDir.isEmpty()) File(root) else File(root, sanitize(subDir).trim('/'))
+        if (!(dir.exists() || dir.mkdirs()) || !dir.isDirectory) null
+        else {
+            val f = uniqueTargetFile(dir, safeName)
+            f.writeBytes(data)
+            f.absolutePath.replaceFirst("/storage/emulated/0", "/sdcard")
+        }
+    } catch (_: Exception) {
+        null
+    }
+
+    /** 写自定义目录（File 流式版），成功返回展示用绝对路径，失败返回 null。 */
+    private fun tryWriteCustomDirFromFile(
+        root: String, subDir: String, safeName: String, src: File
+    ): String? = try {
+        val dir = if (subDir.isEmpty()) File(root) else File(root, sanitize(subDir).trim('/'))
+        if (!(dir.exists() || dir.mkdirs()) || !dir.isDirectory) null
+        else {
+            val f = uniqueTargetFile(dir, safeName)
+            copyFile(src, f)
+            f.absolutePath.replaceFirst("/storage/emulated/0", "/sdcard")
+        }
+    } catch (_: Exception) {
+        null
+    }
+
+    /** 公共副本统一入口：优先自定义输出目录，失败或回退到系统「下载 / 陈律文档」。 */
+    private fun tryWritePublicAuto(
+        context: Context, safeName: String, data: ByteArray, mimeType: String, subDir: String
+    ): String? {
+        customOutputDir(context)?.let { root ->
+            tryWriteCustomDir(root, subDir, safeName, data)?.let { return it }
+        }
+        val relSubDir = if (subDir.isEmpty()) OUTPUT_DIR else "$OUTPUT_DIR/$subDir"
+        return tryWritePublic(context, safeName, data, mimeType, relSubDir)
+    }
+
+    private fun tryWritePublicAutoFromFile(
+        context: Context, safeName: String, src: File, mimeType: String, subDir: String
+    ): String? {
+        customOutputDir(context)?.let { root ->
+            tryWriteCustomDirFromFile(root, subDir, safeName, src)?.let { return it }
+        }
+        return tryWritePublicFromFile(context, safeName, src, mimeType)
     }
 
     private fun tryWritePublicFromFile(context: Context, safeName: String, src: File, mimeType: String): String? {
@@ -246,8 +355,7 @@ object FileUtils {
         // 缓存主副本用子目录前缀，避免不同案件同名模板互相覆盖
         val cacheName = if (safeSub.isEmpty()) safeName else sanitize(safeSub.replace('/', '_')) + "_" + safeName
         val cacheUri = writeCache(context, cacheName, data)
-        val relSubDir = if (safeSub.isEmpty()) OUTPUT_DIR else "$OUTPUT_DIR/$safeSub"
-        val publicPath = tryWritePublic(context, safeName, data, mimeType, relSubDir)
+        val publicPath = tryWritePublicAuto(context, safeName, data, mimeType, safeSub)
         val display = publicPath ?: "已生成（应用缓存），点击下方按钮可直接打开 / 分享"
         return SavedFile(cacheUri, display)
     }

@@ -901,7 +901,7 @@ fun PdfScreen(initialUri: Uri? = null, snackbar: SnackbarHostState) {
                     Spacer(Modifier.height(2.dp))
                     Text("• 加页码：在每页按所选位置叠加页码，不改变原文字与版式", fontSize = 14.sp)
                     Text("• 盖章/签名：选透明印章 PNG 或直接屏幕手写，拖动定位、缩放旋转后导出", fontSize = 14.sp)
-                    Text("• 拆分：按页号一次拆成多份独立 PDF，命名为「前缀序号-名称[-后缀]」（前缀默认「证据」，序号可选中/数字）\n• 合并：多份 PDF 按顺序合成一份，可选加页码", fontSize = 14.sp)
+                    Text("• 拆分：页号用逗号或顿号分隔（如 1、2-3、4），一次拆成多份独立 PDF，命名为「前缀序号-名称[-后缀]」（前缀默认「证据」，序号可选中/数字）\n• 合并：多份 PDF 按顺序合成一份，可选加页码", fontSize = 14.sp)
                     Text("• 纯本地处理，文件不上传任何服务器", fontSize = 14.sp)
                     Spacer(Modifier.height(4.dp))
                     Text("暂不支持已加密（设密码）的 PDF。", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -1106,14 +1106,14 @@ private fun SplitSection(
         Column(Modifier.padding(UI_SPACE_MD), verticalArrangement = Arrangement.spacedBy(UI_SPACE_CARD)) {
             StepTitle(2, "页号规则")
             Text(
-                "用英文逗号分隔多段：单页写「1」，区间写「2-3」。例如 1,2-3,4-15,16-18,19",
+                "用逗号或顿号分隔多段：单页写「1」，区间写「2-3」。例如 1、2-3、4、5 或 1,2-3,4-15",
                 fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant
             )
             OutlinedTextField(
                 value = rule,
                 onValueChange = { onRule(it) },
-                label = { Text("页号（如 1,2-3,4-15）") },
-                placeholder = { Text("1,2-3,4-15,16-18,19") },
+                label = { Text("页号（如 1、2-3、4）") },
+                placeholder = { Text("1、2-3、4、5  或  1,2-3,4-15") },
                 singleLine = true,
                 isError = rangeError != null || boundsError != null,
                 modifier = Modifier.fillMaxWidth()
@@ -1219,27 +1219,34 @@ private fun SplitSection(
         }
     }
 
-    Button(
-        onClick = {
-            when {
-                rangeError != null -> onError(rangeError)
-                boundsError != null -> onError(boundsError)
-                segments.isEmpty() -> onError("请先输入页号规则")
-                else -> onExtract(segments)
+    val context = LocalContext.current
+    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        Button(
+            onClick = {
+                when {
+                    rangeError != null -> onError(rangeError)
+                    boundsError != null -> onError(boundsError)
+                    segments.isEmpty() -> onError("请先输入页号规则")
+                    else -> onExtract(segments)
+                }
+            },
+            enabled = !busy && segments.isNotEmpty() && rangeError == null && boundsError == null,
+            modifier = Modifier.fillMaxWidth().height(UI_PRIMARY_BUTTON_HEIGHT), shape = UI_BTN_RADIUS
+        ) {
+            if (busy) {
+                CircularProgressIndicator(modifier = Modifier.size(20.dp), strokeWidth = 2.dp, color = MaterialTheme.colorScheme.onPrimary)
+                Spacer(Modifier.width(UI_SPACE_CARD))
+                Text("拆分中…")
+            } else {
+                Icon(Icons.Default.ContentCut, contentDescription = null, modifier = Modifier.size(20.dp))
+                Spacer(Modifier.width(8.dp))
+                Text("拆分并保存 ${segments.size} 份", fontSize = 16.sp, fontWeight = FontWeight.Bold)
             }
-        },
-        enabled = !busy && segments.isNotEmpty() && rangeError == null && boundsError == null,
-        modifier = Modifier.fillMaxWidth().height(UI_PRIMARY_BUTTON_HEIGHT), shape = UI_BTN_RADIUS
-    ) {
-        if (busy) {
-            CircularProgressIndicator(modifier = Modifier.size(20.dp), strokeWidth = 2.dp, color = MaterialTheme.colorScheme.onPrimary)
-            Spacer(Modifier.width(UI_SPACE_CARD))
-            Text("拆分中…")
-        } else {
-            Icon(Icons.Default.ContentCut, contentDescription = null, modifier = Modifier.size(20.dp))
-            Spacer(Modifier.width(8.dp))
-            Text("拆分并保存 ${segments.size} 份", fontSize = 16.sp, fontWeight = FontWeight.Bold)
         }
+        Text(
+            "保存位置：${FileUtils.outputLocationText(context)}（可在「设置 → 默认保存位置」修改）",
+            fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
     }
 }
 

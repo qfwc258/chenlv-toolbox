@@ -19,7 +19,7 @@ import kotlin.math.roundToInt
  * 分别命名为「[前缀][序号]-[自定义名称]-[统一后缀].pdf」（默认「证据一-名称.pdf」）。
  *
  * 移植自用户的 Python 参考实现（PyPDF2 的 parse_page_range + extract_pdf_pages）：
- *  - 页号规则形如 `1,2-3,4-15,16-18,19`，按逗号切分为若干片段；
+ *  - 页号规则形如 `1,2-3,4-15,16-18,19`，支持英文逗号 `,`、中文逗号 `，` 与顿号 `、` 分隔（可混用）；
  *    每个片段是单页 `n` 或闭区间 `a-b`，区间起止倒置时自动交换；
  *  - 片段数量与自定义名称数量一一对应；前缀与序号格式（中文「一、二」或数字「1、2」）
  *    均可自定义，产物如 `证据一-名称.pdf`、`附件1-名称-张三.pdf`。
@@ -52,14 +52,15 @@ object PdfEvidenceExtract {
     private val SINGLE_RE = Regex("""^(\d+)$""")
 
     /**
-     * 解析页号规则 "1,2-3,4-15,16-18,19" 为片段列表。
+     * 解析页号规则 "1,2-3,4-15,16-18,19" 或 "1、2-3、4、5" 为片段列表。
+     * 分隔符支持英文逗号 `,`、中文逗号 `，`、顿号 `、`，可混用。
      *
      * 与参考实现保持一致（区间倒置自动交换），但对非法片段**不再静默抛弃**，
      * 而是返回明确错误——避免片段被跳过导致证据编号与自定义名称错位。
      */
     fun parse(text: String): Parsed {
-        val blocks = text.split(",", "，").map { it.trim() }.filter { it.isNotEmpty() }
-        if (blocks.isEmpty()) return Parsed(error = "请输入页号，如 1,2-3,4-15")
+        val blocks = text.split(Regex("[,，、]")).map { it.trim() }.filter { it.isNotEmpty() }
+        if (blocks.isEmpty()) return Parsed(error = "请输入页号，如 1、2-3、4 或 1,2-3,4")
 
         val segs = ArrayList<Segment>(blocks.size)
         blocks.forEachIndexed { idx, blk ->

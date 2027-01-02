@@ -1,7 +1,14 @@
 package com.wb.mdgw
 
+import android.Manifest
+import android.content.Intent
 import android.net.Uri
+import android.os.Build
+import android.os.Environment
+import android.provider.DocumentsContract
 import android.widget.Toast
+import com.wb.mdgw.docgen.DocTemplateDir
+import java.io.File
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
@@ -75,6 +82,66 @@ fun SettingsScreen() {
     val updateController = rememberUpdateController()
     val hasUpdate by UpdateManager.hasUpdate.collectAsState()
 
+    // 全局默认输出目录：与文书模板目录共用「所有文件访问」权限
+    var outputDirDraft by remember { mutableStateOf(SettingsStore.outputDir(context)) }
+    var outputSavedTick by remember { mutableIntStateOf(0) }
+    var storageAccessTick by remember { mutableIntStateOf(0) }
+    val hasStorageAccess = remember(storageAccessTick) { DocTemplateDir.hasAccess(context) }
+    val effectiveOutput = remember(outputSavedTick, storageAccessTick) { FileUtils.outputLocationText(context) }
+    val pickOutputDirLauncher = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri ->
+        if (uri != null) {
+            val path = treeUriToAbsolutePath(uri)
+            if (path != null) outputDirDraft = path
+            else Toast.makeText(context, "无法识别该目录路径，请手动输入 /sdcard 下的绝对路径", Toast.LENGTH_LONG).show()
+        }
+    }
+    val manageStorageLauncher = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) {
+        storageAccessTick++
+    }
+    val readPermLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {
+        storageAccessTick++
+    }
+
+    fun requestStorageAccess() {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            val intent = Intent(android.provider.Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION).apply {
+                data = Uri.parse("package:" + context.packageName)
+            }
+            runCatching { manageStorageLauncher.launch(intent) }.onFailure {
+                manageStorageLauncher.launch(Intent(android.provider.Settings.ACTION_MANAGE_ALL_FILES_ACCESS_PERMISSION))
+            }
+        } else {
+            readPermLauncher.launch(Manifest.permission.READ_EXTERNAL_STORAGE)
+        }
+    }
+
+    fun applyOutputDir(raw: String) {
+        val norm = FileUtils.normalizeOutputDir(raw)
+        if (norm == null) {
+            Toast.makeText(context, "请输入外部存储下的绝对路径，如 /sdcard/pylaw/输出", Toast.LENGTH_LONG).show()
+            return
+        }
+        if (norm.isNotEmpty()) {
+            if (!hasStorageAccess) {
+                Toast.makeText(context, "请先授予「所有文件访问」权限，再使用自定义目录", Toast.LENGTH_LONG).show()
+                return
+            }
+            val dir = File(norm)
+            if (!(dir.exists() || dir.mkdirs()) || !dir.isDirectory) {
+                Toast.makeText(context, "无法创建该目录，请检查路径或权限", Toast.LENGTH_LONG).show()
+                return
+            }
+        }
+        SettingsStore.saveOutputDir(context, norm)
+        outputDirDraft = norm
+        outputSavedTick++
+        Toast.makeText(
+            context,
+            if (norm.isEmpty()) "已恢复默认保存位置" else "已设置默认保存位置：$norm",
+            Toast.LENGTH_SHORT
+        ).show()
+    }
+
     if (gitBackupOpen) {
         GitBackupScreen(onBack = { gitBackupOpen = false })
         return
@@ -92,6 +159,63 @@ fun SettingsScreen() {
                 Switch(
                     checked = darkMode,
                     onCheckedChange = { AppSettings.setDarkMode(context, it) }
+                )
+            }
+            // 全局默认输出目录：所有导出的公共副本统一落盘位置
+            WSectionLabel("默认保存位置")
+            Column(
+                Modifier
+                    .fillMaxWidth()
+                    .clip(UI_RADIUS_MD)
+                    .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f))
+                    .padding(12.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Text(
+                    "当前生效：$effectiveOutput",
+                    fontSize = 12.sp,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                OutlinedTextField(
+                    value = outputDirDraft,
+                    onValueChange = { outputDirDraft = it },
+                    label = { Text("自定义输出目录（留空为默认）", fontSize = 12.sp) },
+                    placeholder = { Text("如 /sdcard/pylaw/输出", fontSize = 12.sp) },
+                    singleLine = true,
+                    textStyle = androidx.compose.ui.text.TextStyle(fontSize = 13.sp),
+                    modifier = Modifier.fillMaxWidth()
+                )
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    OutlinedButton(
+                        onClick = { pickOutputDirLauncher.launch(null) },
+                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 0.dp)
+                    ) { Text("选择目录", fontSize = 12.sp) }
+                    TextButton(onClick = { applyOutputDir(outputDirDraft) }) {
+                        Text("保存", fontSize = 13.sp)
+                    }
+                    TextButton(onClick = {
+                        outputDirDraft = ""
+                        applyOutputDir("")
+                    }) { Text("恢复默认", fontSize = 12.sp) }
+                }
+                if (!hasStorageAccess) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text(
+                            "自定义目录需「所有文件访问」权限；未授权时自动使用默认位置",
+                            fontSize = 11.sp,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.weight(1f)
+                        )
+                        TextButton(onClick = { requestStorageAccess() }) {
+                            Text("授权", fontSize = 12.sp)
+                        }
+                    }
+                }
+                Text(
+                    "Word / PDF / PPTX、拆分与合并产物、截图排版及数据备份的公共副本都会保存到此目录；应用内「打开 / 分享」不受影响。",
+                    fontSize = 11.sp,
+                    lineHeight = 16.sp,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
             }
             SettingsRow(title = "关于", desc = "版本、开发者与联系方式") {
@@ -495,6 +619,20 @@ fun SettingsScreen() {
         )
     }
 }
+
+/** 把 SAF 目录 Uri 转为外部存储绝对路径（仅用于展示和 File 直写，权限仍由全文件访问提供）。 */
+private fun treeUriToAbsolutePath(uri: Uri): String? = runCatching {
+    val docId = DocumentsContract.getTreeDocumentId(uri) ?: return null
+    val parts = docId.split(":", limit = 2)
+    if (parts.size < 2) return null
+    val base = when (parts[0]) {
+        "primary" -> Environment.getExternalStorageDirectory().absolutePath
+        "home" -> Environment.getExternalStorageDirectory().absolutePath
+        else -> "/storage/${parts[0]}"
+    }
+    FileUtils.normalizeOutputDir("$base/${parts[1].trim('/')}")
+        ?.replaceFirst("/storage/emulated/0", "/sdcard")
+}.getOrNull()
 
 // ---------- 分组与行 UI ----------
 
