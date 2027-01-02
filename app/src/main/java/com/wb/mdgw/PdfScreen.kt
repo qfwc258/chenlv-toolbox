@@ -1204,35 +1204,28 @@ private fun SplitSection(
                         modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
                     )
                 }
-                // 前缀 + 序号格式合并一行，避免大字体下芯片折行
+                // 统一前缀独立成行：大字体/窄屏下不会被右侧控件挤压消失
+                CompactField(
+                    value = prefix,
+                    onValueChange = onPrefix,
+                    label = "统一前缀",
+                    placeholder = "默认「证据」，留空仅保留序号"
+                )
+                Text(
+                    "序号格式", fontSize = 11.sp,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1
+                )
                 Row(
-                    verticalAlignment = Alignment.Bottom,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    Modifier
+                        .fillMaxWidth()
+                        .clip(UI_RADIUS_SM)
+                        .background(MaterialTheme.colorScheme.surfaceVariant)
+                        .height(44.dp),
+                    verticalAlignment = Alignment.CenterVertically
                 ) {
-                    CompactField(
-                        value = prefix,
-                        onValueChange = onPrefix,
-                        label = "统一前缀（留空仅保留序号）",
-                        placeholder = "证据 / 附件",
-                        modifier = Modifier.weight(1f)
-                    )
-                    Column(Modifier.width(112.dp)) {
-                        Text(
-                            "序号格式", fontSize = 11.sp,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier.padding(bottom = 4.dp), maxLines = 1
-                        )
-                        Row(
-                            Modifier
-                                .clip(UI_RADIUS_SM)
-                                .background(MaterialTheme.colorScheme.surfaceVariant)
-                                .height(48.dp),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            NumberStyleToggle("一、二", selected = cnNum, onClick = { onCnNum(true) })
-                            NumberStyleToggle("1、2", selected = !cnNum, onClick = { onCnNum(false) })
-                        }
-                    }
+                    NumberStyleToggle("中文（一、二）", selected = cnNum, onClick = { onCnNum(true) })
+                    NumberStyleToggle("数字（1、2）", selected = !cnNum, onClick = { onCnNum(false) })
                 }
                 CompactField(
                     value = suffix,
