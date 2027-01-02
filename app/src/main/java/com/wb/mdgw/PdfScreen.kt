@@ -1216,7 +1216,7 @@ private fun SplitSection(
                         placeholder = "证据 / 附件",
                         modifier = Modifier.weight(1f)
                     )
-                    Column {
+                    Column(Modifier.width(112.dp)) {
                         Text(
                             "序号格式", fontSize = 11.sp,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
