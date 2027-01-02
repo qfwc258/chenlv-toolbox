@@ -173,6 +173,14 @@ fun PdfScreen(initialUri: Uri? = null, snackbar: SnackbarHostState) {
     var splitAddPageNum by remember { mutableStateOf(false) }
     var splitNumStartAt by remember { mutableStateOf(1) } // 编号方式：每份从1开始 / 全局连续
 
+    // 页号规则解析结果：同时供拆分区与吸底操作栏使用，保证单一数据源
+    val splitParsed = remember(splitRule) { PdfEvidenceExtract.parse(splitRule) }
+    val splitRangeError = if (splitRule.isBlank()) null else splitParsed.error
+    val splitBoundsError = remember(splitParsed.segments, splitTotalPages) {
+        if (splitTotalPages > 0 && splitParsed.segments.isNotEmpty())
+            PdfEvidenceExtract.validate(splitParsed.segments, splitTotalPages) else null
+    }
+
     // 合并：待合并文件列表
     var mergeItems by remember { mutableStateOf<List<FileUtils.SavedFile>>(emptyList()) }
     var mergeAddPageNum by remember { mutableStateOf(false) }
@@ -554,15 +562,16 @@ fun PdfScreen(initialUri: Uri? = null, snackbar: SnackbarHostState) {
     LaunchedEffect(pdfBytes) { if (pdfBytes != null) sealTopCollapsed = true }
     // 预览区正在拖动/缩放时临时禁用父滚动，防止滚动容器吞掉手势（非签章页仍用）
     var previewInteracting by remember { mutableStateOf(false) }
-    Column(
-        modifier = Modifier
-            .fillMaxSize()
-            .then(if (sealOneScreen) Modifier else Modifier.verticalScroll(
-                rememberScrollState(), enabled = !previewInteracting))
-            .padding(horizontal = if (sealOneScreen) 0.dp else 12.dp,
-                vertical = if (sealOneScreen) 3.dp else 12.dp),
-        verticalArrangement = Arrangement.spacedBy(if (sealOneScreen) 3.dp else UI_SPACE_CARD)
-    ) {
+    Column(Modifier.fillMaxSize()) {
+        Column(
+            modifier = Modifier
+                .weight(1f)
+                .then(if (sealOneScreen) Modifier else Modifier.verticalScroll(
+                    rememberScrollState(), enabled = !previewInteracting))
+                .padding(horizontal = if (sealOneScreen) 0.dp else 12.dp,
+                    vertical = if (sealOneScreen) 3.dp else 12.dp),
+            verticalArrangement = Arrangement.spacedBy(if (sealOneScreen) 3.dp else UI_SPACE_CARD)
+        ) {
         // ---------- 功能页签（签章一屏折叠时隐藏）----------
         if (!(sealOneScreen && sealTopCollapsed)) {
             SegmentedTabs(
@@ -742,6 +751,8 @@ fun PdfScreen(initialUri: Uri? = null, snackbar: SnackbarHostState) {
                 )
                 PdfTab.SPLIT -> SplitSection(
                     rule = splitRule, onRule = { splitRule = it },
+                    segments = splitParsed.segments,
+                    rangeError = splitRangeError, boundsError = splitBoundsError,
                     names = splitNames,
                     prefix = splitPrefix, onPrefix = { splitPrefix = it },
                     cnNum = splitChineseNumber, onCnNum = { splitChineseNumber = it },
@@ -749,13 +760,8 @@ fun PdfScreen(initialUri: Uri? = null, snackbar: SnackbarHostState) {
                     totalPages = splitTotalPages,
                     onTotalPages = { splitTotalPages = it },
                     pdfBytes = pdfBytes!!,
-                    busy = busy,
                     addPageNum = splitAddPageNum, onAddPageNum = { splitAddPageNum = it },
-                    numStartAt = splitNumStartAt, onNumStartAt = { splitNumStartAt = it },
-                    onExtract = { segments ->
-                        executeSplit(segments, splitNames.toList(), splitPrefix, splitChineseNumber, splitSuffix)
-                    },
-                    onError = { errorMessage = it; showErrorDialog = true }
+                    numStartAt = splitNumStartAt, onNumStartAt = { splitNumStartAt = it }
                 )
                 PdfTab.MERGE -> {}
             }
@@ -905,6 +911,63 @@ fun PdfScreen(initialUri: Uri? = null, snackbar: SnackbarHostState) {
                     Text("• 纯本地处理，文件不上传任何服务器", fontSize = 14.sp)
                     Spacer(Modifier.height(4.dp))
                     Text("暂不支持已加密（设密码）的 PDF。", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+            }
+        }
+        }
+
+        // ---------- 拆分页：主操作按钮吸底，长表单无需滚到底 ----------
+        if (tab == PdfTab.SPLIT && pdfBytes != null) {
+            Surface(
+                color = MaterialTheme.colorScheme.surface,
+                shadowElevation = 6.dp,
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Column(
+                    Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                    verticalArrangement = Arrangement.spacedBy(4.dp)
+                ) {
+                    Button(
+                        onClick = {
+                            when {
+                                splitRangeError != null -> { errorMessage = splitRangeError; showErrorDialog = true }
+                                splitBoundsError != null -> { errorMessage = splitBoundsError; showErrorDialog = true }
+                                splitParsed.segments.isEmpty() -> { errorMessage = "请先输入页号规则"; showErrorDialog = true }
+                                else -> executeSplit(
+                                    splitParsed.segments, splitNames.toList(),
+                                    splitPrefix, splitChineseNumber, splitSuffix
+                                )
+                            }
+                        },
+                        enabled = !busy && splitParsed.segments.isNotEmpty() &&
+                            splitRangeError == null && splitBoundsError == null,
+                        modifier = Modifier.fillMaxWidth().height(UI_PRIMARY_BUTTON_HEIGHT),
+                        shape = UI_BTN_RADIUS
+                    ) {
+                        if (busy) {
+                            CircularProgressIndicator(
+                                modifier = Modifier.size(20.dp), strokeWidth = 2.dp,
+                                color = MaterialTheme.colorScheme.onPrimary
+                            )
+                            Spacer(Modifier.width(UI_SPACE_CARD))
+                            Text("拆分中…")
+                        } else {
+                            Icon(Icons.Default.ContentCut, contentDescription = null, modifier = Modifier.size(20.dp))
+                            Spacer(Modifier.width(8.dp))
+                            Text(
+                                if (splitParsed.segments.isEmpty()) "拆分并保存"
+                                else "拆分并保存 ${splitParsed.segments.size} 份",
+                                fontSize = 15.sp, fontWeight = FontWeight.Bold
+                            )
+                        }
+                    }
+                    Text(
+                        "保存位置：${FileUtils.outputLocationText(context)}（可在「设置 → 默认保存位置」修改）",
+                        fontSize = 11.sp,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
                 }
             }
         }
@@ -1063,17 +1126,16 @@ private fun PdfThumb(uri: Uri, modifier: Modifier = Modifier) {
 @Composable
 private fun SplitSection(
     rule: String, onRule: (String) -> Unit,
+    segments: List<PdfEvidenceExtract.Segment>,
+    rangeError: String?, boundsError: String?,
     names: MutableList<String>,
     prefix: String, onPrefix: (String) -> Unit,
     cnNum: Boolean, onCnNum: (Boolean) -> Unit,
     suffix: String, onSuffix: (String) -> Unit,
     totalPages: Int, onTotalPages: (Int) -> Unit,
     pdfBytes: ByteArray,
-    busy: Boolean,
     addPageNum: Boolean, onAddPageNum: (Boolean) -> Unit,
-    numStartAt: Int, onNumStartAt: (Int) -> Unit,
-    onExtract: (List<PdfEvidenceExtract.Segment>) -> Unit,
-    onError: (String) -> Unit
+    numStartAt: Int, onNumStartAt: (Int) -> Unit
 ) {
     // 读取原 PDF 页数（仅一次；失败时保持 0，校验时会提示）。大文件解析较重，放 IO 线程。
     LaunchedEffect(pdfBytes) {
@@ -1083,9 +1145,6 @@ private fun SplitSection(
         onTotalPages(n)
     }
 
-    val parsed = remember(rule) { PdfEvidenceExtract.parse(rule) }
-    val segments = parsed.segments
-
     // 名称列表随片段数量自动增减：保留已输入名称，避免改规则时全部清空
     LaunchedEffect(segments.size) {
         while (names.size > segments.size) names.removeAt(names.size - 1)
@@ -1093,159 +1152,209 @@ private fun SplitSection(
     }
 
     // 命名示例随前缀 / 序号格式 / 后缀实时变化，所见即所得
-    val sampleLabel = PdfEvidenceExtract.labelOf(0, prefix, cnNum)
-    val sampleWithSuffix = PdfEvidenceExtract.outputName(0, "合同首页", "张三", prefix, cnNum)
+    val sampleName = PdfEvidenceExtract.outputName(0, "合同首页", suffix, prefix, cnNum)
 
-    // 规则为空时不提前报错，避免用户还没输入就看到红字
-    val rangeError = if (rule.isBlank()) null else parsed.error
-    val boundsError = remember(segments, totalPages) {
-        if (totalPages > 0 && segments.isNotEmpty()) PdfEvidenceExtract.validate(segments, totalPages) else null
-    }
-
-    ElevatedCard(shape = UI_RADIUS_LG) {
-        Column(Modifier.padding(UI_SPACE_MD), verticalArrangement = Arrangement.spacedBy(UI_SPACE_CARD)) {
+    ElevatedCard(shape = UI_RADIUS_MD) {
+        Column(Modifier.padding(UI_SPACE_CARD), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             StepTitle(2, "页号规则")
             Text(
-                "用逗号或顿号分隔多段：单页写「1」，区间写「2-3」。例如 1、2-3、4、5 或 1,2-3,4-15",
-                fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant
+                "逗号或顿号分隔，如 1、2-3、4、5",
+                fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1
             )
-            OutlinedTextField(
+            CompactField(
                 value = rule,
-                onValueChange = { onRule(it) },
-                label = { Text("页号（如 1、2-3、4）") },
-                placeholder = { Text("1、2-3、4、5  或  1,2-3,4-15") },
-                singleLine = true,
-                isError = rangeError != null || boundsError != null,
-                modifier = Modifier.fillMaxWidth()
+                onValueChange = onRule,
+                placeholder = "1、2-3、4、5",
+                isError = rangeError != null || boundsError != null
             )
-            if (totalPages > 0) {
-                Text("本 PDF 共 $totalPages 页", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            val statusText = when {
+                rangeError != null -> rangeError
+                boundsError != null -> boundsError
+                segments.isNotEmpty() ->
+                    "共 ${segments.size} 段：${segments.joinToString("，") { it.toString() }}" +
+                        (if (totalPages > 0) "  ·  本 PDF 共 $totalPages 页" else "")
+                totalPages > 0 -> "本 PDF 共 $totalPages 页"
+                else -> ""
             }
-            when {
-                rangeError != null -> Text(rangeError, fontSize = 12.sp, color = MaterialTheme.colorScheme.error)
-                boundsError != null -> Text(boundsError, fontSize = 12.sp, color = MaterialTheme.colorScheme.error)
-                segments.isNotEmpty() -> Text(
-                    "共 ${segments.size} 段：${segments.joinToString("，") { it.toString() }}",
-                    fontSize = 12.sp, color = BrandTokens.StatusSuccess
-                )
+            val statusColor = when {
+                rangeError != null || boundsError != null -> MaterialTheme.colorScheme.error
+                segments.isNotEmpty() -> BrandTokens.StatusSuccess
+                else -> MaterialTheme.colorScheme.onSurfaceVariant
+            }
+            if (statusText.isNotEmpty()) {
+                Text(statusText, fontSize = 11.sp, color = statusColor, maxLines = 2)
             }
         }
     }
 
     if (segments.isNotEmpty()) {
-        ElevatedCard(shape = UI_RADIUS_LG) {
-            Column(Modifier.padding(UI_SPACE_MD), verticalArrangement = Arrangement.spacedBy(UI_SPACE_CARD)) {
+        ElevatedCard(shape = UI_RADIUS_MD) {
+            Column(Modifier.padding(UI_SPACE_CARD), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 StepTitle(3, "自定义名称")
-                Text(
-                    "文件名格式为「${sampleLabel}-名称[-后缀].pdf」；名称留空则仅用「$sampleLabel」。",
-                    fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-                OutlinedTextField(
-                    value = prefix,
-                    onValueChange = onPrefix,
-                    label = { Text("统一前缀（默认「证据」）") },
-                    placeholder = { Text("证据 / 附件 / 材料，留空仅保留序号") },
-                    singleLine = true,
+                Surface(
+                    color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.55f),
+                    shape = UI_RADIUS_SM,
                     modifier = Modifier.fillMaxWidth()
-                )
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    FilterChip(
-                        selected = cnNum,
-                        onClick = { onCnNum(true) },
-                        label = { Text("中文序号（一、二）") }
-                    )
-                    FilterChip(
-                        selected = !cnNum,
-                        onClick = { onCnNum(false) },
-                        label = { Text("数字序号（1、2）") }
+                ) {
+                    Text(
+                        "示例：$sampleName",
+                        fontSize = 11.sp,
+                        color = MaterialTheme.colorScheme.onPrimaryContainer,
+                        maxLines = 2,
+                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
                     )
                 }
-                OutlinedTextField(
+                // 前缀 + 序号格式合并一行，避免大字体下芯片折行
+                Row(
+                    verticalAlignment = Alignment.Bottom,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    CompactField(
+                        value = prefix,
+                        onValueChange = onPrefix,
+                        label = "统一前缀（留空仅保留序号）",
+                        placeholder = "证据 / 附件",
+                        modifier = Modifier.weight(1f)
+                    )
+                    Column {
+                        Text(
+                            "序号格式", fontSize = 11.sp,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.padding(bottom = 4.dp), maxLines = 1
+                        )
+                        Row(
+                            Modifier
+                                .clip(UI_RADIUS_SM)
+                                .background(MaterialTheme.colorScheme.surfaceVariant)
+                                .height(48.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            NumberStyleToggle("一、二", selected = cnNum, onClick = { onCnNum(true) })
+                            NumberStyleToggle("1、2", selected = !cnNum, onClick = { onCnNum(false) })
+                        }
+                    }
+                }
+                CompactField(
                     value = suffix,
                     onValueChange = onSuffix,
-                    label = { Text("统一后缀（可选）") },
-                    placeholder = { Text("如 张三，追加到所有文件名末尾") },
-                    singleLine = true,
-                    modifier = Modifier.fillMaxWidth()
+                    label = "统一后缀（可选）",
+                    placeholder = "如 张三，追加到所有文件名末尾"
                 )
-                Text(
-                    "填写后追加「-后缀」，如 $sampleWithSuffix；留空则不追加。",
-                    fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
+                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f))
+                Text("各段名称", fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 segments.forEachIndexed { i, seg ->
-                    OutlinedTextField(
-                        value = names.getOrElse(i) { "" },
-                        onValueChange = { v -> if (i < names.size) names[i] = v },
-                        label = { Text("${PdfEvidenceExtract.labelOf(i, prefix, cnNum)}（第 $seg 页）") },
-                        placeholder = { Text("名称，如 合同首页") },
-                        singleLine = true,
-                        modifier = Modifier.fillMaxWidth()
-                    )
+                    if (i > 0) HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f))
+                    Row(
+                        Modifier.fillMaxWidth().heightIn(min = 52.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Column(Modifier.width(84.dp)) {
+                            Text(
+                                PdfEvidenceExtract.labelOf(i, prefix, cnNum),
+                                fontSize = 12.sp, fontWeight = FontWeight.SemiBold, maxLines = 1
+                            )
+                            Text(
+                                "第 $seg 页", fontSize = 10.sp,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1
+                            )
+                        }
+                        CompactField(
+                            value = names.getOrElse(i) { "" },
+                            onValueChange = { v -> if (i < names.size) names[i] = v },
+                            placeholder = "名称，如 合同首页",
+                            modifier = Modifier.weight(1f)
+                        )
+                    }
                 }
             }
         }
 
         // 可选：拆分后为每份产物加页码
-        ElevatedCard(shape = UI_RADIUS_LG) {
-            Column(Modifier.padding(UI_SPACE_MD), verticalArrangement = Arrangement.spacedBy(UI_SPACE_CARD)) {
-                StepTitle(4, "加页码（可选）")
+        ElevatedCard(shape = UI_RADIUS_MD) {
+            Column(Modifier.padding(UI_SPACE_CARD), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Row(
                     modifier = Modifier.fillMaxWidth().clickable { onAddPageNum(!addPageNum) },
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Checkbox(checked = addPageNum, onCheckedChange = { onAddPageNum(it) })
-                    Text("为每份拆分产物添加页码")
+                    Checkbox(checked = addPageNum, onCheckedChange = { onAddPageNum(it) }, modifier = Modifier.size(32.dp))
+                    Text("为每份拆分产物加页码", fontSize = 13.sp, modifier = Modifier.weight(1f), maxLines = 1)
                 }
                 if (addPageNum) {
-                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        FilterChip(
-                            selected = numStartAt == 1,
-                            onClick = { onNumStartAt(1) },
-                            label = { Text("全局连续编号") }
-                        )
-                        FilterChip(
-                            selected = numStartAt == 0,
-                            onClick = { onNumStartAt(0) },
-                            label = { Text("每份从第 1 页重新编号") }
-                        )
+                    Row(
+                        Modifier
+                            .fillMaxWidth()
+                            .clip(UI_RADIUS_SM)
+                            .background(MaterialTheme.colorScheme.surfaceVariant)
+                            .height(44.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        NumberStyleToggle("全局连续", selected = numStartAt == 1, onClick = { onNumStartAt(1) })
+                        NumberStyleToggle("每份重编", selected = numStartAt == 0, onClick = { onNumStartAt(0) })
                     }
-                    Text(
-                        if (numStartAt == 1) "按整份原 PDF 顺序编号（后续产物延续前一份末页页码）"
-                        else "每份产物页码独立从 1 开始",
-                        fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
                 }
             }
         }
     }
 
-    val context = LocalContext.current
-    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-        Button(
-            onClick = {
-                when {
-                    rangeError != null -> onError(rangeError)
-                    boundsError != null -> onError(boundsError)
-                    segments.isEmpty() -> onError("请先输入页号规则")
-                    else -> onExtract(segments)
-                }
-            },
-            enabled = !busy && segments.isNotEmpty() && rangeError == null && boundsError == null,
-            modifier = Modifier.fillMaxWidth().height(UI_PRIMARY_BUTTON_HEIGHT), shape = UI_BTN_RADIUS
-        ) {
-            if (busy) {
-                CircularProgressIndicator(modifier = Modifier.size(20.dp), strokeWidth = 2.dp, color = MaterialTheme.colorScheme.onPrimary)
-                Spacer(Modifier.width(UI_SPACE_CARD))
-                Text("拆分中…")
-            } else {
-                Icon(Icons.Default.ContentCut, contentDescription = null, modifier = Modifier.size(20.dp))
-                Spacer(Modifier.width(8.dp))
-                Text("拆分并保存 ${segments.size} 份", fontSize = 16.sp, fontWeight = FontWeight.Bold)
-            }
+}
+
+/** 紧凑单行输入框：高度固定 48dp，不随系统字体放大产生浮动标签式的巨大留白。 */
+@Composable
+private fun CompactField(
+    value: String,
+    onValueChange: (String) -> Unit,
+    placeholder: String,
+    label: String? = null,
+    isError: Boolean = false,
+    modifier: Modifier = Modifier
+) {
+    Column(modifier) {
+        if (label != null) {
+            Text(
+                label, fontSize = 11.sp,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 1,
+                modifier = Modifier.padding(bottom = 4.dp)
+            )
         }
+        OutlinedTextField(
+            value = value,
+            onValueChange = onValueChange,
+            placeholder = { Text(placeholder, fontSize = 12.sp, maxLines = 1) },
+            singleLine = true,
+            isError = isError,
+            textStyle = androidx.compose.ui.text.TextStyle(fontSize = 13.sp),
+            shape = UI_RADIUS_MD,
+            modifier = Modifier.fillMaxWidth().height(48.dp)
+        )
+    }
+}
+
+/** 等宽二选一分段按钮，适合中文/数字序号等短标签，避免大字体下换行。 */
+@Composable
+private fun RowScope.NumberStyleToggle(
+    text: String,
+    selected: Boolean,
+    onClick: () -> Unit
+) {
+    Box(
+        Modifier
+            .weight(1f)
+            .fillMaxHeight()
+            .clip(UI_RADIUS_SM)
+            .background(if (selected) MaterialTheme.colorScheme.primary else Color.Transparent)
+            .clickable(onClick = onClick)
+            .padding(horizontal = 4.dp),
+        contentAlignment = Alignment.Center
+    ) {
         Text(
-            "保存位置：${FileUtils.outputLocationText(context)}（可在「设置 → 默认保存位置」修改）",
-            fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant
+            text,
+            fontSize = 12.sp,
+            maxLines = 1,
+            fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
+            color = if (selected) MaterialTheme.colorScheme.onPrimary
+            else MaterialTheme.colorScheme.onSurfaceVariant
         )
     }
 }
@@ -2470,12 +2579,12 @@ private fun SignatureLibraryDialog(
 @Composable
 private fun StepTitle(step: Int, text: String) {
     Row(verticalAlignment = Alignment.CenterVertically) {
-        Surface(color = MaterialTheme.colorScheme.primary, shape = RoundedCornerShape(50), modifier = Modifier.size(22.dp)) {
+        Surface(color = MaterialTheme.colorScheme.primary, shape = RoundedCornerShape(50), modifier = Modifier.size(20.dp)) {
             Box(contentAlignment = Alignment.Center) {
-                Text("$step", color = MaterialTheme.colorScheme.onPrimary, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                Text("$step", color = MaterialTheme.colorScheme.onPrimary, fontSize = 11.sp, fontWeight = FontWeight.Bold)
             }
         }
         Spacer(Modifier.width(8.dp))
-        Text(text, fontWeight = FontWeight.Bold, fontSize = 14.sp)
+        Text(text, fontWeight = FontWeight.Bold, fontSize = 13.sp, maxLines = 1)
     }
 }
